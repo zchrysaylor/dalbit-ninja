@@ -1,0 +1,41 @@
+-- TODO: add animation so that if lifetime over or collides with wall, looks halfway stuck
+-- in wall or ground
+-- TODO: sprite doesn't appear when player is against a wall, offset too large
+---Thrown shuriken that spawns a spinning Projectile.
+---@class ShurikenWeapon : RangedWeapon
+local shuriken = {
+    name = "shuriken",
+    spawnOffset = 12,
+}
+
+---Create a shuriken projectile from generic Projectile behavior.
+---@param ctx WeaponSpawnContext
+---@param opts WeaponSpawnOpts
+---@return Projectile
+function shuriken.spawn(ctx, opts)
+    return Projectile.new({
+        name = shuriken.name,
+        x = opts.x,
+        y = opts.y,
+        width = 4,
+        height = 4,
+        spriteSheet = GArt["shuriken"],
+        physics = ctx.physics,
+        owner = opts.owner,
+        dirX = opts.dirX,
+        dirY = opts.dirY,
+        speed = 250,
+        lifetime = 2.0,
+        rotationSpeed = 20,
+        scale = 0.5,
+        hitRadius = 3,
+        linearDamping = 0.5,
+        damageSource = {
+            type = Damage.TYPES.PHYSICAL,
+            amount = 1,
+            knockbackSpeed = 150,
+        },
+    })
+end
+
+return shuriken

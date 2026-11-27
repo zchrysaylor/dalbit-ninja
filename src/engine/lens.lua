@@ -35,14 +35,14 @@ local function snapToScreenPixel(value, scale)
 end
 
 ---Return whether the player's physics velocity is below the camera settle threshold.
----@param player Soul Entity with an optional vessel field
+---@param player Vessel Followed entity; may not have a collider yet
 ---@return boolean stopped
 local function isPlayerStopped(player)
-    if not player.vessel then
+    if not player.collider then
         return false
     end
 
-    local vx, vy = player.vessel:getLinearVelocity()
+    local vx, vy = player:getLinearVelocity()
     return vx * vx + vy * vy <= CAMERA_STOPPED_SPEED * CAMERA_STOPPED_SPEED
 end
 

@@ -35,17 +35,33 @@ Transition = require("src.engine.transition") -- depends on Herald & Events; mus
 -- user interface-related requires
 NineSlice = require("src.graphics.nineSlice")
 
+-- combat-related requires
+Damage = require("src.combat.damage")
+Hitbox = require("src.combat.Hitbox")
+HurtBox = require("src.combat.HurtBox")
+Combat = require("src.combat.Combat")
+Melee = require("src.combat.melee")
+WeaponRegistry = require("src.combat.weaponRegistry") -- weapon data reads Damage.TYPES; must be loaded after
+
 -- vessel-related requires
-Damage = require("src.vessel.damage")
 Vessel = require("src.vessel.Vessel")
+Soul = require("src.vessel.soul.Soul")
+Player = require("src.vessel.soul.player.Player")
+Npc = require("src.vessel.soul.npc.Npc")
 Husk = require("src.vessel.husk.Husk")
 Projectile = require("src.vessel.husk.Projectile")
-WeaponRegistry = require("src.vessel.husk.weapon.weaponRegistry")
-Soul = require("src.vessel.soul.Soul")
-HurtBox = require("src.vessel.soul.HurtBox")
-Player = require("src.vessel.soul.Player")
-HuskRegistry = require("src.vessel.husk.huskRegistry")
 SoulRegistry = require("src.vessel.soul.soulRegistry")
+HuskRegistry = require("src.vessel.husk.huskRegistry")
+
+-- vessel state requires
+PlayerIdleState = require("src.vessel.soul.player.states.PlayerIdleState")
+PlayerWalkState = require("src.vessel.soul.player.states.PlayerWalkState")
+PlayerHurtState = require("src.vessel.soul.player.states.PlayerHurtState")
+NpcIdleState = require("src.vessel.soul.npc.states.NpcIdleState")
+NpcWanderState = require("src.vessel.soul.npc.states.NpcWanderState")
+NpcChaseState = require("src.vessel.soul.npc.states.NpcChaseState")
+NpcReturnState = require("src.vessel.soul.npc.states.NpcReturnState")
+HuskIdleState = require("src.vessel.husk.states.HuskIdleState")
 
 -- realm-related requires
 Realm = require("src.realm.Realm")
@@ -62,14 +78,6 @@ StateMachine = require("src.state.StateMachine")
 StartState = require("src.state.game.StartState")
 PlayState = require("src.state.game.PlayState")
 MenuState = require("src.state.game.MenuState")
-SoulIdleState = require("src.state.vessel.soul.SoulIdleState")
-SoulWanderState = require("src.state.vessel.soul.SoulWanderState")
-SoulChaseState = require("src.state.vessel.soul.SoulChaseState")
-SoulReturnState = require("src.state.vessel.soul.SoulReturnState")
-PlayerIdleState = require("src.state.vessel.soul.player.PlayerIdleState")
-PlayerWalkState = require("src.state.vessel.soul.player.PlayerWalkState")
-PlayerHurtState = require("src.state.vessel.soul.player.PlayerHurtState")
-HuskIdleState = require("src.state.vessel.husk.HuskIdleState")
 
 ---@type table<string, love.Image> Global image table.
 GArt = {

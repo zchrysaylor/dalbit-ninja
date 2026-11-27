@@ -2,11 +2,12 @@
 ---@field bgColor number[] the background color of all empty tiles
 ---@field world love.World Box2D physics world (zero gravity, top-down)
 ---@field physics physics Physics instance wrapping self.world
+---@field combat Combat Hitbox/hurtbox resolver; owns self.world's contact callbacks
 ---@field map table STI map instance (or empty table before first load)
 ---@field walls collider[] Static wall colliders for the current map
 ---@field warps collider[] Warp-trigger colliders for the current map
----@field souls Soul[] NPC entities spawned from the current map's entity layer
----@field husks Husk[] NPC entities spawned from the current map's husk layer
+---@field souls Soul[] Souls spawned from the current map's soul layer
+---@field husks Husk[] Husks spawned from the current map's husk layer
 ---@field projectiles Projectile[] Active projectiles in the current realm
 ---@field player Player The player entity (persists across map loads)
 ---@field heraldGroup HeraldMuster Realm-scoped event subscriptions.
@@ -62,9 +63,9 @@ function Realm:loadMap(mapName, destX, destY)
 
     -- spawn the player in idle state with zero velocity
     if destX and destY then
-        self.player.vessel:setPosition(destX, destY)
+        self.player:setPosition(destX, destY)
         self.player:syncPosition()
-        self.player.vessel:setLinearVelocity(0, 0)
+        self.player:setLinearVelocity(0, 0)
         self.player:changeState(PlayerIdleState.STATE_NAME)
     end
 
@@ -139,14 +140,21 @@ function Realm:update(dt)
         soul:postPhysicsUpdate(dt)
     end
 
+    for _, projectile in pairs(self.projectiles) do
+        projectile:syncPosition()
+    end
+
+    -- Apply hitbox/hurtbox overlaps recorded during the physics step, after positions are synced
+    -- so knockback uses current positions. Runs before projectile wall checks so a shuriken that
+    -- reaches an enemy and a wall in the same step still lands its hit.
+    self.combat:resolve()
+
+    for _, projectile in pairs(self.projectiles) do
+        projectile:postPhysicsUpdate(dt)
+    end
+
     Lens.follow(self.player, self.map)
     Lens.update(dt)
-
-    -- Damage should be checked after player and soul positions are synced.
-    self.player:checkDamage()
-    for _, soul in pairs(self.souls) do
-        soul:checkDamage()
-    end
 
     self:checkWarps()
 
@@ -236,6 +244,7 @@ function Realm.new()
 
     self.world = love.physics.newWorld(0, 0)
     self.physics = Physics.new(self.world)
+    self.combat = Combat.new(self.world)
 
     self.map = {}
     self.walls = {}
@@ -260,7 +269,6 @@ function Realm.new()
         group = COLLISION_GROUP_PASS_THROUGH,
         hurtbox = {
             radius = 5,
-            damageTags = { Damage.TYPES.ENEMY_ATTACK, Damage.TYPES.ENVIRONMENT },
         },
     })
 

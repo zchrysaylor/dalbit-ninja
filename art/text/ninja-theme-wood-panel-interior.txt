@@ -1,0 +1,20 @@
+# Source: art/ninja-theme-wood-panel-interior.png (16x16)
+a = #46402e
+b = #9b513c
+---
+..aaaaaaaaaaaa..
+.aabbbbbbbbbbbb.
+aabbbbbbbbbbbbbb
+abbbbbbbbbbbbbbb
+abbbbbbbbbbbbbbb
+abbbbbbbbbbbbbbb
+abbbbbbbbbbbbbbb
+abbbbbbbbbbbbbbb
+abbbbbbbbbbbbbbb
+abbbbbbbbbbbbbbb
+abbbbbbbbbbbbbbb
+abbbbbbbbbbbbbbb
+abbbbbbbbbbbbbbb
+abbbbbbbbbbbbbbb
+.bbbbbbbbbbbbbb.
+..bbbbbbbbbbbb..

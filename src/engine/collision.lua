@@ -134,6 +134,7 @@ end
 ---Query all colliders overlapping a circle in world space.
 ---Uses Box2D's AABB query as a broad phase, then performs a precise shape
 ---intersection test before returning wrapper colliders.
+---Sensor fixtures (hitboxes/hurtboxes) are skipped; they are not world colliders.
 ---@param world love.World
 ---@param x number Circle center X in pixels
 ---@param y number Circle center Y in pixels
@@ -157,6 +158,10 @@ function collision.queryCircleArea(world, x, y, radius, filter, debugFrames)
     end
 
     world:queryBoundingBox(x - radius, y - radius, x + radius, y + radius, function(fixture)
+        if fixture:isSensor() then
+            return true
+        end
+
         local collider = fixture:getUserData()
         if not collider or seen[collider] then
             return true
@@ -199,16 +204,21 @@ function collision.isColliding(c1, c2)
 end
 
 ---Draw collision outlines for all bodies in the world. Debug use only.
+---Sensor fixtures (hitboxes/hurtboxes) are drawn in a distinct color from solid fixtures.
 ---@param world love.World
 ---@param alpha? number Outline opacity from 0 to 1 (default 1)
 ---@return nil
 function collision.drawColliders(world, alpha)
     Util.safeDraw(function()
         alpha = alpha or 1
-        love.graphics.setColor(love.math.colorFromBytes(64, 39, 81, alpha * 255))
         local bodies = world:getBodies()
         for _, body in ipairs(bodies) do
             for _, fixture in ipairs(body:getFixtures()) do
+                if fixture:isSensor() then
+                    love.graphics.setColor(0.9, 0.3, 0.2, alpha) -- red-orange sensors
+                else
+                    love.graphics.setColor(love.math.colorFromBytes(64, 39, 81, alpha * 255))
+                end
                 local shape = fixture:getShape()
                 local shapeType = shape:type()
                 if shapeType == "PolygonShape" then

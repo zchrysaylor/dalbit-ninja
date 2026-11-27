@@ -39,8 +39,17 @@ dalbit-ninja/
 │   │   ├── herald.lua
 │   │   ├── events.lua
 │   │   ├── physics.lua
+│   │   ├── shapes.lua
 │   │   ├── dbg.lua
 │   │   └── transition.lua
+│   ├── combat/
+│   │   ├── Combat.lua           # per-Realm hitbox/hurtbox resolver (owns contact callbacks)
+│   │   ├── damage.lua
+│   │   ├── Hitbox.lua
+│   │   ├── HurtBox.lua
+│   │   ├── melee.lua
+│   │   ├── weaponRegistry.lua
+│   │   └── weapons/             # shuriken (ranged), unarmed (melee)
 │   ├── graphics/
 │   │   ├── nineSlice.lua
 │   │   └── theme.lua
@@ -50,25 +59,35 @@ dalbit-ninja/
 │   │   ├── HuskSpawner.lua
 │   │   ├── WallSpawner.lua
 │   │   ├── WarpSpawner.lua
+│   │   ├── ProjectileSpawner.lua
 │   │   └── mapTransitions.lua
-│   ├── state/
+│   ├── state/                   # generic state machinery + screen states only
 │   │   ├── BaseState.lua
 │   │   ├── StateMachine.lua
 │   │   ├── StateStack.lua
-│   │   ├── game/
-│   │   └── vessel/
+│   │   └── game/
 │   └── vessel/
-│       ├── Vessel.lua
-│       ├── husk/
-│       └── soul/
-│           ├── soulRegistry.lua
-│           └── archetypes/
+│       ├── Vessel.lua           # base class for every Box2D-backed world object
+│       ├── soul/                # Soul (Mob)
+│       │   ├── Soul.lua
+│       │   ├── soulRegistry.lua
+│       │   ├── scantlings/
+│       │   ├── player/          # Player.lua + states/
+│       │   └── npc/             # Npc.lua + states/
+│       └── husk/                # Husk (Prop)
+│           ├── Husk.lua
+│           ├── Projectile.lua
+│           ├── huskRegistry.lua
+│           ├── scantlings/
+│           └── states/
 ├── lib/                         # Third-party; do not modify
 ├── art/
 ├── fonts/
-├── maps/
-└── tests/
+└── maps/
 ```
+
+Entity states live next to the class that owns them (`<kind>/states/`), not under `src/state/`.
+A subclass gets its own folder only when it has its own states (`soul/player/`, `soul/npc/`).
 
 ## Code Style Guidelines
 
@@ -129,7 +148,8 @@ function Player.new(def)
 end
 ```
 
-The same pattern applies to `BaseState` subclasses. `Soul` and `Husk` use composition: each creates a `Vessel` internally and exposes `self.vessel` and `self.collider`.
+The same pattern applies to `BaseState` subclasses and to the entity hierarchy: `Soul` and `Husk` inherit
+from `Vessel` and expose the physics body as `self.collider`.
 
 ### Require Conventions
 
@@ -187,20 +207,54 @@ Centralized in `src/engine/input.lua`. Input is routed to the top stacked state 
 ### Physics and Collision
 
 - Zero-gravity Box2D world created per `Realm`
-- `Vessel` owns the collider/body abstraction; colliders are tagged (`"soul"`, `"husk"`, `"interactable"`)
-- Player and AI souls use physics velocity; AI validates motion in `postPhysicsUpdate`
+- `Vessel` owns the collider; colliders are tagged (`"soul"`, `"husk"`, `"projectile"`, `"interactable"`)
+- Player and NPCs use physics velocity; NPC AI validates motion in `postPhysicsUpdate`
+- `Realm:update` steps physics, syncs positions, runs soul `postPhysicsUpdate`, resolves combat, then
+  runs projectile `postPhysicsUpdate` (wall stops)
+- Fixture categories (`COLLISION_CATEGORY_*` in `constants.lua`): body fixtures use the default category;
+  hitbox and hurtbox sensors only overlap each other. `Collision.queryCircleArea` skips sensors
+- `Combat` owns each Realm world's contact callbacks; do not call `world:setCallbacks` elsewhere
 
 ### Realm / Map System
 
 `Realm` owns the current map, physics world, map-scoped entities, and the persistent player. `Realm:loadMap(mapName, destX, destY)` tears down existing objects, loads an STI map, spawns from object layers, and re-snaps the camera. Warp destinations are in `src/realm/mapTransitions.lua`.
 
-`SoulSpawner` resolves Tiled object names through `SoulRegistry` and delegates creation to per-archetype modules under `src/vessel/soul/archetypes/`. Prefer adding new NPC soul types by registering another archetype instead of growing a long conditional inside the spawner.
+`SoulSpawner` and `HuskSpawner` resolve Tiled object names through `SoulRegistry` / `HuskRegistry` and
+delegate creation to scantling modules under `src/vessel/<kind>/scantlings/`. A scantling (Early Modern
+English: a pattern or sample) is a camelCase data module with a `spawn(ctx, obj)` function. Prefer adding
+new variants by registering another scantling instead of subclassing or growing a conditional in a spawner.
 
 ### Entity Hierarchy
 
-- `Soul`: base moving entity with animations, entity-local `StateMachine`, and AI helpers. Tracks `previousX/Y` for post-physics blocked-movement checks.
-- `Player`: extends `Soul` with 8-directional anims and front-of-player interaction queries.
-- `Husk`: lighter static/interactable prop using a `Vessel` with a static body and an overridable `interact()` method.
+```text
+Vessel        collider, position sync, removal lifecycle, state delegation, centered drawing
+├── Soul      Mob: directional animations, facing, health, hurtbox, knockback
+│   ├── Player  input-driven; 8-directional anims, interaction, equipped weapons
+│   └── Npc     AI config + idle/wander/chase/return states (hostility is scantling data)
+└── Husk      Prop: static body, optional single animation, overridable interact()
+    └── Projectile  dynamic body with lifetime and hit checks
+```
+
+- Every concrete `Soul` subclass registers its states and enters its idle state at the end of its constructor.
+- `Soul` tracks `previousX/Y` for post-physics blocked-movement checks.
+
+### Combat
+
+- Damage uses native Box2D sensors. A `Hitbox` (deals damage) and a `HurtBox` (receives it) are
+  massless circle sensor fixtures on their owner's body.
+- `Combat` (one per Realm) records hitbox/hurtbox overlaps from `beginContact`/`endContact` during the
+  physics step and applies hits in `Combat:resolve()` after it. Never modify the world inside a callback.
+- A hit lands when: owner and target are active, target is not the owner or `hitbox.ignore`, teams differ
+  (a team-less hitbox hits everyone), the hurtbox accepts the damage type, `target:canTakeDamage()`,
+  the hit-once rule allows it, and line of sight is clear when required.
+- Teams (`Damage.TEAMS`) decide allegiance and live on the Vessel (`team`); hitboxes default to their
+  owner's team, and projectiles inherit their thrower's. Damage types (`Damage.TYPES`) describe the kind
+  of damage only; hurtboxes may filter by type via `damageTypes`.
+- Contact hitboxes hit repeatedly while overlapping (gated by the target's i-frames). Melee swing and
+  projectile hitboxes use `hitOnce`.
+- Weapons are not Vessels. `WeaponRegistry.ranged` weapons spawn a `Projectile` (sensor body + hitbox);
+  `WeaponRegistry.melee` weapons are data turned into a swing hitbox by `Melee.createSwingHitbox`, active
+  for `swingDuration`. The player's melee is the `unarmed` weapon.
 
 ### Rendering Pipeline
 

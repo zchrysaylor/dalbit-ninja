@@ -1,0 +1,18 @@
+# Source: art/ninja-theme-wood-slider-hover.png (11x13)
+a = #46402e
+b = #c69f72
+c = #eecf9b
+---
+..aaaaaaa..
+.accccccca.
+acbbbbbbbca
+acbbbbbbbca
+acbbbbbbbca
+acbcccccbca
+acbbbbbbbca
+acbcccccbca
+acbbbbbbbca
+acbbbbbbbca
+acbbbbbbbca
+.bcccccccb.
+..bbbbbbb..

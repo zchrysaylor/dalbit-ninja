@@ -1,7 +1,6 @@
 --- Factory and instance methods for Box2D colliders. Owns the Box2D world.
 local shapes = require("src.engine.shapes")
 
-local DEFAULT_CATEGORY = 1
 local COLLIDE_WITH_ALL_CATEGORIES = 0xFFFF
 
 ---@class physics
@@ -122,10 +121,25 @@ function collider:hasTag(tag)
     return self.tags[tag] == true
 end
 
+---Attach a massless circle sensor fixture to this collider's body.
+---Sensors report overlaps through world contact callbacks but never push bodies apart.
+---Their filter group is 0 so the body's pass-through group does not suppress sensor contacts.
+---@param opts {radius: number, offsetX?: number, offsetY?: number, category: integer, mask: integer, userData: any}
+---@return love.Fixture
+function collider:addCircleSensor(opts)
+    local shape = love.physics.newCircleShape(opts.offsetX or 0, opts.offsetY or 0, opts.radius)
+    -- Zero density keeps the body's mass (and so knockback/chase forces) unchanged.
+    local fixture = love.physics.newFixture(self.body, shape, 0)
+    fixture:setSensor(true)
+    fixture:setFilterData(opts.category, opts.mask, 0)
+    fixture:setUserData(opts.userData)
+    return fixture
+end
+
 ---Create a new collider in the physics world.
 ---@param x number Center X position in pixels
 ---@param y number Center Y position in pixels
----@param opts? {width?: number, height?: number, bevel?: number, bodyType?: love.BodyType, shape?: "rectangle"|"octagon", density?: number, restitution?: number, group?: number, tags?: string[]}
+---@param opts? {width?: number, height?: number, bevel?: number, bodyType?: love.BodyType, shape?: "rectangle"|"octagon", density?: number, restitution?: number, group?: number, sensor?: boolean, tags?: string[]}
 ---@return collider
 function physics:collider(x, y, opts)
     opts = opts or {}
@@ -152,7 +166,10 @@ function physics:collider(x, y, opts)
         fixture:setRestitution(opts.restitution)
     end
     if opts.group ~= nil then
-        fixture:setFilterData(DEFAULT_CATEGORY, COLLIDE_WITH_ALL_CATEGORIES, opts.group)
+        fixture:setFilterData(COLLISION_CATEGORY_DEFAULT, COLLIDE_WITH_ALL_CATEGORIES, opts.group)
+    end
+    if opts.sensor then
+        fixture:setSensor(true)
     end
 
     local physicsCollider = setmetatable({

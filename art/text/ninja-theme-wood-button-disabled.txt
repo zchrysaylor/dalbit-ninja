@@ -1,0 +1,13 @@
+# Source: art/ninja-theme-wood-button-disabled.png (16x8)
+a = #46402e
+b = #755b3e
+c = #a3754e
+---
+..aaaaaaaaaaaa..
+.acccccccccccca.
+acbbbbbbbbbbbbca
+acbbbbbbbbbbbbca
+acbbbbbbbbbbbbca
+acbbbbbbbbbbbbca
+.bccccccccccccb.
+..bbbbbbbbbbbb..

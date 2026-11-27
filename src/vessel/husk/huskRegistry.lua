@@ -3,10 +3,12 @@
 ---@class HuskSpawnContext
 ---@field physics physics Physics instance used to create Husk colliders.
 
----@class HuskArchetype
+---Preset pattern for a Husk spawned from a Tiled object (Early Modern English "scantling": a pattern or sample).
+---@class HuskScantling
 ---@field spawn fun(ctx: HuskSpawnContext, obj: HuskMapObject): Husk
 
----@type table<string, HuskArchetype>
+---Tiled object name -> Husk scantling.
+---@type table<string, HuskScantling>
 return {
-    pointChest = require("src.vessel.husk.archetypes.ArchetypeLittleChest"),
+    pointChest = require("src.vessel.husk.scantlings.littleChest"),
 }

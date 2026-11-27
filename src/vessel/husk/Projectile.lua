@@ -2,127 +2,54 @@ local Husk = require("src.vessel.husk.Husk")
 
 ---@class ProjectileDef : HuskDef
 ---@field name string Stable registry/inventory name for this projectile.
----@field owner? any Entity that fired the projectile; ignored by hit queries.
+---@field owner? Vessel Entity that fired the projectile; never damaged by it. Supplies the default team.
 ---@field dirX number Launch direction X component.
 ---@field dirY number Launch direction Y component.
 ---@field speed number Launch speed in pixels per second.
 ---@field lifetime? number Lifetime in seconds before self-destruction.
 ---@field rotationSpeed? number Draw rotation speed in radians per second.
----@field hitRadius? number Radius used for hit detection around the projectile center.
+---@field damageSource DamageSourceConfig Damage dealt on hit.
+---@field hitRadius? number Hitbox radius around the projectile center.
 ---@field hitStaticBodies? boolean Whether static bodies such as walls stop the projectile.
 ---@field destroyOnHit? boolean Whether this projectile destroys itself after a hit.
----@field linearDamping? number Body drag amount.
 
 ---@class Projectile : Husk
 ---@field name string Stable registry/inventory name for this projectile.
----@field owner? any Entity that fired the projectile.
+---@field owner? Vessel Entity that fired the projectile.
 ---@field speed number Launch speed in pixels per second.
 ---@field lifetime number Lifetime in seconds before self-destruction.
 ---@field rotationSpeed number Draw rotation speed in radians per second.
----@field hitRadius number Radius used for hit detection around the projectile center.
+---@field hitbox Hitbox Damage-dealing sensor around the projectile center.
+---@field hitRadius number Radius used for hitbox and wall detection around the projectile center.
 ---@field hitStaticBodies boolean Whether static bodies such as walls stop the projectile.
 ---@field destroyOnHit boolean Whether this projectile destroys itself after a hit.
----@field pendingRemoval boolean Whether this projectile is hidden and waiting for cleanup.
----@field destroyed boolean Whether this projectile's physics body has been destroyed.
 local Projectile = {}
 Projectile.__index = Projectile
 setmetatable(Projectile, { __index = Husk })
-
----Return whether this Projectile is no longer participating in gameplay.
----@return boolean
-function Projectile:isRemoved()
-    return self.pendingRemoval or self.destroyed
-end
 
 ---Return whether the collider is world geometry that should stop this projectile.
 ---@param collider collider
 ---@return boolean
 function Projectile:isStaticHitCollider(collider)
-    return self.hitStaticBodies and collider.body:getType() == "static"
+    return collider.body:getType() == "static"
 end
 
----Return whether the collider belongs to a damageable target this projectile can hurt.
----@param collider collider
----@return boolean
-function Projectile:isDamageHitCollider(collider)
-    local target = collider.owner
-    if target == self or target == self.owner or not target then
-        return false
-    end
-
-    if not self.damageSource or not target.hurt or not target.hurtbox then
-        return false
-    end
-
-    if target.canTakeDamage and not target:canTakeDamage() then
-        return false
-    end
-
-    return target.hurtbox:acceptsDamageFrom(self)
-end
-
----Return whether a collider is a valid projectile hit.
----@param collider collider
----@return boolean
-function Projectile:isHitCollider(collider)
-    if self:isRemoved() then
-        return false
-    end
-
-    return self:isStaticHitCollider(collider) or self:isDamageHitCollider(collider)
-end
-
----Apply this projectile's damage to a hit target when possible.
----@param hitCollider collider
+---Stop at the first wall or other static body in the projectile's hit radius.
+---Damage is not dealt here; the projectile's hitbox is resolved by `Combat`.
 ---@return nil
-function Projectile:applyDamage(hitCollider)
-    local target = hitCollider.owner
-    if not target or not target.hurt then
-        return
-    end
-
-    target:hurt({
-        source = self,
-        collider = hitCollider,
-        x = self.x,
-        y = self.y,
-        damage = self.damageSource.amount,
-        knockbackSpeed = self.damageSource.knockbackSpeed,
-        damageType = self.damageSource.type,
-    })
-end
-
----Handle the first valid hit in the projectile's hit radius.
----@return nil
-function Projectile:checkHits()
-    if self:isRemoved() then
+function Projectile:checkStaticHits()
+    if self:isRemoved() or not self.hitStaticBodies then
         return
     end
 
     local world = self.collider.body:getWorld()
     local hits = Collision.queryCircleArea(world, self.x, self.y, self.hitRadius, function(collider)
-        return self:isHitCollider(collider)
+        return self:isStaticHitCollider(collider)
     end, 1)
 
-    if #hits == 0 then
-        return
-    end
-
-    self:applyDamage(hits[1])
-
-    if self.destroyOnHit then
+    if #hits > 0 then
         self:markForRemoval()
     end
-end
-
----Sync self.x/self.y from the projectile's physics body position.
----@return nil
-function Projectile:syncPosition()
-    if self:isRemoved() then
-        return
-    end
-
-    self.x, self.y = self.vessel:getPosition()
 end
 
 ---@param dt number Delta time in seconds.
@@ -141,42 +68,18 @@ function Projectile:update(dt)
     end
 
     self.rotation = self.rotation + self.rotationSpeed * dt
-    self:syncPosition()
-    self:checkHits()
 end
 
----Draw this projectile through Husk rendering when it is still active.
+---Check wall hits after physics has stepped, positions are synced, and Combat has resolved hits.
+---@param dt number Delta time in seconds
 ---@return nil
-function Projectile:draw()
+function Projectile:postPhysicsUpdate(dt)
     if self:isRemoved() then
         return
     end
 
-    Husk.draw(self)
-end
-
----Disable gameplay participation until the owning Realm removes and destroys this projectile.
----@return nil
-function Projectile:markForRemoval()
-    if self:isRemoved() then
-        return
-    end
-
-    self.pendingRemoval = true
-    self.vessel:setLinearVelocity(0, 0)
-    self.collider:removeAllTags()
-    self.collider.body:setActive(false)
-end
-
----Destroy the underlying Vessel (and its physics body).
----@return nil
-function Projectile:destroy()
-    if self.destroyed then
-        return
-    end
-
-    self.destroyed = true
-    Husk.destroy(self)
+    Husk.postPhysicsUpdate(self, dt)
+    self:checkStaticHits()
 end
 
 ---Create a new projectile.
@@ -185,7 +88,11 @@ end
 function Projectile.new(def)
     local projectileDef = Util.shallowCopy(def)
     projectileDef.bodyType = "dynamic"
+    -- Projectiles never push bodies: damage comes from the hitbox and walls stop them via
+    -- checkStaticHits, so a solid body would only bounce shurikens off targets before they land.
+    projectileDef.sensor = true
     projectileDef.tags = projectileDef.tags or { "projectile" }
+    projectileDef.team = def.team or (def.owner and def.owner.team)
 
     local self = Husk.new(projectileDef, Projectile)
 
@@ -197,14 +104,19 @@ function Projectile.new(def)
     self.hitRadius = def.hitRadius or math.max(def.width, def.height) / 2
     self.hitStaticBodies = def.hitStaticBodies ~= false
     self.destroyOnHit = def.destroyOnHit ~= false
-    self.pendingRemoval = false
-    self.destroyed = false
+    self.hitbox = Hitbox.new(self, {
+        radius = self.hitRadius,
+        damageSource = def.damageSource,
+        ignore = def.owner,
+        hitOnce = true,
+        onHit = function()
+            if self.destroyOnHit then
+                self:markForRemoval()
+            end
+        end,
+    })
 
-    if def.linearDamping then
-        self.collider:setLinearDamping(def.linearDamping)
-    end
-
-    self.vessel:setLinearVelocity(def.dirX * self.speed, def.dirY * self.speed)
+    self:setLinearVelocity(def.dirX * self.speed, def.dirY * self.speed)
 
     return self
 end

@@ -12,58 +12,104 @@ A well-structured, thoroughly documented LÖVE (Love2d) project. This project co
 
 ```mermaid
 flowchart TD
-	A[main.lua] --> B[src/deps.lua<br/>loads libs, engine modules, states, assets, theme]
-	A --> C[GStateStack<br/>global game state stack]
-	A --> U[View + Lens<br/>window sizing and camera zoom]
+	A[main.lua] --> B[src/deps.lua<br/>loads libs, modules, assets, theme]
+	A --> C[GStateStack<br/>screen state stack]
 	C --> D[StartState]
 	C --> E[PlayState]
 	C --> F[MenuState<br/>overlay state]
-
-	G[Input + Herald Events<br/>state-scoped actions] --> C
-	G --> E
-	U --> D
-	U --> F
-	H[Transition + Debug<br/>window-space overlays] --> E
-	U --> H
-	U --> I
-	H --> I[Realm]
-
-	E --> I[Realm]
 	F -.draws over.-> E
 
-	I --> J[Tiled Map]
-	I --> K[Physics World]
-	I --> L[Spawners<br/>Wall / Warp / Soul / Husk]
-	I --> M[Player]
-	L --> SR[SoulRegistry]
-	SR --> SA[Soul Archetypes]
-	SA --> N[NPC Souls]
-	L --> O[Static / Interactable Husks]
-
-	M --> P[Vessel]
-	N --> P
-	O --> P
-
-	M --> Q[Entity StateMachine]
-	N --> Q
-	O --> Q
-
+	G[Input + Herald events<br/>state-scoped actions] --> C
+	U[View + Lens<br/>window sizing and camera zoom] --> D
+	U --> F
+	U --> I
+	H[Transition + Debug<br/>window-space overlays] --> E
 	R[GTheme + NineSlice UI] --> F
+
+	E --> I[Realm]
+	I --> J[Tiled map]
+	I --> K[Box2D world]
+	I --> CB[Combat<br/>hit resolver]
+	K -.contact callbacks.-> CB
+	I --> L[Spawners<br/>Wall / Warp / Soul / Husk / Projectile]
+	I --> M[Player]
+	L --> SR[Soul / Husk registries]
+	SR --> SA[Scantlings]
+	SA --> N[Npcs]
+	SA --> O[Husks]
+	L --> W[WeaponRegistry]
+	M -.equips.-> W
+	W --> PR[Projectiles]
+
+	M -.inherits.-> P[Vessel]
+	N -.inherits.-> P
+	O -.inherits.-> P
+	PR -.inherits.-> P
+	P --> Q[Entity StateMachine]
+	P -.may carry.-> HB[Hitbox / HurtBox<br/>sensor fixtures]
+	HB -.overlaps.-> CB
 ```
 
-The project uses two main important concepts: Vessels and state-driven runtime flow.
+### Source Layout
+
+| Path | Contents |
+|---|---|
+| `src/engine/` | Input, camera (`Lens`, `View`), events (`Herald`), physics and collision wrappers, debug overlay, transitions |
+| `src/graphics/` | UI theme and nine-slice panels |
+| `src/realm/` | `Realm` (current map, physics world, entity lists), spawners, map transitions |
+| `src/vessel/` | The `Vessel` hierarchy, scantlings, and each entity's states |
+| `src/combat/` | Damage types and teams, hitboxes, hurtboxes, the `Combat` resolver, weapons |
+| `src/state/` | `BaseState`, `StateMachine`, `StateStack`, and screen states under `game/` |
+
+The project rests on three concepts: Vessels, combat, and state-driven runtime flow.
 
 ### Vessels
 
-Heavily inspired by the great Challacade (see References), all things that exist in the world as Box2D-backed objects are considered "Vessels". A Vessel is the shared physics/collision composition layer used by two higher-level world object types: "Soul", a moving entity such as the player or an NPC, and "Husk", a static or lightly animated world prop such as a chest or other interactable.
+Heavily inspired by the great Challacade (see Resources), all things that exist in the world as Box2D-backed objects are considered "Vessels". `Vessel` is the shared parent class: it owns the collider, position sync, the removal lifecycle, state machine delegation, and centered sprite drawing.
 
-Souls and Husks do not inherit from `Vessel`; they *possess* one via `self.vessel` and expose `self.collider` as a convenience reference. The Vessel should encapsulate the physics and collision details so the owning entity can focus on gameplay behavior.
+```text
+Vessel
+├── Soul          a moving, animated entity (Challacade's "Mob")
+│   ├── Player
+│   └── Npc       AI-driven; friendly or hostile
+└── Husk          a static or lightly animated prop, such as a chest (Challacade's "Prop")
+    └── Projectile
+```
 
-One should prefer to instantiate a new Soul or Husk through composition, not inheritance. In practice, it is usually better to define a new Soul or Husk where it is needed, rather than creating many subclasses for every new NPC or prop type.
+Inheritance is reserved for *kinds* of Vessel that add real behavior. Variants of a kind, like a red camo enemy or a little blue chest, are *scantlings*: small data modules under `src/vessel/<kind>/scantlings/` that spawn a configured instance. (A scantling is an Early Modern English word for a pattern or sample.) Prefer a new scantling over a new subclass.
+
+Each kind keeps its states next to it in a `states/` folder, for example `src/vessel/soul/npc/states/`. A subclass gets its own folder only when it has states of its own, which is why `player/` and `npc/` are folders and `Projectile.lua` is a single file.
+
+### Combat
+
+Combat lives in `src/combat/` and uses native Box2D sensors:
+
+- A `Hitbox` deals damage and a `HurtBox` receives it. Both are massless circle sensor fixtures attached to their owner's body, so they move with it and don't change its physics.
+- Fixture categories (`COLLISION_CATEGORY_*` in `constants.lua`) let hitboxes and hurtboxes overlap only each other. Attacks never collide with walls or bodies, and `Collision.queryCircleArea` ignores sensors.
+- Each `Realm` creates a `Combat` resolver that owns the world's contact callbacks. During the physics step it only records which hitboxes overlap which hurtboxes; after the step, `Combat:resolve()` applies the hits. Box2D doesn't allow changing the world from inside a callback, so damage, knockback, and removal all happen in `resolve()`.
+
+A hit lands when all of these hold:
+
+1. The attacker and target are both still active, and the target is neither the attacker nor the hitbox's `ignore` entity (such as a shuriken's thrower).
+2. The hitbox's team differs from the target's team. A hitbox with no team, such as a future environmental hazard, damages every team.
+3. The hurtbox accepts the damage type. A hurtbox without a `damageTypes` filter accepts every type.
+4. `target:canTakeDamage()` is true. The player's invincibility frames hook in here.
+5. A `hitOnce` hitbox hasn't already hit this target.
+6. Nothing static blocks the line between attacker and target, if the hitbox requires line of sight.
+
+Teams (`Damage.TEAMS`) decide who can hurt whom, and damage types (`Damage.TYPES`) only describe what kind of damage it is. A Vessel's `team` is set once; hitboxes default to their owner's team, and projectiles take their thrower's. That's why the same shuriken works for the player and for enemies.
+
+Hitboxes come in three shapes:
+
+- **Contact:** an NPC's permanent hitbox. It keeps hitting while it overlaps a hurtbox, and the target's invincibility frames space out the hits.
+- **Melee:** a swing hitbox from `Melee.createSwingHitbox`. It stays active for the weapon's `swingDuration`, hits each target once, and is blocked by walls.
+- **Projectile:** a hitbox around a `Projectile`, whose body is also a sensor, so it never pushes or bounces off other bodies. It hits each target once and usually removes itself on hit. Walls stop it through a separate static-geometry check.
+
+Weapons are not Vessels. `WeaponRegistry.ranged` weapons spawn a `Projectile`, and `WeaponRegistry.melee` weapons are data turned into a swing hitbox. The player's melee weapon is `unarmed`, which stands in for every bodily strike (punch, kick, headbutt) since they share the same damage.
 
 ### State Stack & State Machine
 
-Heavily inspired by GD50 (see References), most of the game logic is controlled via state objects. At the top level, the game uses a global `StateStack` defined in `main.lua` to control screen-level flow such as the start screen, play state, and menu overlay. Separately, Souls and Husks each use their own `StateMachine` instances for local behavior such as idle, walk, wander, chase, or return-home transitions.
+Heavily inspired by GD50 (see Resources), most of the game logic is controlled via state objects. At the top level, the game uses a global `StateStack` defined in `main.lua` to control screen-level flow such as the start screen, play state, and menu overlay. Separately, every Vessel uses its own `StateMachine` for local behavior such as idle, walk, wander, chase, or return-home transitions.
 
 The benefit of using a state stack is that a new state can be pushed on top while lower states continue to render without updating. This is what allows `MenuState` to pause gameplay while still drawing `PlayState` underneath the menu panel. When the menu is popped, the underlying play state resumes exactly where it left off.
 
@@ -123,7 +169,7 @@ end
 return ChildClass
 ```
 
-Aim to use inheritance sparingly; it is only warranted when the child class truly adds or encapsulates a lot of unique logic. You should not, for example, create a new subclass for every single type of entity or object in the game when it could be instantiated by passing properties and behavior into the parent type.
+Aim to use inheritance sparingly; it is only warranted when the child class truly adds or encapsulates a lot of unique logic. You should not, for example, create a new subclass for every single type of entity or object in the game when it could be instantiated by passing properties and behavior into the parent type. For Vessels, that means a new scantling rather than a new subclass.
 
 When a constructor accepts a `subclass` metatable and returns that subtype, document it with a constrained LuaLS generic such as `---@generic T : ParentClass`, `---@param subclass? T`, and `---@return T`. Constructors that do not accept `subclass` should return their concrete class directly.
 

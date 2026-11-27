@@ -25,3 +25,9 @@ FADE_RATE = 0.6
 
 -- should be set for player/souls so their colliders do not collide
 COLLISION_GROUP_PASS_THROUGH = -1
+
+-- Box2D fixture category bit flags. Body fixtures use the default category. Hitbox and hurtbox
+-- sensors only overlap each other, so attacks never contact walls or bodies directly.
+COLLISION_CATEGORY_DEFAULT = 1
+COLLISION_CATEGORY_HITBOX = 2
+COLLISION_CATEGORY_HURTBOX = 4

@@ -2,12 +2,14 @@
 
 ---@class SoulSpawnContext
 ---@field physics physics Physics instance used to create Soul colliders.
----@field player Player Player target available to hostile Soul archetypes.
+---@field player Player Player target available to hostile Soul scantlings.
 
----@class SoulArchetype
+---Preset pattern for a Soul spawned from a Tiled object (Early Modern English "scantling": a pattern or sample).
+---@class SoulScantling
 ---@field spawn fun(ctx: SoulSpawnContext, obj: SoulMapObject): Soul
 
----@type table<string, SoulArchetype>
+---Tiled object name -> Soul scantling.
+---@type table<string, SoulScantling>
 return {
-    pointCamoRed = require("src.vessel.soul.archetypes.ArchetypeCamoRed"),
+    pointCamoRed = require("src.vessel.soul.scantlings.camoRed"),
 }

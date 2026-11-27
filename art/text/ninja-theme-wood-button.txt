@@ -1,0 +1,14 @@
+# Source: art/ninja-theme-wood-button.png (16x8)
+a = #131b1b
+b = #9b513c
+c = #f06733
+d = #ffad55
+---
+..aaaaaaaaaaaa..
+.adddddddddddda.
+adccccccccccccda
+adccccccccccccda
+adccccccccccccda
+adccccccccccccda
+.bddddddddddddb.
+..bbbbbbbbbbbb..

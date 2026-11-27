@@ -1,0 +1,25 @@
+# Source: art/ninja-theme-wood-panel.png (16x16)
+a = #131b1b
+b = #46402e
+c = #9b513c
+d = #a3754e
+e = #f06733
+f = #f38c4c
+g = #ffad55
+---
+..aaaaaaaaaaaa..
+.agggggggggggga.
+agggggggggggggga
+agggeeeeeeeeggga
+aeeebbbbbbbbeeea
+aeecbddddddbceea
+aeecbdfffffbceea
+aeecbdfffffbceea
+aeecbdfffffbceea
+aeecbdfffffbceea
+aeecbdfffffbceea
+aeecbbbbbbbbceea
+acccccccccccccca
+acccccccccccccca
+.acccccccccccca.
+..aaaaaaaaaaaa..
