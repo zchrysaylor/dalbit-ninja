@@ -3,6 +3,8 @@
 ---@field hitbox Hitbox Hitbox that landed.
 ---@field damage number Damage amount.
 ---@field knockbackSpeed number Knockback speed applied by the damage source.
+---@field stunDuration number Seconds the target's AI is suspended so knockback plays out.
+---@field hitstopDuration number Seconds the realm freezes for this hit.
 ---@field x number Source X position.
 ---@field y number Source Y position.
 ---@field damageType string Source damage type.
@@ -111,6 +113,11 @@ function Combat:canHit(hitbox, hurtbox)
         return false
     end
 
+    -- e.g. a stunned Npc's contact hitbox stays harmless while it is knocked back
+    if attacker.canDealDamage and not attacker:canDealDamage() then
+        return false
+    end
+
     if hitbox.team and hitbox.team == hurtbox:getTeam() then
         return false
     end
@@ -134,7 +141,8 @@ function Combat:canHit(hitbox, hurtbox)
     return true
 end
 
----Apply a landed hit to the hurtbox's owner and notify the hitbox.
+---Apply a landed hit to the hurtbox's owner, notify the hitbox, and announce it with
+---`Events.REALM_HIT_LANDED` so the realm can react (hitstop, camera shake).
 ---@param hitbox Hitbox
 ---@param hurtbox HurtBox
 ---@return nil
@@ -149,6 +157,8 @@ function Combat:applyHit(hitbox, hurtbox)
         hitbox = hitbox,
         damage = hitbox.damageSource.amount,
         knockbackSpeed = hitbox.damageSource.knockbackSpeed,
+        stunDuration = hitbox.damageSource.stunDuration,
+        hitstopDuration = hitbox.damageSource.hitstopDuration,
         x = x,
         y = y,
         damageType = hitbox.damageSource.type,
@@ -157,6 +167,7 @@ function Combat:applyHit(hitbox, hurtbox)
 
     target:hurt(hit)
     hitbox:recordHit(target)
+    Herald.decree(Events.REALM_HIT_LANDED, hit)
 end
 
 ---Resolve every current overlap. Call once per frame after the physics step and position sync.

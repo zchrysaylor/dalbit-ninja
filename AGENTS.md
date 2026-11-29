@@ -52,6 +52,7 @@ dalbit-ninja/
 │   │   └── weapons/             # shuriken (ranged), unarmed (melee)
 │   ├── graphics/
 │   │   ├── nineSlice.lua
+│   │   ├── shaders.lua          # GShaders (whiteout hit flash)
 │   │   └── theme.lua
 │   ├── realm/
 │   │   ├── Realm.lua
@@ -134,32 +135,76 @@ return MyClass
 
 ### Inheritance Pattern
 
-Subclasses delegate to parent constructors via a `subclass` parameter:
+Each class links to its parent through a separate metatable: `setmetatable(Child, { __index = Parent })`.
+
+`BaseState` subclasses pass their metatable to the base constructor via a `subclass` parameter:
 
 ```lua
-local Soul = require("src.vessel.soul.Soul")
-local Player = {}
-Player.__index = Player
-setmetatable(Player, { __index = Soul })
+local BaseState = require("src.state.BaseState")
+local PlayerIdleState = {}
+PlayerIdleState.__index = PlayerIdleState
+setmetatable(PlayerIdleState, { __index = BaseState })
 
-function Player.new(def)
-	local self = Soul.new(def, Player)
+function PlayerIdleState.new(player)
+	local self = BaseState.new(PlayerIdleState)
+	self.player = player
 	return self
 end
 ```
 
-The same pattern applies to `BaseState` subclasses and to the entity hierarchy: `Soul` and `Husk` inherit
-from `Vessel` and expose the physics body as `self.collider`.
+#### Vessel construction (init / new split)
+
+`Vessel` subclasses use two-phase construction so overridable hooks never run on a half-built object
+(the Lua equivalent of Java's "don't call overridable methods from a constructor"):
+
+1. `Vessel.new(def, Class)` is the only allocator. It asserts `Class` is a concrete subclass that
+   defines `INITIAL_STATE`, then runs `self:init(def)` -> `self:createAnimations()` ->
+   `self:createStateMachine()` -> `self:changeState(self.INITIAL_STATE)`.
+2. Every class defines `Class:init(def)`, which calls its parent's `init` **first**
+   (`Soul.init(self, def)`), then assigns its own fields. `init` only assigns state: it never enters a
+   state, builds animations or the state machine, or calls `Vessel.new`. Adjust parent defaults by
+   editing a shallow copy of `def` before the parent `init` call, not by overwriting fields afterwards.
+   Exception: a leaf class's `init` (one nothing subclasses, like `Player`) may call its own methods if
+   they only read fields already set.
+3. Hooks (`createAnimations`, `createStateMachine`, and the initial state's `enterState`) run after
+   the full `init` chain, so they may read any instance field.
+4. Concrete classes set `Class.INITIAL_STATE = SomeState.STATE_NAME` (it is inherited through `__index`,
+   so `Projectile` uses `Husk`'s) and expose a thin `Class.new(def)` that returns
+   `Vessel.new(def, Class)`. Abstract classes (`Vessel`, `Soul`) define `init` but no `new`.
+
+```lua
+local Soul = require("src.vessel.soul.Soul")
+local Vessel = require("src.vessel.Vessel")
+local Player = {}
+Player.__index = Player
+setmetatable(Player, { __index = Soul })
+
+Player.INITIAL_STATE = PlayerIdleState.STATE_NAME
+
+function Player:init(def)
+	local soulDef = Util.shallowCopy(def)
+	soulDef.health = def.health or 4 -- override the parent default before Soul.init
+	Soul.init(self, soulDef)
+	self.stunTimer = 0
+end
+
+function Player.new(def)
+	return Vessel.new(def, Player)
+end
+```
+
+`Soul` and `Husk` inherit from `Vessel` and expose the physics body as `self.collider`. `Husk` is concrete
+and subclassable; `Vessel` and `Soul` are abstract.
 
 ### Require Conventions
 
 - Shared systems are loaded in `src/deps.lua` as globals
 - File-local dependencies use `require` at the top: `require("src.state.game.PlayState")`
-- Load order in `deps.lua` matters: `View` should be available before modules that size UI/overlays from the current window, `Debug` depends on `Herald`/`Events`, and `Transition` depends on `Flux`/`Util`
+- Load order in `deps.lua` matters: `View` should be available before modules that size UI/overlays from the current window, `Debug` depends on `Herald`/`Events`, `Transition` depends on `Flux`/`Util`, and entity state modules load before Vessel classes (which read `STATE_NAME` for `INITIAL_STATE`)
 
 ### Type Annotations
 
-Use LuaLS annotations (`---@`) on public modules, classes, methods, aliases, and important fields. If a constructor accepts a `subclass` metatable, annotate with a constrained generic (`---@generic T : BaseState`).
+Use LuaLS annotations (`---@`) on public modules, classes, methods, aliases, and important fields. If a constructor accepts a `subclass` or `class` metatable, annotate with a constrained generic (`---@generic T : BaseState`).
 
 - Do not add a custom alias or class when it only wraps a single primitive type like `string`, `boolean`, or `number`; use the primitive directly.
 - Reserve custom annotations for table-shaped data, like `SoulDef`, or for long/ugly field types that are clearer behind an alias, like `PlayerDirection`.
@@ -196,6 +241,18 @@ All globals are defined in `src/deps.lua`. Read it to see the current set. Conve
 ### Input
 
 Centralized in `src/engine/input.lua`. Input is routed to the top stacked state via Herald events built from `Events.STATE_INPUT_PREFIX .. topState.stateName`.
+Handlers receive `(action, phase)`: keys map to actions in `KEY_ACTIONS` and mouse buttons in `MOUSE_ACTIONS`;
+both send `INPUT_PHASE.PRESSED` and `RELEASED`, so press-only handlers must ignore `RELEASED`. Use
+`Input.isActionDown(action)` to recover from a release that was routed to another state.
+
+Attacks aim at the cursor: left click is `PRIMARY_ATTACK`, Command (`lgui`/`rgui`) is `SECONDARY_ATTACK`. The player's
+`inventory.slots` maps each attack action to a weapon name. Melee swings on press; ranged fires on release
+toward the cursor (a quick tap throws, holding past `AIM_HOLD_THRESHOLD` shows the aim first).
+Attacks run as player states (`PlayerMeleeState`, `PlayerThrowState`). Only states with
+`ACCEPTS_ACTIONS = true` (idle, walk) start them immediately; otherwise `Player:requestAction` buffers the
+latest attack for `ACTION_BUFFER_DURATION`, and those states replay it via `performBufferedAction()`.
+During attack states, movement is `Player:steerDuringAction`: a decaying impulse (lunge/recoil) plus
+half-speed steering, so the player keeps partial control instead of being locked.
 
 ### Events (Herald)
 
@@ -235,7 +292,8 @@ Vessel        collider, position sync, removal lifecycle, state delegation, cent
     └── Projectile  dynamic body with lifetime and hit checks
 ```
 
-- Every concrete `Soul` subclass registers its states and enters its idle state at the end of its constructor.
+- Every concrete Vessel class registers its states in `createStateMachine` and declares `INITIAL_STATE`;
+  `Vessel.new` enters it after construction (see "Vessel construction" above).
 - `Soul` tracks `previousX/Y` for post-physics blocked-movement checks.
 
 ### Combat
@@ -246,7 +304,12 @@ Vessel        collider, position sync, removal lifecycle, state delegation, cent
   physics step and applies hits in `Combat:resolve()` after it. Never modify the world inside a callback.
 - A hit lands when: owner and target are active, target is not the owner or `hitbox.ignore`, teams differ
   (a team-less hitbox hits everyone), the hurtbox accepts the damage type, `target:canTakeDamage()`,
-  the hit-once rule allows it, and line of sight is clear when required.
+  `attacker:canDealDamage()` (stunned Npcs deal no contact damage), the hit-once rule allows it, and
+  line of sight is clear when required.
+- Hit feel lives in the damage source: `stunDuration` (Npcs enter `NpcHurtState`, suspending AI so
+  knockback plays out, then stop dead and chase or idle) and `hitstopDuration`. After each hit `Combat`
+  decrees `Events.REALM_HIT_LANDED`; `Realm` freezes for the hitstop (only `Lens.update` runs) and adds a
+  light shake. Every `Soul:hurt` flashes the sprite white via `Soul:flash` / `GShaders.whiteout`.
 - Teams (`Damage.TEAMS`) decide allegiance and live on the Vessel (`team`); hitboxes default to their
   owner's team, and projectiles inherit their thrower's. Damage types (`Damage.TYPES`) describe the kind
   of damage only; hurtboxes may filter by type via `damageTypes`.
@@ -254,7 +317,8 @@ Vessel        collider, position sync, removal lifecycle, state delegation, cent
   projectile hitboxes use `hitOnce`.
 - Weapons are not Vessels. `WeaponRegistry.ranged` weapons spawn a `Projectile` (sensor body + hitbox);
   `WeaponRegistry.melee` weapons are data turned into a swing hitbox by `Melee.createSwingHitbox`, active
-  for `swingDuration`. The player's melee is the `unarmed` weapon.
+  for `swingDuration` after the windup. Melee hitboxes are convex slash-arc sensors (`shapes.arc`, max 8
+  Box2D vertices, spread <= pi). The player's melee is the `unarmed` weapon. Timing and movement (windup, lunge, recovery, recoil) are weapon data.
 
 ### Rendering Pipeline
 

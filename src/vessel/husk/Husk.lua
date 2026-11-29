@@ -4,12 +4,15 @@ local Vessel = require("src.vessel.Vessel")
 ---@field animOpts? {frames: string, row: integer, interval: number, paused?: boolean} Optional animation config.
 
 ---Static or lightly animated world object (Challacade's "Prop").
+---Concrete (`Husk.new`) and subclassable (`Projectile`).
 ---@class Husk : Vessel
 ---@field animOpts? {frames: string, row: integer, interval: number, paused?: boolean}
 ---@field grid? any Only set when animOpts is provided
 local Husk = {}
 Husk.__index = Husk
 setmetatable(Husk, { __index = Vessel })
+
+Husk.INITIAL_STATE = HuskIdleState.STATE_NAME
 
 ---Build the Anim8 grid and animation from self.animOpts.
 ---No-op if animOpts is nil (static sprite mode).
@@ -39,24 +42,24 @@ end
 ---@return nil
 function Husk:interact() end
 
----Create a new Husk.
----@generic T : Husk
+---Assign Husk fields on top of `Vessel:init`. Fields only.
 ---@param def HuskDef
----@param subclass? T Metatable to use (defaults to Husk)
----@return T
-function Husk.new(def, subclass)
+---@return nil
+function Husk:init(def)
     local vesselDef = Util.shallowCopy(def)
     vesselDef.shape = "rectangle"
     vesselDef.bodyType = def.bodyType or "static"
     vesselDef.tags = def.tags or { "husk" }
-    local self = Vessel.new(vesselDef, subclass or Husk)
+    Vessel.init(self, vesselDef)
 
     self.animOpts = def.animOpts
-    self:createAnimations()
-    self:createStateMachine()
-    self:changeState(HuskIdleState.STATE_NAME)
+end
 
-    return self
+---Create a new Husk.
+---@param def HuskDef
+---@return Husk
+function Husk.new(def)
+    return Vessel.new(def, Husk)
 end
 
 return Husk

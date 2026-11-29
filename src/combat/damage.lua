@@ -2,11 +2,15 @@
 ---@field type string Damage type this source deals.
 ---@field amount? number Damage amount dealt. Defaults to 1.
 ---@field knockbackSpeed? number Knockback speed applied by this damage source.
+---@field stunDuration? number Seconds the target's AI is suspended so knockback plays out. Defaults to 0.1.
+---@field hitstopDuration? number Seconds the realm freezes when this lands. Defaults to 0 (no freeze).
 
 ---@class DamageSource
 ---@field type string Damage type this source deals.
 ---@field amount number Damage amount dealt.
 ---@field knockbackSpeed number Knockback speed applied by this damage source.
+---@field stunDuration number Seconds the target's AI is suspended so knockback plays out.
+---@field hitstopDuration number Seconds the realm freezes when this lands.
 
 ---@class damage
 local damage = {}
@@ -70,6 +74,8 @@ function damage.normalizeSource(damageSource)
         type = damageSource.type,
         amount = damageSource.amount or 1,
         knockbackSpeed = damageSource.knockbackSpeed or 200,
+        stunDuration = damageSource.stunDuration or 0.1,
+        hitstopDuration = damageSource.hitstopDuration or 0,
     }
 end
 

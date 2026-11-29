@@ -8,7 +8,8 @@ local Vessel = require("src.vessel.Vessel")
 ---@field health? number Initial health points.
 
 ---Shared base for moving, animated entities (Challacade's "Mob").
----Concrete subclasses (`Player`, `Npc`) register their states and enter an initial state after `Soul.new`.
+---Abstract: has no `new`. Concrete subclasses (`Player`, `Npc`) call `Soul.init` from their own `init`,
+---override `createStateMachine`, and set `INITIAL_STATE`.
 ---@class Soul : Vessel
 ---@field speed number Movement speed in pixels/sec.
 ---@field animations table Directional animation set.
@@ -20,10 +21,13 @@ local Vessel = require("src.vessel.Vessel")
 ---@field previousX number Previous frame X position.
 ---@field previousY number Previous frame Y position.
 ---@field isAnimating boolean Whether animation is playing.
+---@field flashTimer number Seconds left drawing the sprite solid white after a hit.
 ---@field interact? fun(self: Soul) Optional interaction handler.
 local Soul = {}
 Soul.__index = Soul
 setmetatable(Soul, { __index = Vessel })
+
+local HIT_FLASH_DURATION = 0.175
 
 ---Build animation grid and directional animations from the sprite sheet.
 ---@return nil
@@ -103,6 +107,41 @@ function Soul:canTakeDamage()
     return not self:isRemoved()
 end
 
+---Return whether this Soul's hitboxes may currently deal damage.
+---@return boolean
+function Soul:canDealDamage()
+    return not self:isRemoved()
+end
+
+---Draw this Soul solid white for a duration (hit feedback).
+---@param duration number Seconds to flash.
+---@return nil
+function Soul:flash(duration)
+    self.flashTimer = math.max(self.flashTimer, duration)
+end
+
+---Advance the hit flash, then the animation and active state.
+---@param dt number Delta time in seconds
+---@return nil
+function Soul:update(dt)
+    self.flashTimer = math.max(0, self.flashTimer - dt)
+    Vessel.update(self, dt)
+end
+
+---Draw this Soul, through the whiteout shader while flashing.
+---@return nil
+function Soul:draw()
+    if self.flashTimer <= 0 then
+        Vessel.draw(self)
+        return
+    end
+
+    Util.safeDraw(function()
+        love.graphics.setShader(GShaders.whiteout)
+        Vessel.draw(self)
+    end)
+end
+
 ---Push this Soul directly away from a source point.
 ---Pushes straight up when the source overlaps the Soul's center exactly.
 ---@param srcX number Source X position.
@@ -127,6 +166,7 @@ end
 ---@return nil
 function Soul:hurt(hit)
     self:applyKnockback(hit.x, hit.y, hit.knockbackSpeed)
+    self:flash(HIT_FLASH_DURATION)
 
     self.health = self.health - hit.damage
     if self:isDead() then
@@ -141,16 +181,15 @@ function Soul:isDead()
     return self.health <= 0
 end
 
----Create a new Soul. Concrete subclasses must enter their initial state after this returns.
----@generic T : Soul
+---Assign Soul fields on top of `Vessel:init`. Fields only; `Vessel.new` builds animations and the
+---state machine afterwards, and the initial state's `enterState` syncs the directional animation.
 ---@param def SoulDef
----@param subclass? T Metatable for subclass (defaults to Soul)
----@return T
-function Soul.new(def, subclass)
+---@return nil
+function Soul:init(def)
     local vesselDef = Util.shallowCopy(def)
     -- TODO: assert that soul is required when passing custom tag or always append soul to def
     vesselDef.tags = def.tags or { "soul" }
-    local self = Vessel.new(vesselDef, subclass or Soul)
+    Vessel.init(self, vesselDef)
 
     self.previousX = def.x
     self.previousY = def.y
@@ -168,12 +207,7 @@ function Soul.new(def, subclass)
 
     self.animations = {}
     self.isAnimating = false
-    self:createAnimations()
-    self:syncDirectionalAnimation()
-
-    self:createStateMachine()
-
-    return self
+    self.flashTimer = 0
 end
 
 return Soul

@@ -121,19 +121,40 @@ function collider:hasTag(tag)
     return self.tags[tag] == true
 end
 
----Attach a massless circle sensor fixture to this collider's body.
+---@class SensorFilterOpts
+---@field category integer Fixture category bits.
+---@field mask integer Categories this sensor overlaps.
+---@field userData any Data stored on the fixture (e.g. the owning Hitbox).
+
+---Attach a massless sensor fixture with the given shape to this collider's body.
 ---Sensors report overlaps through world contact callbacks but never push bodies apart.
 ---Their filter group is 0 so the body's pass-through group does not suppress sensor contacts.
----@param opts {radius: number, offsetX?: number, offsetY?: number, category: integer, mask: integer, userData: any}
+---@param shape love.Shape Shape in body-local coordinates.
+---@param opts SensorFilterOpts
 ---@return love.Fixture
-function collider:addCircleSensor(opts)
-    local shape = love.physics.newCircleShape(opts.offsetX or 0, opts.offsetY or 0, opts.radius)
+function collider:addSensor(shape, opts)
     -- Zero density keeps the body's mass (and so knockback/chase forces) unchanged.
     local fixture = love.physics.newFixture(self.body, shape, 0)
     fixture:setSensor(true)
     fixture:setFilterData(opts.category, opts.mask, 0)
     fixture:setUserData(opts.userData)
     return fixture
+end
+
+---Attach a massless circle sensor fixture to this collider's body.
+---@param opts {radius: number, offsetX?: number, offsetY?: number, category: integer, mask: integer, userData: any}
+---@return love.Fixture
+function collider:addCircleSensor(opts)
+    local shape = love.physics.newCircleShape(opts.offsetX or 0, opts.offsetY or 0, opts.radius)
+    return self:addSensor(shape, opts)
+end
+
+---Attach a massless slash-arc sensor fixture to this collider's body (see `shapes.arc`).
+---@param opts {dirX: number, dirY: number, radius: number, spread: number, backOffset?: number, category: integer, mask: integer, userData: any}
+---@return love.Fixture
+function collider:addArcSensor(opts)
+    local shape = shapes.arc(opts.dirX, opts.dirY, opts.radius, opts.spread, opts.backOffset)
+    return self:addSensor(shape, opts)
 end
 
 ---Create a new collider in the physics world.

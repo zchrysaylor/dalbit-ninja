@@ -27,6 +27,8 @@ function camoRed.spawn(ctx, obj)
             chaseForce = 80,
         },
         linearDamping = 2,
+        -- TODO: temporary effectively-invincible health for combat testing; remove when done
+        health = math.huge,
         team = Damage.TEAMS.ENEMY,
         -- Hurtbox and contact hitbox both roughly cover the 14x16 body.
         hurtbox = {

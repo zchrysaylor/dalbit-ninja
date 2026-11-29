@@ -1,5 +1,16 @@
+---Slash arc reach and width: a convex wedge opening from the owner's body center.
+---@class ArcShape
+---@field radius number Reach from the body center to the arc edge.
+---@field spread number Angle covered in radians, at most pi.
+---@field backOffset? number Distance the wedge apex sits behind the body center.
+
+---@class HitboxArcConfig : ArcShape
+---@field dirX number Opening direction X component (normalized).
+---@field dirY number Opening direction Y component (normalized).
+
 ---@class HitboxConfig
----@field radius number Hit radius in pixels.
+---@field radius? number Circle hit radius in pixels. Required unless `arc` is set.
+---@field arc? HitboxArcConfig Use a slash arc instead of a circle; circle offsets are ignored.
 ---@field offsetX? number Horizontal offset from the owner's body center.
 ---@field offsetY? number Vertical offset from the owner's body center.
 ---@field damageSource DamageSourceConfig Damage dealt on hit.
@@ -9,7 +20,7 @@
 ---@field requiresLineOfSight? boolean Whether static geometry between owner and target blocks the hit.
 ---@field onHit? fun(hitbox: Hitbox, target: Vessel) Called after damage is applied.
 
----Damage-dealing circle sensor attached to its owner's physics body.
+---Damage-dealing circle or slash-arc sensor attached to its owner's physics body.
 ---Overlaps with hurtboxes are recorded by `Combat` during the physics step and resolved after it.
 ---@class Hitbox
 ---@field owner Vessel Vessel whose body carries this hitbox.
@@ -78,14 +89,29 @@ function Hitbox.new(owner, opts)
     self.onHit = opts.onHit
     self.hitTargets = {}
 
-    self.fixture = owner.collider:addCircleSensor({
-        radius = opts.radius,
-        offsetX = opts.offsetX,
-        offsetY = opts.offsetY,
-        category = COLLISION_CATEGORY_HITBOX,
-        mask = COLLISION_CATEGORY_HURTBOX,
-        userData = self,
-    })
+    local arc = opts.arc
+    if arc then
+        self.fixture = owner.collider:addArcSensor({
+            dirX = arc.dirX,
+            dirY = arc.dirY,
+            radius = arc.radius,
+            spread = arc.spread,
+            backOffset = arc.backOffset,
+            category = COLLISION_CATEGORY_HITBOX,
+            mask = COLLISION_CATEGORY_HURTBOX,
+            userData = self,
+        })
+    else
+        assert(opts.radius, "Circle hitbox must have a radius.")
+        self.fixture = owner.collider:addCircleSensor({
+            radius = opts.radius,
+            offsetX = opts.offsetX,
+            offsetY = opts.offsetY,
+            category = COLLISION_CATEGORY_HITBOX,
+            mask = COLLISION_CATEGORY_HURTBOX,
+            userData = self,
+        })
+    end
 
     return self
 end

@@ -131,6 +131,14 @@ function lens.snapTo(player, map)
     cam:lookAt(targetX, targetY)
 end
 
+---Return the mouse cursor position in world coordinates.
+---Uses the same full-window viewport as `Realm:draw`'s `lens.attach` call.
+---@return number worldX
+---@return number worldY
+function lens.getMouseWorldPosition()
+    return cam:mousePosition(0, 0, View.getWidth(), View.getHeight())
+end
+
 ---Start a short horizontal camera shake.
 ---@param duration? number Duration at full intensity in seconds
 ---@param intensity? number Horizontal offset amount in world pixels

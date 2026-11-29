@@ -29,6 +29,28 @@ function love.keypressed(key)
     Input:keyPressed(key)
 end
 
+---@param key string
+---@return nil
+function love.keyreleased(key)
+    Input:keyReleased(key)
+end
+
+---@param x number
+---@param y number
+---@param button integer
+---@return nil
+function love.mousepressed(x, y, button)
+    Input:mousePressed(button)
+end
+
+---@param x number
+---@param y number
+---@param button integer
+---@return nil
+function love.mousereleased(x, y, button)
+    Input:mouseReleased(button)
+end
+
 ---@param text string
 ---@return nil
 function love.textinput(text)

@@ -43,6 +43,19 @@ Combat = require("src.combat.Combat")
 Melee = require("src.combat.melee")
 WeaponRegistry = require("src.combat.weaponRegistry") -- weapon data reads Damage.TYPES; must be loaded after
 
+-- vessel state requires: before vessel classes, which read STATE_NAME for INITIAL_STATE at load time
+PlayerIdleState = require("src.vessel.soul.player.states.PlayerIdleState")
+PlayerWalkState = require("src.vessel.soul.player.states.PlayerWalkState")
+PlayerHurtState = require("src.vessel.soul.player.states.PlayerHurtState")
+PlayerMeleeState = require("src.vessel.soul.player.states.PlayerMeleeState")
+PlayerThrowState = require("src.vessel.soul.player.states.PlayerThrowState")
+NpcIdleState = require("src.vessel.soul.npc.states.NpcIdleState")
+NpcWanderState = require("src.vessel.soul.npc.states.NpcWanderState")
+NpcChaseState = require("src.vessel.soul.npc.states.NpcChaseState")
+NpcReturnState = require("src.vessel.soul.npc.states.NpcReturnState")
+NpcHurtState = require("src.vessel.soul.npc.states.NpcHurtState")
+HuskIdleState = require("src.vessel.husk.states.HuskIdleState")
+
 -- vessel-related requires
 Vessel = require("src.vessel.Vessel")
 Soul = require("src.vessel.soul.Soul")
@@ -52,16 +65,6 @@ Husk = require("src.vessel.husk.Husk")
 Projectile = require("src.vessel.husk.Projectile")
 SoulRegistry = require("src.vessel.soul.soulRegistry")
 HuskRegistry = require("src.vessel.husk.huskRegistry")
-
--- vessel state requires
-PlayerIdleState = require("src.vessel.soul.player.states.PlayerIdleState")
-PlayerWalkState = require("src.vessel.soul.player.states.PlayerWalkState")
-PlayerHurtState = require("src.vessel.soul.player.states.PlayerHurtState")
-NpcIdleState = require("src.vessel.soul.npc.states.NpcIdleState")
-NpcWanderState = require("src.vessel.soul.npc.states.NpcWanderState")
-NpcChaseState = require("src.vessel.soul.npc.states.NpcChaseState")
-NpcReturnState = require("src.vessel.soul.npc.states.NpcReturnState")
-HuskIdleState = require("src.vessel.husk.states.HuskIdleState")
 
 -- realm-related requires
 Realm = require("src.realm.Realm")
@@ -103,3 +106,4 @@ GFonts = {
 }
 
 GTheme = require("src.graphics.theme")
+GShaders = require("src.graphics.shaders")

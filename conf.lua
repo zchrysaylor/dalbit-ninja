@@ -9,7 +9,6 @@ function love.conf(t)
     -- deactivating unused interaction methods
     t.modules.joystick = false
     t.modules.touch = false
-    t.modules.mouse = false
 
     -- t.window.icon = ""
 end

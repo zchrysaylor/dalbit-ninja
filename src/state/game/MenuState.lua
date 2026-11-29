@@ -15,8 +15,9 @@ MenuState.STATE_NAME = "menu"
 ---@return nil
 function MenuState:enterState()
     ---@param action InputAction
-    self.unhearken = Herald.hearken(Events.STATE_INPUT_PREFIX .. self.stateName, function(action)
-        if action == Events.INPUT_ACTION.TOGGLE_MENU then
+    ---@param phase InputPhase
+    self.unhearken = Herald.hearken(Events.STATE_INPUT_PREFIX .. self.stateName, function(action, phase)
+        if phase == Events.INPUT_PHASE.PRESSED and action == Events.INPUT_ACTION.TOGGLE_MENU then
             GStateStack:pop()
         end
     end)

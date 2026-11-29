@@ -4,7 +4,6 @@
 ---@field y number Origin Y position.
 ---@field dirX number Launch direction X component. Normalized centrally before spawning.
 ---@field dirY number Launch direction Y component. Normalized centrally before spawning.
----@field offset? number Distance from origin to spawn the projectile along its launch direction.
 ---@field owner? any Entity that fired the projectile.
 
 ---@class ProjectileSpawner
@@ -24,7 +23,8 @@ local function normalizeDirection(dirX, dirY)
     return dirX / magnitude, dirY / magnitude
 end
 
----Spawn a projectile for a ranged weapon definition.
+---Spawn a projectile for a ranged weapon definition, `weapon.spawnOffset` ahead of the origin
+---along the launch direction.
 ---@param physics physics Physics instance used to create projectile colliders.
 ---@param projectileDef ProjectileSpawnDef
 ---@return Projectile?
@@ -39,7 +39,7 @@ function ProjectileSpawner.spawn(physics, projectileDef)
         return nil
     end
 
-    local offset = projectileDef.offset or 0
+    local offset = weapon.spawnOffset
 
     return weapon.spawn({ physics = physics }, {
         x = projectileDef.x + dirX * offset,

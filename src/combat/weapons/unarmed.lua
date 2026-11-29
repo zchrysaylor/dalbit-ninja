@@ -4,14 +4,21 @@
 ---@class UnarmedWeapon : MeleeWeapon
 local unarmed = {
     name = "unarmed",
-    radius = 8,
-    offset = 6,
-    cooldown = 0.3,
-    swingDuration = 0.15,
+    arc = {
+        radius = 16,
+        spread = math.pi * 2 / 3,
+        backOffset = 2,
+    },
+    windupDuration = 0.075,
+    lungeSpeed = 90,
+    swingDuration = 0.1,
+    recoveryDuration = 0.2,
     damageSource = {
         type = Damage.TYPES.PHYSICAL,
         amount = 1,
         knockbackSpeed = 150,
+        stunDuration = 0.1,
+        hitstopDuration = 0.05,
     },
 }
 

@@ -1,4 +1,5 @@
 local Husk = require("src.vessel.husk.Husk")
+local Vessel = require("src.vessel.Vessel")
 
 ---@class ProjectileDef : HuskDef
 ---@field name string Stable registry/inventory name for this projectile.
@@ -82,10 +83,10 @@ function Projectile:postPhysicsUpdate(dt)
     self:checkStaticHits()
 end
 
----Create a new projectile.
+---Assign Projectile fields on top of `Husk:init` and launch the body.
 ---@param def ProjectileDef
----@return Projectile
-function Projectile.new(def)
+---@return nil
+function Projectile:init(def)
     local projectileDef = Util.shallowCopy(def)
     projectileDef.bodyType = "dynamic"
     -- Projectiles never push bodies: damage comes from the hitbox and walls stop them via
@@ -94,7 +95,7 @@ function Projectile.new(def)
     projectileDef.tags = projectileDef.tags or { "projectile" }
     projectileDef.team = def.team or (def.owner and def.owner.team)
 
-    local self = Husk.new(projectileDef, Projectile)
+    Husk.init(self, projectileDef)
 
     self.name = def.name
     self.owner = def.owner
@@ -117,8 +118,13 @@ function Projectile.new(def)
     })
 
     self:setLinearVelocity(def.dirX * self.speed, def.dirY * self.speed)
+end
 
-    return self
+---Create a new projectile. Inherits `INITIAL_STATE` from `Husk`.
+---@param def ProjectileDef
+---@return Projectile
+function Projectile.new(def)
+    return Vessel.new(def, Projectile)
 end
 
 return Projectile

@@ -14,12 +14,7 @@ PlayerHurtState.STATE_NAME = "hurt"
 ---@return nil
 function PlayerHurtState:update(dt)
     if self.player.stunTimer <= 0 then
-        if self.player:applyInputDirection() then
-            self.player:changeState(PlayerWalkState.STATE_NAME)
-            return
-        end
-
-        self.player:changeState(PlayerIdleState.STATE_NAME)
+        self.player:returnToMovement()
     end
 end
 

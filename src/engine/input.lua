@@ -1,6 +1,36 @@
----Keyboard input manager.
+---Keyboard and mouse input manager.
 
 local QUIT_COMMAND = ":q"
+
+-- Bindings from physical keys/buttons to state input actions.
+---@type table<string, InputAction>
+local KEY_ACTIONS = {
+    [KEY_INTERACT] = Events.INPUT_ACTION.INTERACT,
+    [KEY_MENU] = Events.INPUT_ACTION.TOGGLE_MENU,
+    [KEY_PAUSE] = Events.INPUT_ACTION.TOGGLE_PAUSE,
+    [KEY_SECONDARY_ATTACK] = Events.INPUT_ACTION.SECONDARY_ATTACK,
+    [KEY_SECONDARY_ATTACK_ALT] = Events.INPUT_ACTION.SECONDARY_ATTACK,
+}
+
+---@type table<integer, InputAction>
+local MOUSE_ACTIONS = {
+    [MOUSE_PRIMARY] = Events.INPUT_ACTION.PRIMARY_ATTACK,
+}
+
+---Send the action bound to a key/button, if any, to the top stacked state's scoped input event.
+---@param bindings table<string|integer, InputAction> `KEY_ACTIONS` or `MOUSE_ACTIONS`.
+---@param binding string|integer Key constant or mouse button.
+---@param phase InputPhase
+---@return nil
+local function decreeBoundAction(bindings, binding, phase)
+    local action = bindings[binding]
+    local topState = GStateStack:peek()
+    if not action or not topState then
+        return
+    end
+
+    Herald.decree(Events.STATE_INPUT_PREFIX .. topState.stateName, action, phase)
+end
 
 ---@class input
 ---@field keysPressed table<string, boolean> Keys pressed this frame, cleared each update
@@ -31,29 +61,28 @@ function input:keyPressed(key)
         return
     end
 
-    -- Return early if no top state, since rest of input should not be global
-    local topState = GStateStack:peek()
-    if not topState then
-        return
-    end
+    decreeBoundAction(KEY_ACTIONS, key, Events.INPUT_PHASE.PRESSED)
+end
 
-    local action
-    if key == KEY_INTERACT then
-        action = Events.INPUT_ACTION.INTERACT
-    elseif key == KEY_MENU then
-        action = Events.INPUT_ACTION.TOGGLE_MENU
-    elseif key == KEY_PAUSE then
-        action = Events.INPUT_ACTION.TOGGLE_PAUSE
-    elseif key == KEY_FIRE_PROJECTILE then
-        action = Events.INPUT_ACTION.FIRE_PROJECTILE
-    elseif key == KEY_MELEE_ATTACK then
-        action = Events.INPUT_ACTION.MELEE_ATTACK
-    end
+---Route a bound key release to the top state.
+---@param key string LOVE key constant
+---@return nil
+function input:keyReleased(key)
+    decreeBoundAction(KEY_ACTIONS, key, Events.INPUT_PHASE.RELEASED)
+end
 
-    if action then
-        local stateInputEvent = Events.STATE_INPUT_PREFIX .. topState.stateName
-        Herald.decree(stateInputEvent, action)
-    end
+---Route a bound mouse button press to the top state.
+---@param button integer LOVE mouse button (1 = left, 2 = right)
+---@return nil
+function input:mousePressed(button)
+    decreeBoundAction(MOUSE_ACTIONS, button, Events.INPUT_PHASE.PRESSED)
+end
+
+---Route a bound mouse button release to the top state.
+---@param button integer LOVE mouse button (1 = left, 2 = right)
+---@return nil
+function input:mouseReleased(button)
+    decreeBoundAction(MOUSE_ACTIONS, button, Events.INPUT_PHASE.RELEASED)
 end
 
 ---Record printable text input for global command sequences.
@@ -79,6 +108,26 @@ end
 ---@return nil
 function input:update(dt)
     self.keysPressed = {}
+end
+
+---Return whether any key or mouse button bound to the action is currently held.
+---Lets holders of press/release actions recover when the release went to another state.
+---@param action InputAction
+---@return boolean
+function input.isActionDown(action)
+    for key, boundAction in pairs(KEY_ACTIONS) do
+        if boundAction == action and love.keyboard.isDown(key) then
+            return true
+        end
+    end
+
+    for button, boundAction in pairs(MOUSE_ACTIONS) do
+        if boundAction == action and love.mouse.isDown(button) then
+            return true
+        end
+    end
+
+    return false
 end
 
 ---Return the current directional input as a normalized direction vector.

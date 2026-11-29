@@ -1,4 +1,5 @@
 local Soul = require("src.vessel.soul.Soul")
+local Vessel = require("src.vessel.Vessel")
 
 ---@class NpcAIConfig
 ---@field homeX number Home X position.
@@ -24,6 +25,8 @@ local Npc = {}
 Npc.__index = Npc
 setmetatable(Npc, { __index = Soul })
 
+Npc.INITIAL_STATE = NpcIdleState.STATE_NAME
+
 local BLOCKED_MOVEMENT_FACTOR = 0.2
 local BLOCKED_MIN_EXPECTED_DISTANCE = 0.01
 local BLOCKED_FRAME_THRESHOLD = 3
@@ -45,7 +48,34 @@ function Npc:createStateMachine()
         [NpcReturnState.STATE_NAME] = function()
             return NpcReturnState.new(self)
         end,
+        [NpcHurtState.STATE_NAME] = function()
+            return NpcHurtState.new(self)
+        end,
     })
+end
+
+---Apply damage and knockback, then stun so the knockback is not overwritten by AI movement.
+---@param hit DamageHit
+---@return nil
+function Npc:hurt(hit)
+    Soul.hurt(self, hit)
+    if self:isRemoved() or hit.stunDuration <= 0 then
+        return
+    end
+
+    self:changeState(NpcHurtState.STATE_NAME, { duration = hit.stunDuration })
+end
+
+---Return whether this Npc is stunned from a hit.
+---@return boolean
+function Npc:isStunned()
+    return self.stateMachine.currentState.stateName == NpcHurtState.STATE_NAME
+end
+
+---Stunned Npcs deal no contact damage, so knocking one back into the player is safe.
+---@return boolean
+function Npc:canDealDamage()
+    return Soul.canDealDamage(self) and not self:isStunned()
 end
 
 ---Return whether this Npc has AI behavior configured.
@@ -220,13 +250,11 @@ function Npc:updateBlockedFrames(dt, blockedFrames)
     return blockedFrames, blockedFrames >= BLOCKED_FRAME_THRESHOLD
 end
 
----Create a new Npc.
----@generic T : Npc
+---Assign Npc fields on top of `Soul:init`. Fields only.
 ---@param def NpcDef
----@param subclass? T Metatable for subclass (defaults to Npc)
----@return T
-function Npc.new(def, subclass)
-    local self = Soul.new(def, subclass or Npc)
+---@return nil
+function Npc:init(def)
+    Soul.init(self, def)
 
     self.ai = def.ai
     if self.ai then
@@ -234,10 +262,13 @@ function Npc.new(def, subclass)
         self.ai.moveDirY = self.ai.moveDirY or 0
         self.ai.wanderBufferDuration = self.ai.wanderBufferDuration or 0.2
     end
+end
 
-    self:changeState(NpcIdleState.STATE_NAME)
-
-    return self
+---Create a new Npc.
+---@param def NpcDef
+---@return Npc
+function Npc.new(def)
+    return Vessel.new(def, Npc)
 end
 
 return Npc

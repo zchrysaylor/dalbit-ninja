@@ -26,7 +26,16 @@ function PlayState:enterState(opts)
     end)
 
     ---@param action InputAction
-    self.heraldGroup:hearken(Events.STATE_INPUT_PREFIX .. self.stateName, function(action)
+    ---@param phase InputPhase
+    self.heraldGroup:hearken(Events.STATE_INPUT_PREFIX .. self.stateName, function(action, phase)
+        local isAttack = action == Events.INPUT_ACTION.PRIMARY_ATTACK
+            or action == Events.INPUT_ACTION.SECONDARY_ATTACK
+
+        -- only attacks act on release (ranged fires on release); everything else is press-only
+        if phase == Events.INPUT_PHASE.RELEASED and not isAttack then
+            return
+        end
+
         -- TODO: is there a global way to pause state instead of injecting everywhere
         -- Without pausing menu? Or pausing game brings up menu?
         if action == Events.INPUT_ACTION.TOGGLE_PAUSE then
@@ -41,12 +50,15 @@ function PlayState:enterState(opts)
             return
         end
 
+        local player = self.realm.player
         if action == Events.INPUT_ACTION.INTERACT then
-            self.realm.player:interact()
-        elseif action == Events.INPUT_ACTION.FIRE_PROJECTILE then
-            self.realm.player:fireProjectile()
-        elseif action == Events.INPUT_ACTION.MELEE_ATTACK then
-            self.realm.player:meleeAttack()
+            player:interact()
+        elseif isAttack then
+            if phase == Events.INPUT_PHASE.RELEASED then
+                player:releaseWeaponSlot(action)
+            else
+                player:pressWeaponSlot(action)
+            end
         end
     end)
 end

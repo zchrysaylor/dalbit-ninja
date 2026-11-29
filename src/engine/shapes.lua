@@ -36,4 +36,34 @@ function shapes.octagon(width, height, bevel)
     )
 end
 
+-- Box2D polygons allow at most 8 vertices: 7 points along the arc plus the apex.
+local ARC_POINTS = 7
+
+---Create a convex slash arc (a pie wedge) opening along a direction from the body center.
+---The wedge's apex sits `backOffset` pixels behind the center so the arc also covers targets
+---hugging the wielder's sides.
+---@param dirX number Opening direction X component (normalized).
+---@param dirY number Opening direction Y component (normalized).
+---@param radius number Reach from the body center to the arc edge.
+---@param spread number Angle covered by the arc in radians; at most pi so the wedge stays convex.
+---@param backOffset? number Distance the apex sits behind the body center. Defaults to 0.
+---@return love.PolygonShape
+function shapes.arc(dirX, dirY, radius, spread, backOffset)
+    assert(spread > 0 and spread <= math.pi, "arc spread must be in (0, pi] to stay convex")
+    backOffset = backOffset or 0
+
+    local centerAngle = math.atan2(dirY, dirX)
+    local startAngle = centerAngle - spread / 2
+    local step = spread / (ARC_POINTS - 1)
+
+    local vertices = { -dirX * backOffset, -dirY * backOffset }
+    for i = 0, ARC_POINTS - 1 do
+        local angle = startAngle + step * i
+        table.insert(vertices, math.cos(angle) * radius)
+        table.insert(vertices, math.sin(angle) * radius)
+    end
+
+    return love.physics.newPolygonShape(vertices)
+end
+
 return shapes

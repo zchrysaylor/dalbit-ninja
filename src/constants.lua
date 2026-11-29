@@ -17,8 +17,12 @@ KEY_DEBUG_MENU = ","
 KEY_INTERACT = "e"
 KEY_MENU = "tab"
 KEY_PAUSE = "p"
-KEY_FIRE_PROJECTILE = "q"
-KEY_MELEE_ATTACK = "k"
+-- "lgui"/"rgui" are the left/right Command keys on macOS (Windows key elsewhere)
+KEY_SECONDARY_ATTACK = "lgui"
+KEY_SECONDARY_ATTACK_ALT = "rgui"
+
+-- mouse button constants (LOVE numbering: 1 = left, 2 = right)
+MOUSE_PRIMARY = 1
 
 -- rate in seconds of the start screen fade duration
 FADE_RATE = 0.6

@@ -16,10 +16,12 @@
 ---@field rotation? number Draw rotation in radians.
 ---@field scale? number Draw scale.
 
----Base class for every Box2D-backed object in the world.
+---Abstract base class for every Box2D-backed object in the world.
 ---Owns the collider, position sync, removal lifecycle, state machine delegation, and centered sprite drawing.
----Subclasses (`Soul`, `Husk`) build their animations and state machines on top.
+---Construction is two-phase (see `Vessel.new`): `init` assigns fields, then build hooks run on the
+---fully initialized object.
 ---@class Vessel
+---@field INITIAL_STATE string Class field: state entered once construction finishes. Concrete classes set it.
 ---@field x number Current X position, synced from the physics body.
 ---@field y number Current Y position, synced from the physics body.
 ---@field width number Sprite and body width.
@@ -108,8 +110,14 @@ function Vessel:destroy()
     self.collider:destroy()
 end
 
+---Build the animation set. No-op by default; subclasses override.
+---Runs after the full `init` chain, so overrides may read any instance field.
+---@return nil
+function Vessel:createAnimations() end
+
 ---Build the state machine.
 ---Subclasses override this to register their own state factories.
+---Runs after the full `init` chain, so overrides may read any instance field.
 ---@return nil
 function Vessel:createStateMachine()
     self.stateMachine = StateMachine.new()
@@ -181,16 +189,34 @@ function Vessel:draw()
     )
 end
 
----Create a new Vessel with a physics collider owned by the returned instance.
----Subclasses build animations and state machines after this returns.
+---Construct a concrete Vessel subclass. Vessel itself is abstract and never instantiated directly.
+---Order: `init` chain (fields only) -> `createAnimations` -> `createStateMachine` ->
+---enter `INITIAL_STATE`. Overridable hooks therefore never see a half-initialized object.
 ---@generic T : Vessel
 ---@param def VesselDef
----@param subclass? T Metatable to use (defaults to Vessel)
+---@param class T Concrete class metatable.
 ---@return T
-function Vessel.new(def, subclass)
+function Vessel.new(def, class)
+    assert(class and class ~= Vessel, "Vessel.new requires a concrete subclass")
+    assert(class.INITIAL_STATE, "Vessel subclass must define INITIAL_STATE")
+    local self = setmetatable({}, class)
+
+    self:init(def)
+    self:createAnimations()
+    self:createStateMachine()
+    self:changeState(self.INITIAL_STATE)
+
+    return self
+end
+
+---Assign base Vessel fields and create the physics collider.
+---Subclass `init` methods call this first. Only assign state here; do not enter states or rely on
+---overridable hooks.
+---@param def VesselDef
+---@return nil
+function Vessel:init(def)
     assert(def.physics, "Vessel must have a physics instance")
     assert(def.spriteSheet, "Vessel must have a spriteSheet")
-    local self = setmetatable({}, subclass or Vessel)
 
     self.x = def.x
     self.y = def.y
@@ -224,8 +250,6 @@ function Vessel.new(def, subclass)
     if self.linearDamping then
         self.collider:setLinearDamping(self.linearDamping)
     end
-
-    return self
 end
 
 return Vessel

@@ -9,6 +9,8 @@ PlayerWalkState.__index = PlayerWalkState
 setmetatable(PlayerWalkState, { __index = BaseState })
 
 PlayerWalkState.STATE_NAME = "walk"
+-- attacks start immediately from this state instead of being buffered
+PlayerWalkState.ACCEPTS_ACTIONS = true
 
 ---Called when this state becomes active.
 ---@param opts? table Optional options.
@@ -25,6 +27,10 @@ end
 ---@param dt number Delta time in seconds
 ---@return nil
 function PlayerWalkState:update(dt)
+    if self.player:performBufferedAction() then
+        return
+    end
+
     self:movePlayer()
 end
 
@@ -38,23 +44,11 @@ function PlayerWalkState:movePlayer()
         return
     end
 
-    -- build velocity from direction
-    local speed = self.player.speed
-    local vx = self.player.dirX * speed
-    local vy = self.player.dirY * speed
-
     -- TODO: hard to "stop" in diagonal state; have to time it just right. Let's make it so if was
     -- moving diagonal, stop diagonally.
 
-    -- normalize diagonal movement so the player doesn't move faster on diagonals
-    if vx ~= 0 and vy ~= 0 then
-        local diagonalFactor = 1 / math.sqrt(2)
-        vx = vx * diagonalFactor
-        vy = vy * diagonalFactor
-    end
-
     -- move the body with physics and animations
-    self.player:setLinearVelocity(vx, vy)
+    self.player:setLinearVelocity(self.player:getMoveVelocity())
     self.player:refreshAnimation()
 end
 

@@ -6,6 +6,11 @@
 local shuriken = {
     name = "shuriken",
     spawnOffset = 12,
+    aimSprite = "shuriken",
+    aimScale = 0.5,
+    aimOffset = 7,
+    recoilSpeed = 120,
+    recoveryDuration = 0.25,
 }
 
 ---Create a shuriken projectile from generic Projectile behavior.
@@ -34,6 +39,8 @@ function shuriken.spawn(ctx, opts)
             type = Damage.TYPES.PHYSICAL,
             amount = 1,
             knockbackSpeed = 150,
+            stunDuration = 0.1,
+            hitstopDuration = 0.05,
         },
     })
 end

@@ -11,8 +11,14 @@
 ---@field projectiles Projectile[] Active projectiles in the current realm
 ---@field player Player The player entity (persists across map loads)
 ---@field heraldGroup HeraldMuster Realm-scoped event subscriptions.
+---@field hitstopTimer number Seconds left of the post-hit freeze; the world does not advance meanwhile.
 local Realm = {}
 Realm.__index = Realm
+
+-- light camera kick for hits that freeze the realm (the player's own hurt shake is stronger)
+local IMPACT_SHAKE_DURATION = 0.1
+local IMPACT_SHAKE_INTENSITY = 1
+local IMPACT_SHAKE_SPEED = 0.02
 
 ---Load a Tiled map by name, destroying all existing map entities first.
 ---Spawns walls, warps, and soul entities from the map's object layers.
@@ -112,10 +118,30 @@ function Realm:checkWarps()
     end
 end
 
+---React to a landed hit: impactful hits (non-zero hitstop) freeze the realm and kick the camera.
+---Overlapping hits keep the longest freeze rather than stacking.
+---@param hit DamageHit
+---@return nil
+function Realm:onHitLanded(hit)
+    if hit.hitstopDuration <= 0 then
+        return
+    end
+
+    self.hitstopTimer = math.max(self.hitstopTimer, hit.hitstopDuration)
+    Lens.shake(IMPACT_SHAKE_DURATION, IMPACT_SHAKE_INTENSITY, IMPACT_SHAKE_SPEED)
+end
+
 ---Advance camera follow, entities, physics, and warp handling.
+---During hitstop only the camera shake advances, so the frame of impact holds on screen.
 ---@param dt number Delta time in seconds
 ---@return nil
 function Realm:update(dt)
+    if self.hitstopTimer > 0 then
+        self.hitstopTimer = math.max(0, self.hitstopTimer - dt)
+        Lens.update(dt)
+        return
+    end
+
     self.player:update(dt)
     self.player:updateDamageTimers(dt)
 
@@ -252,8 +278,12 @@ function Realm.new()
     self.souls = {}
     self.husks = {}
     self.projectiles = {}
+    self.hitstopTimer = 0
 
     self.heraldGroup = Herald.muster()
+    self.heraldGroup:hearken(Events.REALM_HIT_LANDED, function(hit)
+        self:onHitLanded(hit)
+    end)
     self.heraldGroup:hearken(Events.REALM_FIRE_PROJECTILE, function(projectileDef)
         self:fireProjectile(projectileDef)
     end)
