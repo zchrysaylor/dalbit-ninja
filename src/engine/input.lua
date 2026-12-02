@@ -17,6 +17,23 @@ local MOUSE_ACTIONS = {
     [MOUSE_PRIMARY] = Events.INPUT_ACTION.PRIMARY_ATTACK,
 }
 
+-- Keys (strings) and mouse buttons (integers) held by scripted dev input (`dev/scenario.lua`).
+-- Always empty in normal runs; held queries treat these like physical presses.
+---@type table<string|integer, boolean>
+local virtualDown = {}
+
+---@param key string
+---@return boolean
+local function isKeyDown(key)
+    return virtualDown[key] == true or love.keyboard.isDown(key)
+end
+
+---@param button integer
+---@return boolean
+local function isMouseDown(button)
+    return virtualDown[button] == true or love.mouse.isDown(button)
+end
+
 ---Send the action bound to a key/button, if any, to the top stacked state's scoped input event.
 ---@param bindings table<string|integer, InputAction> `KEY_ACTIONS` or `MOUSE_ACTIONS`.
 ---@param binding string|integer Key constant or mouse button.
@@ -110,19 +127,28 @@ function input:update(dt)
     self.keysPressed = {}
 end
 
+---Mark a key or mouse button as held (or released) by scripted dev input.
+---Only sets held state; callers still route the press/release through `keyPressed` etc.
+---@param binding string|integer LOVE key constant or mouse button.
+---@param isDown boolean
+---@return nil
+function input.setVirtualDown(binding, isDown)
+    virtualDown[binding] = isDown or nil
+end
+
 ---Return whether any key or mouse button bound to the action is currently held.
 ---Lets holders of press/release actions recover when the release went to another state.
 ---@param action InputAction
 ---@return boolean
 function input.isActionDown(action)
     for key, boundAction in pairs(KEY_ACTIONS) do
-        if boundAction == action and love.keyboard.isDown(key) then
+        if boundAction == action and isKeyDown(key) then
             return true
         end
     end
 
     for button, boundAction in pairs(MOUSE_ACTIONS) do
-        if boundAction == action and love.mouse.isDown(button) then
+        if boundAction == action and isMouseDown(button) then
             return true
         end
     end
@@ -135,10 +161,10 @@ end
 ---@return number dirY  -1, 0, or 1
 ---@return boolean isMoving  true if any directional key is held
 function input.getDirection()
-    local moveUp = love.keyboard.isDown(KEY_UP)
-    local moveDown = love.keyboard.isDown(KEY_DOWN)
-    local moveLeft = love.keyboard.isDown(KEY_LEFT)
-    local moveRight = love.keyboard.isDown(KEY_RIGHT)
+    local moveUp = isKeyDown(KEY_UP)
+    local moveDown = isKeyDown(KEY_DOWN)
+    local moveLeft = isKeyDown(KEY_LEFT)
+    local moveRight = isKeyDown(KEY_RIGHT)
 
     local dirX = (moveRight and 1 or 0) - (moveLeft and 1 or 0)
     local dirY = (moveDown and 1 or 0) - (moveUp and 1 or 0)

@@ -131,12 +131,28 @@ function lens.snapTo(player, map)
     cam:lookAt(targetX, targetY)
 end
 
+-- World-space cursor set by scripted dev input (`dev/scenario.lua`); nil in normal runs.
+---@type {x: number, y: number}?
+local virtualMouse = nil
+
 ---Return the mouse cursor position in world coordinates.
 ---Uses the same full-window viewport as `Realm:draw`'s `lens.attach` call.
 ---@return number worldX
 ---@return number worldY
 function lens.getMouseWorldPosition()
+    if virtualMouse then
+        return virtualMouse.x, virtualMouse.y
+    end
+
     return cam:mousePosition(0, 0, View.getWidth(), View.getHeight())
+end
+
+---Pin the cursor to a world position for scripted dev input, or pass nil to use the real mouse.
+---@param x? number
+---@param y? number
+---@return nil
+function lens.setVirtualMouseWorldPosition(x, y)
+    virtualMouse = x and { x = x, y = y } or nil
 end
 
 ---Start a short horizontal camera shake.

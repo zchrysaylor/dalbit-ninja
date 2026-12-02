@@ -2,17 +2,39 @@ love.graphics.setDefaultFilter("nearest", "nearest", 1)
 
 require("src.deps")
 
+---Return the value following a command-line flag, if present.
+---@param args string[]
+---@param flag string
+---@return string?
+local function getArgValue(args, flag)
+    for i, value in ipairs(args) do
+        if value == flag then
+            return args[i + 1]
+        end
+    end
+
+    return nil
+end
+
+---@param args string[] Command-line arguments after the game path.
 ---@return nil
-function love.load()
+function love.load(args)
     love.window.setTitle("Dalbit Ninja")
+    GStateStack = StateStack.new()
+
+    local scenarioName = getArgValue(args, "--scenario")
+    if scenarioName then
+        -- dev-only scripted playtest; sets up its own window, seed, and update loop
+        require("dev.scenario").start(scenarioName)
+        return
+    end
+
     love.window.setMode(WINDOW_WIDTH, WINDOW_HEIGHT, {
         vsync = true,
         fullscreen = false,
         resizable = true,
     })
     Lens.setZoom(View.getScale())
-
-    GStateStack = StateStack.new()
     GStateStack:push(StartState.new())
 end
 

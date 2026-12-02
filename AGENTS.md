@@ -15,11 +15,47 @@ Guidelines for AI coding agents working on this LOVE 2D game project.
 love .                                    # Run from project root
 love . 2>&1 | tee debug.log              # Run with console output
 luac -p path/to/file.lua                 # Check Lua syntax after changes
-zip -r game.love . -x "*.git*" "*.DS_Store" "AGENTS.md"  # Distributable
+love . --scenario combat                 # Agent playtest of a change; exits 1 on a failed check or error
+zip -r game.love . -x "*.git*" "*.DS_Store" "AGENTS.md" "dev/*"  # Distributable
 ```
 
-No tests exist yet. Do not write tests unless asked. Always run `luac -p` on changed Lua files
-after edits are complete to catch syntax errors before handing work back.
+Always run `luac -p` on changed Lua files after edits are complete to catch syntax errors before
+handing work back.
+
+### Dev scenarios
+
+Dev scenarios are a tool for you, the agent, to verify your own changes: they let you play the real
+game, see screenshots, and read what happened, which you otherwise can't do. They are not a test suite
+for the human to maintain or run; keeping them working is your job, as part of the change that
+affects them. The human playtests by hand and judges feel; scenarios catch broken behavior and visuals.
+
+Do not write unit tests or test frameworks. Verify behavior with dev scenarios instead: end-to-end
+scripts that play the real game (input routing, physics, drawing) and check what a player would notice.
+
+- After gameplay, combat, input, or rendering changes, run the relevant scenario and look at its
+  screenshots, not just the PASS lines.
+- Tracked scenarios (`dev/scenarios/*.lua`) are a small curated set, one per feature area. Extend
+  the matching one when a change adds or changes player-visible behavior. Create a new file only
+  for a new feature area, and mention it in your summary.
+- Check what a player would notice, with loose bounds (`knockback > 4px`), not internals or exact
+  tuning values. Don't write scenarios for pure refactors (run the existing ones), tuning-only
+  changes, helper math, or constants.
+- When behavior changes on purpose, update the affected check and say why. Never loosen a check
+  just to make it pass.
+- Use `dev/scenarios/scratch/` (gitignored, run with `--scenario scratch/<name>`) for probes and
+  bug repros. Keep only what earns a place in a tracked scenario.
+
+`love . --scenario <name>` runs `dev/scenarios/<name>.lua` through `dev/scenario.lua` (normal runs never
+load it). It opens a small window, fixes the random seed, loads the empty
+`maps/test-arena.lua`, and steps the real game at a fixed 1/60s. Scripts drive input through `Input`
+(`s.press` / `s.release` / `s.tap` with a key string or mouse button, `s.aim` for the cursor), set up
+with `s.spawn(name, { x, y, ai = false })` and `s.place`, advance with `s.wait` / `s.waitUntil` /
+`s.waitForEvent`, and check with `s.expect`, which prints `PASS`/`FAIL`. Prefer waiting on conditions or
+events over fixed frame counts so checks survive timing retunes. `s.events(name)` returns logged Herald
+events for event-level checks. Outputs go to `dev/out/<scenario>/` (gitignored): `s.screenshot(name)`
+writes `<name>.png`, and `log.txt` records every Herald event and Vessel state change by frame (read it
+when a check fails). Scripted input reaches the game only through `Input.setVirtualDown` and
+`Lens.setVirtualMouseWorldPosition`; keep those seams empty in normal runs.
 
 ## Project Structure
 
@@ -81,10 +117,11 @@ dalbit-ninja/
 │           ├── huskRegistry.lua
 │           ├── scantlings/
 │           └── states/
+├── dev/                         # dev-only tooling: scenario.lua runner + scenarios/
 ├── lib/                         # Third-party; do not modify
 ├── art/
 ├── fonts/
-└── maps/
+└── maps/                        # includes test-arena.lua (empty arena for dev scenarios)
 ```
 
 Entity states live next to the class that owns them (`<kind>/states/`), not under `src/state/`.
