@@ -3,6 +3,7 @@ local BaseState = require("src.state.BaseState")
 ---Title screen state.
 ---@class StartState : BaseState
 ---@field stateName string
+---@field inputContext InputContext
 local StartState = {}
 StartState.__index = StartState
 setmetatable(StartState, { __index = BaseState })
@@ -10,16 +11,21 @@ setmetatable(StartState, { __index = BaseState })
 ---@type string
 StartState.STATE_NAME = "start"
 
----@param dt number Delta time in seconds
+---@param action InputAction
+---@param phase InputPhase
 ---@return nil
-function StartState:update(dt)
-    if Input:wasPressed("enter") or Input:wasPressed("return") then
-        if not Transition.isActive then
-            Transition.fade(FADE_RATE, function()
-                GStateStack:pop()
-                GStateStack:push(PlayState.new())
-            end)
-        end
+function StartState:handleInput(action, phase)
+    if phase ~= Input.PHASE.PRESSED or Transition.isActive then
+        return
+    end
+
+    if action == Input.ACTION.CONFIRM then
+        Transition.fade(FADE_RATE, function()
+            GStateStack:pop()
+            GStateStack:push(PlayState.new())
+        end)
+    elseif action == Input.ACTION.BACK then
+        GStateStack:push(MenuState.new({ title = "Menu", closeLabel = "Back" }))
     end
 end
 
@@ -72,6 +78,7 @@ end
 function StartState.new()
     local self = BaseState.new(StartState)
     self.stateName = StartState.STATE_NAME
+    self.inputContext = Input.CONTEXT.UI
     return self
 end
 

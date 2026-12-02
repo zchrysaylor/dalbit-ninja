@@ -36,6 +36,6 @@ for (name, r, c), lines in frames.items():
             grid[r * CELL + top + y][c * CELL + x] = ch
     if top + len(lines) > CELL: sys.exit(f"{name}: too tall")
 out = Path(sys.argv[2])
-head = [f"# Source: art/sprite-player-diag.png ({W}x{H}), built from dev/art/sprite-player-diag.frames.txt"] + [f"{k} = {v}" for k, v in pal.items()]
+head = [f"# Source: art/sprites/player-diag.png ({W}x{H}), built from dev/art/sprite-player-diag.frames.txt"] + [f"{k} = {v}" for k, v in pal.items()]
 out.write_text("\n".join(head) + "\n---\n" + "\n".join("".join(r) for r in grid) + "\n")
 print(f"wrote {out} {W}x{H}, {len(frames)} frames")

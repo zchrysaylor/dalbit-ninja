@@ -34,6 +34,7 @@ Transition = require("src.engine.transition") -- depends on Herald & Events; mus
 
 -- user interface-related requires
 NineSlice = require("src.graphics.nineSlice")
+MenuView = require("src.ui.MenuView")
 
 -- combat-related requires
 Damage = require("src.combat.damage")
@@ -82,14 +83,28 @@ StartState = require("src.state.game.StartState")
 PlayState = require("src.state.game.PlayState")
 MenuState = require("src.state.game.MenuState")
 
+-- UI theme art; point at another folder under art/ui/ to reskin every menu
+local UI_ART_DIR = "art/ui/wood/"
+
 ---@type table<string, love.Image> Global image table.
 GArt = {
-    ["chest-little-blue"] = love.graphics.newImage("art/husk-chest-little-blue.png"),
-    ["sprite-camo-red"] = love.graphics.newImage("art/sprite-camo-red.png"),
-    ["sprite-player"] = love.graphics.newImage("art/sprite-player.png"),
-    ["panel-wood"] = love.graphics.newImage("art/ninja-theme-wood-panel.png"),
-    ["panel-wood-interior"] = love.graphics.newImage("art/ninja-theme-wood-panel-interior.png"),
-    ["shuriken"] = love.graphics.newImage("art/Shuriken.png"),
+    ["chest-little-blue"] = love.graphics.newImage("art/sprites/chest-little-blue.png"),
+    ["sprite-camo-red"] = love.graphics.newImage("art/sprites/camo-red.png"),
+    ["sprite-player"] = love.graphics.newImage("art/sprites/player.png"),
+    ["shuriken"] = love.graphics.newImage("art/sprites/shuriken.png"),
+    ["ui-panel"] = love.graphics.newImage(UI_ART_DIR .. "panel.png"),
+    ["ui-panel-interior"] = love.graphics.newImage(UI_ART_DIR .. "panel-interior.png"),
+    ["ui-button"] = love.graphics.newImage(UI_ART_DIR .. "button.png"),
+    ["ui-button-hover"] = love.graphics.newImage(UI_ART_DIR .. "button-hover.png"),
+    ["ui-button-pressed"] = love.graphics.newImage(UI_ART_DIR .. "button-pressed.png"),
+    ["ui-button-disabled"] = love.graphics.newImage(UI_ART_DIR .. "button-disabled.png"),
+    ["ui-slider"] = love.graphics.newImage(UI_ART_DIR .. "slider.png"),
+    ["ui-slider-hover"] = love.graphics.newImage(UI_ART_DIR .. "slider-hover.png"),
+    ["ui-slider-disabled"] = love.graphics.newImage(UI_ART_DIR .. "slider-disabled.png"),
+    ["ui-arrow-left"] = love.graphics.newImage(UI_ART_DIR .. "arrow-left.png"),
+    ["ui-arrow-left-hover"] = love.graphics.newImage(UI_ART_DIR .. "arrow-left-hover.png"),
+    ["ui-arrow-right"] = love.graphics.newImage(UI_ART_DIR .. "arrow-right.png"),
+    ["ui-arrow-right-hover"] = love.graphics.newImage(UI_ART_DIR .. "arrow-right-hover.png"),
 }
 
 ---@type table<string, love.Font> Global font table.
@@ -103,6 +118,9 @@ GFonts = {
     ["sproutlandsLarge"] = love.graphics.newFont("fonts/sproutlands.ttf", 36),
     ["sproutlandsMedium"] = love.graphics.newFont("fonts/sproutlands.ttf", 20),
     ["sproutlandsSmall"] = love.graphics.newFont("fonts/sproutlands.ttf", 12),
+    -- drawn at world pixel scale by menus; at 7px with mono hinting every glyph is pixel-crisp
+    -- (6px capitals; 8 and 9 render uneven strokes)
+    ["sproutlandsUi"] = love.graphics.newFont("fonts/sproutlands.ttf", 7, "mono"),
 }
 
 GTheme = require("src.graphics.theme")

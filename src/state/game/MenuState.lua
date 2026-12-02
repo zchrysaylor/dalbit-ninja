@@ -1,9 +1,24 @@
 local BaseState = require("src.state.BaseState")
 
----Menu overlay state.
+local VOLUME_STEPS = 10
+local ON_OFF = { "Off", "On" }
+
+local KEY_LABELS = {
+    escape = "Esc",
+    lgui = "Cmd",
+    rgui = "Cmd",
+    ["return"] = "Enter",
+    space = "Space",
+}
+
+---Game menu overlay: resume, settings, controls, and quit. Opened with `KEY_MENU`.
+---Defines the pause/settings/controls pages; layout, widgets, and interaction live in `MenuView`.
 ---@class MenuState : BaseState
 ---@field stateName string
----@field unhearken Unhearken?
+---@field inputContext InputContext
+---@field title string Main page title.
+---@field closeLabel string Label of the button that closes the menu.
+---@field menu MenuView
 local MenuState = {}
 MenuState.__index = MenuState
 setmetatable(MenuState, { __index = BaseState })
@@ -11,60 +26,211 @@ setmetatable(MenuState, { __index = BaseState })
 ---@type string
 MenuState.STATE_NAME = "menu"
 
----Called when this state becomes active.
----@return nil
-function MenuState:enterState()
-    ---@param action InputAction
-    ---@param phase InputPhase
-    self.unhearken = Herald.hearken(Events.STATE_INPUT_PREFIX .. self.stateName, function(action, phase)
-        if phase == Events.INPUT_PHASE.PRESSED and action == Events.INPUT_ACTION.TOGGLE_MENU then
-            GStateStack:pop()
-        end
-    end)
+---Readable name for a LOVE key constant.
+---@param key string
+---@return string
+local function keyLabel(key)
+    return KEY_LABELS[key] or key:upper()
 end
 
----Called when this state is deactivated.
+---@param isOn boolean
+---@return integer
+local function boolToIndex(isOn)
+    return isOn and 2 or 1
+end
+
+---@return MenuPage
+function MenuState:buildMainPage()
+    return {
+        title = self.title,
+        width = 88,
+        items = {
+            {
+                kind = "button",
+                label = self.closeLabel,
+                onSelect = function(menu)
+                    menu:close()
+                end,
+            },
+            {
+                kind = "button",
+                label = "Settings",
+                onSelect = function(menu)
+                    menu:openPage(self:buildSettingsPage())
+                end,
+            },
+            {
+                kind = "button",
+                label = "Controls",
+                onSelect = function(menu)
+                    menu:openPage(self:buildControlsPage())
+                end,
+            },
+            {
+                kind = "button",
+                label = "Quit Game",
+                onSelect = function()
+                    love.event.quit()
+                end,
+            },
+        },
+    }
+end
+
+---@return MenuPage
+function MenuState:buildSettingsPage()
+    return {
+        title = "Settings",
+        width = 148,
+        items = {
+            {
+                kind = "slider",
+                label = "Volume",
+                steps = VOLUME_STEPS,
+                get = function()
+                    return math.floor(love.audio.getVolume() * VOLUME_STEPS + 0.5)
+                end,
+                set = function(step)
+                    love.audio.setVolume(step / VOLUME_STEPS)
+                end,
+            },
+            {
+                kind = "choice",
+                label = "Fullscreen",
+                options = ON_OFF,
+                get = function()
+                    return boolToIndex(love.window.getFullscreen())
+                end,
+                set = function(index)
+                    love.window.setFullscreen(index == 2, "desktop")
+                    Lens.setZoom(View.getScale())
+                end,
+            },
+            {
+                kind = "choice",
+                label = "VSync",
+                options = ON_OFF,
+                get = function()
+                    return boolToIndex(love.window.getVSync() ~= 0)
+                end,
+                set = function(index)
+                    love.window.setVSync(index == 2 and 1 or 0)
+                end,
+            },
+            {
+                kind = "choice",
+                label = "Show FPS",
+                options = ON_OFF,
+                get = function()
+                    return boolToIndex(Debug.showFPS)
+                end,
+                set = function(index)
+                    Debug.showFPS = index == 2
+                end,
+            },
+            {
+                kind = "button",
+                label = "Back",
+                onSelect = function(menu)
+                    menu:back()
+                end,
+            },
+        },
+    }
+end
+
+---@return MenuPage
+function MenuState:buildControlsPage()
+    local move = keyLabel(KEY_UP) .. keyLabel(KEY_LEFT) .. keyLabel(KEY_DOWN) .. keyLabel(KEY_RIGHT)
+
+    return {
+        title = "Controls",
+        width = 120,
+        items = {
+            { kind = "info", label = "Move", value = move },
+            { kind = "info", label = "Attack", value = "Click" },
+            { kind = "info", label = "Throw", value = keyLabel(KEY_SECONDARY_ATTACK) },
+            { kind = "info", label = "Interact", value = keyLabel(KEY_INTERACT) },
+            { kind = "info", label = "Menu", value = keyLabel(KEY_MENU) },
+            {
+                kind = "button",
+                label = "Back",
+                onSelect = function(menu)
+                    menu:back()
+                end,
+            },
+        },
+    }
+end
+
+---Remove the menu, returning to the state beneath it.
 ---@return nil
-function MenuState:exitState()
-    if self.unhearken then
-        self.unhearken()
-        self.unhearken = nil
+function MenuState:close()
+    if GStateStack:isTop(self.stateName) then
+        GStateStack:pop()
     end
+end
+
+---Called when this state becomes active.
+---@param opts? table Optional options.
+---@return nil
+function MenuState:enterState(opts)
+    self.menu = MenuView.new({
+        onClose = function()
+            self:close()
+        end,
+    })
+    self.menu:openPage(self:buildMainPage())
+    -- the mouse only takes focus once it moves, so keyboard focus starts on the first button
+    self.menu:syncMousePosition()
+end
+
+---@param action InputAction
+---@param phase InputPhase
+---@return nil
+function MenuState:handleInput(action, phase)
+    self.menu:handleInput(action, phase)
 end
 
 ---@param dt number Delta time in seconds
 ---@return nil
-function MenuState:update(dt) end
-
----Render the menu panel.
----@return nil
-function MenuState:draw()
-    -- TODO: make menu normal size again
-    Util.safeDraw(function()
-        local screenWidth = View.getWidth()
-        local screenHeight = View.getHeight()
-        local panelWidth = math.min(screenWidth - 32, 420)
-        local panelHeight = math.min(screenHeight - 32, 280)
-        local panelX = (screenWidth - panelWidth) / 2
-        local panelY = (screenHeight - panelHeight) / 2
-
-        GTheme.panels.wood:draw(panelX, panelY, panelWidth, panelHeight)
-        GTheme.panels.woodInterior:draw(panelX + 7, panelY + 7, panelWidth - 14, panelHeight - 14)
-
-        love.graphics.setColor(GTheme.colors.text)
-        love.graphics.setFont(GTheme.fonts.title)
-        love.graphics.print("MENU TEST", panelX + 10, panelY + 8, 0, 0.5, 0.5)
-
-        love.graphics.setFont(GTheme.fonts.body)
-        love.graphics.print("menu test", panelX + 10, panelY + 18, 0, 0.5, 0.5)
-    end)
+function MenuState:update(dt)
+    self.menu:update(dt)
 end
 
----Create a new MenuState
+---@return nil
+function MenuState:draw()
+    self.menu:draw()
+end
+
+---@return MenuPageEntry?
+function MenuState:currentEntry()
+    return self.menu:currentEntry()
+end
+
+---@return MenuItem?
+function MenuState:focusedItem()
+    return self.menu:focusedItem()
+end
+
+---Return the screen-pixel center of the current page's item with this label, for dev scenarios.
+---@param label string
+---@return number? x
+---@return number? y
+function MenuState:getItemScreenCenter(label)
+    return self.menu:getItemScreenCenter(label)
+end
+
+---Create a new MenuState.
+---@param opts? { title?: string, closeLabel?: string }
 ---@return MenuState
-function MenuState.new()
+function MenuState.new(opts)
+    opts = opts or {}
     local self = BaseState.new(MenuState)
     self.stateName = MenuState.STATE_NAME
+    self.inputContext = Input.CONTEXT.UI
+    self.title = opts.title or "Paused"
+    self.closeLabel = opts.closeLabel or "Resume"
     return self
 end
 

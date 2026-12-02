@@ -1,26 +1,92 @@
 ---Keyboard and mouse input manager.
+---Resolves physical keys/buttons through the top state's input context and dispatches actions
+---directly to `GStateStack:handleInput(action, phase)`.
 
 local QUIT_COMMAND = ":q"
 
--- Bindings from physical keys/buttons to state input actions.
----@type table<string, InputAction>
-local KEY_ACTIONS = {
-    [KEY_INTERACT] = Events.INPUT_ACTION.INTERACT,
-    [KEY_MENU] = Events.INPUT_ACTION.TOGGLE_MENU,
-    [KEY_PAUSE] = Events.INPUT_ACTION.TOGGLE_PAUSE,
-    [KEY_SECONDARY_ATTACK] = Events.INPUT_ACTION.SECONDARY_ATTACK,
-    [KEY_SECONDARY_ATTACK_ALT] = Events.INPUT_ACTION.SECONDARY_ATTACK,
+---@class input
+---@field CONTEXT table<string, InputContext> Named input binding contexts.
+---@field ACTION table<string, InputAction> Semantic input actions.
+---@field PHASE table<string, InputPhase> Press/release phase of an action.
+---@field commandBuffer string Recently typed text for global command sequences.
+local input = {}
+input.commandBuffer = ""
+
+---Input contexts determine how physical keys and mouse buttons map to actions.
+---@enum InputContext
+input.CONTEXT = {
+    GAMEPLAY = "gameplay",
+    UI = "ui",
 }
 
----@type table<integer, InputAction>
-local MOUSE_ACTIONS = {
-    [MOUSE_PRIMARY] = Events.INPUT_ACTION.PRIMARY_ATTACK,
+---Semantic input actions delivered to the top stacked state.
+---@enum InputAction
+input.ACTION = {
+    -- gameplay
+    INTERACT = "interact",
+    TOGGLE_MENU = "toggle_menu",
+    PRIMARY_ATTACK = "primary_attack",
+    SECONDARY_ATTACK = "secondary_attack",
+    -- ui
+    CONFIRM = "confirm",
+    BACK = "back",
+    CLICK = "click",
+    NAVIGATE_UP = "navigate_up",
+    NAVIGATE_DOWN = "navigate_down",
+    NAVIGATE_LEFT = "navigate_left",
+    NAVIGATE_RIGHT = "navigate_right",
+}
+
+---Second payload sent with every input action. Every bound key and mouse button sends both, so
+---hold/release behavior (like hold-to-aim and button press/release) can be built on them.
+---Press-only handlers should ignore RELEASED.
+---@enum InputPhase
+input.PHASE = {
+    PRESSED = "pressed",
+    RELEASED = "released",
+}
+
+---@type table<InputContext, { keys: table<string, InputAction>, mouse: table<integer, InputAction> }>
+local CONTEXT_BINDINGS = {
+    [input.CONTEXT.GAMEPLAY] = {
+        keys = {
+            [KEY_INTERACT] = input.ACTION.INTERACT,
+            [KEY_MENU] = input.ACTION.TOGGLE_MENU,
+            [KEY_SECONDARY_ATTACK] = input.ACTION.SECONDARY_ATTACK,
+            [KEY_SECONDARY_ATTACK_ALT] = input.ACTION.SECONDARY_ATTACK,
+        },
+        mouse = {
+            [MOUSE_PRIMARY] = input.ACTION.PRIMARY_ATTACK,
+        },
+    },
+    [input.CONTEXT.UI] = {
+        keys = {
+            [KEY_MENU] = input.ACTION.BACK,
+            [KEY_CONFIRM] = input.ACTION.CONFIRM,
+            [KEY_CONFIRM_ALT] = input.ACTION.CONFIRM,
+            [KEY_UP] = input.ACTION.NAVIGATE_UP,
+            [KEY_DOWN] = input.ACTION.NAVIGATE_DOWN,
+            [KEY_LEFT] = input.ACTION.NAVIGATE_LEFT,
+            [KEY_RIGHT] = input.ACTION.NAVIGATE_RIGHT,
+            [KEY_NAV_UP] = input.ACTION.NAVIGATE_UP,
+            [KEY_NAV_DOWN] = input.ACTION.NAVIGATE_DOWN,
+            [KEY_NAV_LEFT] = input.ACTION.NAVIGATE_LEFT,
+            [KEY_NAV_RIGHT] = input.ACTION.NAVIGATE_RIGHT,
+        },
+        mouse = {
+            [MOUSE_PRIMARY] = input.ACTION.CLICK,
+        },
+    },
 }
 
 -- Keys (strings) and mouse buttons (integers) held by scripted dev input (`dev/scenario.lua`).
 -- Always empty in normal runs; held queries treat these like physical presses.
 ---@type table<string|integer, boolean>
 local virtualDown = {}
+
+-- Screen-space cursor set by scripted dev input (`dev/scenario.lua`); nil in normal runs.
+---@type { x: number, y: number }?
+local virtualMouse = nil
 
 ---@param key string
 ---@return boolean
@@ -34,40 +100,49 @@ local function isMouseDown(button)
     return virtualDown[button] == true or love.mouse.isDown(button)
 end
 
----Send the action bound to a key/button, if any, to the top stacked state's scoped input event.
----@param bindings table<string|integer, InputAction> `KEY_ACTIONS` or `MOUSE_ACTIONS`.
+---Resolve a physical key or mouse button in the top state's context and dispatch it.
+---@param device "keys"|"mouse"
 ---@param binding string|integer Key constant or mouse button.
 ---@param phase InputPhase
 ---@return nil
-local function decreeBoundAction(bindings, binding, phase)
-    local action = bindings[binding]
+local function dispatchBoundAction(device, binding, phase)
     local topState = GStateStack:peek()
-    if not action or not topState then
+    if not topState or not topState.inputContext then
         return
     end
 
-    Herald.decree(Events.STATE_INPUT_PREFIX .. topState.stateName, action, phase)
+    local bindings = CONTEXT_BINDINGS[topState.inputContext]
+    local action = bindings and bindings[device][binding]
+    if not action then
+        return
+    end
+
+    GStateStack:handleInput(action, phase)
 end
 
----@class input
----@field keysPressed table<string, boolean> Keys pressed this frame, cleared each update
----@field commandBuffer string Recently typed text for global command sequences
-local input = {}
-input.keysPressed = {}
-input.commandBuffer = ""
+---@param bindings { keys: table<string, InputAction>, mouse: table<integer, InputAction> }
+---@param action InputAction
+---@return boolean
+local function isActionDownInBindings(bindings, action)
+    for key, boundAction in pairs(bindings.keys) do
+        if boundAction == action and isKeyDown(key) then
+            return true
+        end
+    end
 
----Record a key press for the current frame and handle global shortcuts.
+    for button, boundAction in pairs(bindings.mouse) do
+        if boundAction == action and isMouseDown(button) then
+            return true
+        end
+    end
+
+    return false
+end
+
+---Handle global shortcuts and route a key press to the top state.
 ---@param key string LOVE key constant (e.g. "return", "escape")
 ---@return nil
 function input:keyPressed(key)
-    self.keysPressed[key] = true
-
-    -- TODO: refactor so that esc can be used for different cases, like closing a menu
-    -- exit the game
-    if key == "escape" then
-        love.event.quit()
-    end
-
     if key == KEY_DEBUG_COLLIDERS then
         Herald.decree(Events.GAME_DEBUG_COLLIDERS)
         return
@@ -78,28 +153,28 @@ function input:keyPressed(key)
         return
     end
 
-    decreeBoundAction(KEY_ACTIONS, key, Events.INPUT_PHASE.PRESSED)
+    dispatchBoundAction("keys", key, input.PHASE.PRESSED)
 end
 
 ---Route a bound key release to the top state.
 ---@param key string LOVE key constant
 ---@return nil
 function input:keyReleased(key)
-    decreeBoundAction(KEY_ACTIONS, key, Events.INPUT_PHASE.RELEASED)
+    dispatchBoundAction("keys", key, input.PHASE.RELEASED)
 end
 
 ---Route a bound mouse button press to the top state.
 ---@param button integer LOVE mouse button (1 = left, 2 = right)
 ---@return nil
 function input:mousePressed(button)
-    decreeBoundAction(MOUSE_ACTIONS, button, Events.INPUT_PHASE.PRESSED)
+    dispatchBoundAction("mouse", button, input.PHASE.PRESSED)
 end
 
 ---Route a bound mouse button release to the top state.
 ---@param button integer LOVE mouse button (1 = left, 2 = right)
 ---@return nil
 function input:mouseReleased(button)
-    decreeBoundAction(MOUSE_ACTIONS, button, Events.INPUT_PHASE.RELEASED)
+    dispatchBoundAction("mouse", button, input.PHASE.RELEASED)
 end
 
 ---Record printable text input for global command sequences.
@@ -114,19 +189,6 @@ function input:textInput(text)
     end
 end
 
----Return whether the given key was pressed this frame.
----@param key string LOVE key constant (e.g. "return", "space")
----@return boolean
-function input:wasPressed(key)
-    return self.keysPressed[key] or false
-end
-
----@param dt number Delta time in seconds
----@return nil
-function input:update(dt)
-    self.keysPressed = {}
-end
-
 ---Mark a key or mouse button as held (or released) by scripted dev input.
 ---Only sets held state; callers still route the press/release through `keyPressed` etc.
 ---@param binding string|integer LOVE key constant or mouse button.
@@ -136,19 +198,39 @@ function input.setVirtualDown(binding, isDown)
     virtualDown[binding] = isDown or nil
 end
 
----Return whether any key or mouse button bound to the action is currently held.
----Lets holders of press/release actions recover when the release went to another state.
----@param action InputAction
----@return boolean
-function input.isActionDown(action)
-    for key, boundAction in pairs(KEY_ACTIONS) do
-        if boundAction == action and isKeyDown(key) then
-            return true
-        end
+---Pin the cursor to a screen-pixel position for scripted dev input, or pass nil to use the real mouse.
+---@param x? number
+---@param y? number
+---@return nil
+function input.setVirtualMousePosition(x, y)
+    virtualMouse = x and { x = x, y = y } or nil
+end
+
+---Return the mouse cursor position in screen pixels.
+---@return number screenX
+---@return number screenY
+function input.getMousePosition()
+    if virtualMouse then
+        return virtualMouse.x, virtualMouse.y
     end
 
-    for button, boundAction in pairs(MOUSE_ACTIONS) do
-        if boundAction == action and isMouseDown(button) then
+    return love.mouse.getPosition()
+end
+
+---Return whether any key or mouse button bound to `action` is currently held.
+---Checks only `context` when given, or all contexts when omitted.
+---Lets holders of press/release actions recover when the release went to another state.
+---@param action InputAction
+---@param context? InputContext
+---@return boolean
+function input.isActionDown(action, context)
+    if context then
+        local bindings = CONTEXT_BINDINGS[context]
+        return bindings ~= nil and isActionDownInBindings(bindings, action)
+    end
+
+    for _, bindings in pairs(CONTEXT_BINDINGS) do
+        if isActionDownInBindings(bindings, action) then
             return true
         end
     end

@@ -4,7 +4,7 @@
   <export target="map-tent.lua" format="lua"/>
  </editorsettings>
  <tileset firstgid="1" name="ninja-camp" tilewidth="16" tileheight="16" tilecount="207" columns="23">
-  <image source="../art/ninja-camp.png" width="368" height="144"/>
+  <image source="../art/tiles/camp.png" width="368" height="144"/>
  </tileset>
  <layer id="1" name="base" width="19" height="19" locked="1">
   <data encoding="csv">

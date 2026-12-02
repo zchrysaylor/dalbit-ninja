@@ -1,4 +1,4 @@
-"""Generate every frame of art/sprite-player-diag.png into dev/art/sprite-player-diag.frames.txt.
+"""Generate every frame of art/sprites/player-diag.png into dev/art/sprite-player-diag.frames.txt.
 
 Edit the head/body/ball blocks here, then rebuild:
     python3 dev/art/gen-sprite-player-diag.py
@@ -7,7 +7,7 @@ and render the PNG from the sprite text with the pixel-art skill's tools/grid.py
 """
 from pathlib import Path
 
-HEADER = """# Frames for art/sprite-player-diag.png (24x24 cells). Build with:
+HEADER = """# Frames for art/sprites/player-diag.png (24x24 cells). Build with:
 #   python3 dev/art/build-sprite-sheet.py dev/art/sprite-player-diag.frames.txt art/text/sprite-player-diag.txt
 # Each "## name row col" block is one cell (0-based); "@N" is the block's first row in the cell.
 # Every frame faces right; flip horizontally for left. Feet rest on row 21, bottom outline on row 22.

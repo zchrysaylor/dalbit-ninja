@@ -16,7 +16,7 @@ love .                                    # Run from project root
 love . 2>&1 | tee debug.log              # Run with console output
 luac -p path/to/file.lua                 # Check Lua syntax after changes
 love . --scenario combat                 # Agent playtest of a change; exits 1 on a failed check or error
-zip -r game.love . -x "*.git*" "*.DS_Store" "AGENTS.md" "dev/*"  # Distributable
+zip -r game.love . -x "*.git*" "*.DS_Store" "*.aseprite" "AGENTS.md" "dev/*"  # Distributable
 ```
 
 Always run `luac -p` on changed Lua files after edits are complete to catch syntax errors before
@@ -48,14 +48,15 @@ scripts that play the real game (input routing, physics, drawing) and check what
 `love . --scenario <name>` runs `dev/scenarios/<name>.lua` through `dev/scenario.lua` (normal runs never
 load it). It opens a small window, fixes the random seed, loads the empty
 `maps/test-arena.lua`, and steps the real game at a fixed 1/60s. Scripts drive input through `Input`
-(`s.press` / `s.release` / `s.tap` with a key string or mouse button, `s.aim` for the cursor), set up
+(`s.press` / `s.release` / `s.tap` with a key string or mouse button, `s.aim` for the cursor in world space, `s.aimScreen`
+for screen-space UI like the menu), set up
 with `s.spawn(name, { x, y, ai = false })` and `s.place`, advance with `s.wait` / `s.waitUntil` /
 `s.waitForEvent`, and check with `s.expect`, which prints `PASS`/`FAIL`. Prefer waiting on conditions or
 events over fixed frame counts so checks survive timing retunes. `s.events(name)` returns logged Herald
 events for event-level checks. Outputs go to `dev/out/<scenario>/` (gitignored): `s.screenshot(name)`
-writes `<name>.png`, and `log.txt` records every Herald event and Vessel state change by frame (read it
-when a check fails). Scripted input reaches the game only through `Input.setVirtualDown` and
-`Lens.setVirtualMouseWorldPosition`; keep those seams empty in normal runs.
+writes `<name>.png`, and `log.txt` records every Herald event, routed state input, and Vessel state change by frame (read it
+when a check fails). Scripted input reaches the game only through `Input.setVirtualDown`,
+`Input.setVirtualMousePosition`, and `Lens.setVirtualMouseWorldPosition`; keep those seams empty in normal runs.
 
 ## Project Structure
 
@@ -103,6 +104,9 @@ dalbit-ninja/
 │   │   ├── StateMachine.lua
 │   │   ├── StateStack.lua
 │   │   └── game/
+│   ├── ui/                      # reusable menu controller and widget handlers
+│   │   ├── MenuView.lua
+│   │   └── widgets.lua
 │   └── vessel/
 │       ├── Vessel.lua           # base class for every Box2D-backed world object
 │       ├── soul/                # Soul (Mob)
@@ -120,12 +124,65 @@ dalbit-ninja/
 ├── dev/                         # dev-only tooling: scenario.lua runner + scenarios/
 ├── lib/                         # Third-party; do not modify
 ├── art/
+│   ├── apollo.gpl               # preferred color palette
+│   ├── sprites/                 # characters, props, projectiles (sheets + .aseprite sources)
+│   ├── tiles/                   # tilesets referenced by maps/*.tmx and their exported .lua
+│   └── ui/wood/                 # menu theme pieces; deps.lua's UI_ART_DIR picks the folder
 ├── fonts/
 └── maps/                        # includes test-arena.lua (empty arena for dev scenarios)
 ```
 
 Entity states live next to the class that owns them (`<kind>/states/`), not under `src/state/`.
 A subclass gets its own folder only when it has its own states (`soul/player/`, `soul/npc/`).
+
+## Art Assets
+
+Draw and edit art in Aseprite through the aseprite MCP.
+
+### Where files go
+
+Art is grouped by type under `art/`:
+
+- `art/sprites/`: anything a Vessel or weapon draws (characters, props, projectiles).
+- `art/tiles/`: tilesets used by the Tiled maps.
+- `art/ui/<theme>/`: UI theme pieces, one folder per theme. `UI_ART_DIR` in `src/deps.lua` picks the
+  folder, so a reskin is a new folder with the same file names plus a one-line change.
+
+File names are lowercase kebab-case and drop anything the folder already says
+(`ui/wood/button-hover.png`, not `ninja-theme-wood-button-hover.png`). State variants are suffixes:
+`-hover`, `-pressed`, `-disabled`.
+
+### Aseprite sources
+
+- Every asset you create or edit has `<name>.aseprite` next to `<name>.png`, with the same base name.
+  Commit both.
+- Edit the `.aseprite`, then re-export over the PNG. Never edit only the PNG; the source would go stale.
+- PNG-only assets (from third-party packs) stay PNG-only until first edited. Then create a canvas of
+  the same size, import the PNG into it, save it as `<name>.aseprite` beside the PNG, and work from
+  that.
+- The game loads only PNGs. The distributable `zip` excludes `*.aseprite`.
+- Sprite sheets keep the frame grid the code slices them with: the frame size each scantling (or
+  `Realm`, for the player) passes in, and the rows and columns `createAnimations` reads. Change a
+  sheet's frame size or layout only together with that code.
+
+### Palette
+
+New and edited art uses only the Apollo palette, `art/apollo.gpl`:
+
+- Set it on every `.aseprite` file (`set_palette`).
+- After each pass, check `get_color_stats` for colors outside the palette.
+- When recoloring existing art, map each color to its nearest Apollo color by perceived difference
+  (OKLab, not raw RGB). If two colors in one image would land on the same Apollo color, give one the
+  next-nearest so the image keeps its contrast.
+- Colors drawn in code (`GTheme.colors`) also come from Apollo; note each one's hex in a comment.
+
+### Wiring and checking
+
+- Load new images into `GArt` in `src/deps.lua`. UI pieces load through `UI_ART_DIR`.
+- Maps reference tilesets by relative path. Moving or renaming a tileset means updating both the
+  map's `.tmx` and its exported `.lua`.
+- After an art change, run the scenario that draws it (`menu` for UI, `combat` for the player and
+  enemies) and look at the screenshots.
 
 ## Code Style Guidelines
 
@@ -269,18 +326,26 @@ All globals are defined in `src/deps.lua`. Read it to see the current set. Conve
 
 - `StateStack` for game/screen layering (only top state updates; all draw bottom-to-top)
 - `StateMachine` for entity-local behavior (stores factory functions, not instances)
-- `BaseState` lifecycle hooks: `enterState(opts)`, `exitState()`, `update(dt)`, `postPhysicsUpdate(dt)`, `draw()`
+- `BaseState` lifecycle hooks: `enterState(opts)`, `exitState()`, `handleInput(action, phase)`, `update(dt)`, `postPhysicsUpdate(dt)`, `draw()`
 - Every state module defines `STATE_NAME`. Use `self.stateName` when a state instance refers to itself
-  (for example state-scoped input subscriptions), use `OtherState.STATE_NAME` when transitioning or
+  (for example `GStateStack:isTop(self.stateName)`), use `OtherState.STATE_NAME` when transitioning or
   registering another state, and use `SomeState.STATE_NAME` for `StateMachine` table keys.
 - On entity state transitions: `exitState() -> factory() -> enterState(opts)`. Add `return` after `changeState(...)` unless follow-up is needed.
 
 ### Input
 
-Centralized in `src/engine/input.lua`. Input is routed to the top stacked state via Herald events built from `Events.STATE_INPUT_PREFIX .. topState.stateName`.
-Handlers receive `(action, phase)`: keys map to actions in `KEY_ACTIONS` and mouse buttons in `MOUSE_ACTIONS`;
-both send `INPUT_PHASE.PRESSED` and `RELEASED`, so press-only handlers must ignore `RELEASED`. Use
-`Input.isActionDown(action)` to recover from a release that was routed to another state.
+Centralized in `src/engine/input.lua`. Stacked game states declare an `inputContext` (`Input.CONTEXT.GAMEPLAY`
+or `Input.CONTEXT.UI`) and override `handleInput(action, phase)`. `Input` resolves physical keys and mouse
+buttons through the top state's context bindings and dispatches directly via `GStateStack:handleInput(action, phase)`.
+Bound inputs send both `Input.PHASE.PRESSED` and `Input.PHASE.RELEASED`, so press-only handlers must ignore
+`RELEASED`. Use `Input.isActionDown(action, context?)` to recover from a release that was routed to another state.
+
+`KEY_MENU` (Escape) opens `MenuState` (resume, settings, controls, quit) from play and the title
+screen. UI states use `Input.CONTEXT.UI` (`NAVIGATE_*` via WASD and arrows, `CONFIRM` via Enter,
+`BACK` via Escape, and `CLICK` via left mouse button). Reusable menu layout, focus navigation, and
+widgets live in `src/ui/MenuView.lua` and `src/ui/widgets.lua`. Screen-space UI reads the cursor from
+`Input.getMousePosition()` so scripted input reaches it, and draws at the world's pixel size (integer
+`View.getScale()`) with `GTheme`'s panels, buttons, slider knobs, and arrows.
 
 Attacks aim at the cursor: left click is `PRIMARY_ATTACK`, Command (`lgui`/`rgui`) is `SECONDARY_ATTACK`. The player's
 `inventory.slots` maps each attack action to a weapon name. Melee swings on press; ranged fires on release
@@ -382,6 +447,7 @@ Use `Util.safeDraw(fn)` to scope temporary graphics state changes.
 ### UI Theme
 
 `src/graphics/theme.lua` builds `GTheme` from `GArt` and `GFonts`. Extend `GTheme` rather than hardcoding panel/font/color choices in each state.
+Theme colors follow the art palette rules in "Art Assets".
 
 ### Third-Party Libraries
 

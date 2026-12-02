@@ -591,8 +591,8 @@ function Player:init(def)
     -- Slots are keyed by the attack input that uses them, so a weapon picker only rewrites `slots`.
     self.inventory = {
         slots = {
-            [Events.INPUT_ACTION.PRIMARY_ATTACK] = WeaponRegistry.melee.unarmed.name,
-            [Events.INPUT_ACTION.SECONDARY_ATTACK] = WeaponRegistry.ranged.shuriken.name,
+            [Input.ACTION.PRIMARY_ATTACK] = WeaponRegistry.melee.unarmed.name,
+            [Input.ACTION.SECONDARY_ATTACK] = WeaponRegistry.ranged.shuriken.name,
         },
     }
     self.aim = nil

@@ -24,7 +24,7 @@ return {
       spacing = 0,
       margin = 0,
       columns = 22,
-      image = "../art/ninja-floor.png",
+      image = "../art/tiles/floor.png",
       imagewidth = 352,
       imageheight = 417,
       objectalignment = "unspecified",

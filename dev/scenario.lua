@@ -1,16 +1,17 @@
 --- Dev-only scripted playtest runner, built so coding agents can verify their own changes (play the
 --- game, take screenshots, read an event log); not a test suite for humans to maintain.
 --- `love . --scenario <name>` runs `dev/scenarios/<name>.lua`
---- against the real game: input goes through `Input` and Herald routing (held state via
---- `Input.setVirtualDown`, the cursor via `Lens.setVirtualMouseWorldPosition`), time advances in fixed
+--- against the real game: input goes through `Input` and `StateStack:handleInput` (held state via
+--- `Input.setVirtualDown`, the cursor via `Input.setVirtualMousePosition` /
+--- `Lens.setVirtualMouseWorldPosition`), time advances in fixed
 --- steps, and the random seed is fixed so runs repeat. Normal runs never load this module.
 ---
 --- A scenario file returns `function(s)`, where `s` is this module, and runs as a coroutine: `s.wait`
 --- and `s.waitUntil` hand control back to the game for a frame. Checks print `PASS`/`FAIL` lines;
 --- the process exits with status 1 when any check fails or anything errors, 0 otherwise.
 ---
---- Every Herald event and Vessel state change is logged with its frame number to
---- `dev/out/<scenario>/log.txt`, by wrapping `Herald.decree` and `Vessel.changeState` for the run.
+--- Every Herald event, routed state input, and Vessel state change is logged with its frame number to
+--- `dev/out/<scenario>/log.txt`.
 ---@class scenario
 local scenario = {}
 
@@ -128,6 +129,15 @@ local function installLogging()
         local previous = self.stateMachine.currentState.stateName or "none"
         log("state", string.format("%s %s -> %s", labelOf(self), previous, state))
         return changeState(self, state, opts)
+    end
+
+    local handleInput = StateStack.handleInput
+    StateStack.handleInput = function(self, action, phase)
+        local topState = self:peek()
+        if topState then
+            log("input", string.format("%s %s %s", topState.stateName, action, phase))
+        end
+        return handleInput(self, action, phase)
     end
 end
 
@@ -287,6 +297,15 @@ function scenario.aim(x, y)
     Lens.setVirtualMouseWorldPosition(x, y)
 end
 
+---Point the cursor at a screen position (for screen-space UI like menus).
+---@param x number Screen X in pixels.
+---@param y number Screen Y in pixels.
+---@return nil
+function scenario.aimScreen(x, y)
+    Lens.setVirtualMouseWorldPosition(nil)
+    Input.setVirtualMousePosition(x, y)
+end
+
 ---Point the cursor at a vessel's current position.
 ---@param vessel Vessel
 ---@return nil
@@ -378,7 +397,8 @@ function scenario.start(name)
     local map = realm.map
     scenario.place(realm.player, map.width * map.tilewidth / 2, map.height * map.tileheight / 2)
     Lens.snapTo(realm.player, map)
-    -- pin the cursor so the real mouse never steers the player
+    -- pin both screen and world cursors so the real mouse never steers the player or hovers UI
+    Input.setVirtualMousePosition(0, 0)
     Lens.setVirtualMouseWorldPosition(realm.player.x + 16, realm.player.y)
 
     local thread = coroutine.create(function()

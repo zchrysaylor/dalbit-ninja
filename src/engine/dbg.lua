@@ -6,6 +6,10 @@ local dbg = {}
 ---@type boolean
 dbg.showColliders = false
 
+---True while the FPS counter is visible on its own (the menu's "Show FPS" setting).
+---@type boolean
+dbg.showFPS = false
+
 ---True while the debug overlay is visible.
 ---@type boolean
 dbg.showDebugMenu = false

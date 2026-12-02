@@ -4,13 +4,13 @@
   <export target="map-start.lua" format="lua"/>
  </editorsettings>
  <tileset firstgid="1" name="ninja-floor" tilewidth="16" tileheight="16" tilecount="572" columns="22">
-  <image source="../art/ninja-floor.png" width="352" height="417"/>
+  <image source="../art/tiles/floor.png" width="352" height="417"/>
  </tileset>
  <tileset firstgid="573" name="ninja-nature" tilewidth="16" tileheight="16" tilecount="504" columns="24">
-  <image source="../art/ninja-nature.png" width="384" height="336"/>
+  <image source="../art/tiles/nature.png" width="384" height="336"/>
  </tileset>
  <tileset firstgid="1077" name="ninja-camp" tilewidth="16" tileheight="16" tilecount="207" columns="23">
-  <image source="../art/ninja-camp.png" width="368" height="144"/>
+  <image source="../art/tiles/camp.png" width="368" height="144"/>
  </tileset>
  <layer id="1" name="base" width="20" height="20" locked="1">
   <data encoding="csv">

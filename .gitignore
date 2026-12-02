@@ -54,3 +54,5 @@ dev/out/
 
 # Dev scratch scenarios (probes and bug repros; not committed)
 dev/scenarios/scratch/
+
+research/

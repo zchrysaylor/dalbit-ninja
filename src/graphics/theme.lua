@@ -2,8 +2,33 @@
 ---@alias ThemeColor [number, number, number, number]
 
 ---@class ThemePanels
----@field wood NineSlice
----@field woodInterior NineSlice
+---@field outer NineSlice
+---@field inner NineSlice
+
+---@class ThemeButtons
+---@field normal NineSlice
+---@field hover NineSlice
+---@field pressed NineSlice Drawn one pixel lower, so the face sinks when pressed.
+---@field disabled NineSlice
+
+---@class ThemeSliderKnobs
+---@field normal love.Image
+---@field hover love.Image
+---@field disabled love.Image
+
+---@class ThemeArrow
+---@field normal love.Image
+---@field hover love.Image
+
+---@class ThemeArrows
+---@field left ThemeArrow
+---@field right ThemeArrow
+
+---@class ThemeMetrics
+---@field buttonFaceTop integer Pixels of top border/highlight above the button text face.
+---@field buttonFaceBottom integer Pixels of bottom lip/shadow below the button text face.
+---@field buttonPressedOffsetY integer Vertical shift of button label while pressed.
+---@field arrowRightOffsetX integer Rightward nudge compensating for transparent sprite padding.
 
 ---@class ThemeFonts
 ---@field title love.Font
@@ -11,29 +36,94 @@
 
 ---@class ThemeColors
 ---@field text ThemeColor
+---@field textFocused ThemeColor
+---@field textDisabled ThemeColor
+---@field textShadow ThemeColor
+---@field buttonText ThemeColor
+---@field buttonTextDisabled ThemeColor
+---@field backdrop ThemeColor
+---@field sliderTrack ThemeColor
+---@field sliderTrackOutline ThemeColor
+---@field sliderFill ThemeColor
+---@field sliderFillDisabled ThemeColor
 ---@field meleeSwing ThemeColor
 
 ---@class theme
 ---@field panels ThemePanels
+---@field buttons ThemeButtons
+---@field sliderKnobs ThemeSliderKnobs
+---@field arrows ThemeArrows
+---@field metrics ThemeMetrics
 ---@field fonts ThemeFonts
 ---@field colors ThemeColors
 local theme = {}
 
+---Build a color from 0-255 RGB bytes and an optional 0-1 alpha.
+---@param r integer
+---@param g integer
+---@param b integer
+---@param a? number
+---@return ThemeColor
+local function rgb(r, g, b, a)
+    return { r / 255, g / 255, b / 255, a or 1 }
+end
+
 ---@type ThemePanels
 theme.panels = {
-    wood = NineSlice.new(GArt["panel-wood"], 6, 5, 6, 5),
-    woodInterior = NineSlice.new(GArt["panel-wood-interior"], 5, 5, 5, 5),
+    outer = NineSlice.new(GArt["ui-panel"], 6, 5, 6, 5),
+    inner = NineSlice.new(GArt["ui-panel-interior"], 5, 5, 5, 5),
+}
+
+-- 3px top keeps the highlight row (and the pressed variant's 1px drop) out of the stretched middle
+---@type ThemeButtons
+theme.buttons = {
+    normal = NineSlice.new(GArt["ui-button"], 3, 3, 3, 2),
+    hover = NineSlice.new(GArt["ui-button-hover"], 3, 3, 3, 2),
+    pressed = NineSlice.new(GArt["ui-button-pressed"], 3, 3, 3, 2),
+    disabled = NineSlice.new(GArt["ui-button-disabled"], 3, 3, 3, 2),
+}
+
+---@type ThemeSliderKnobs
+theme.sliderKnobs = {
+    normal = GArt["ui-slider"],
+    hover = GArt["ui-slider-hover"],
+    disabled = GArt["ui-slider-disabled"],
+}
+
+---@type ThemeArrows
+theme.arrows = {
+    left = { normal = GArt["ui-arrow-left"], hover = GArt["ui-arrow-left-hover"] },
+    right = { normal = GArt["ui-arrow-right"], hover = GArt["ui-arrow-right-hover"] },
+}
+
+---@type ThemeMetrics
+theme.metrics = {
+    buttonFaceTop = 2,
+    buttonFaceBottom = 2,
+    buttonPressedOffsetY = 1,
+    arrowRightOffsetX = 2,
 }
 
 ---@type ThemeFonts
 theme.fonts = {
     title = GFonts["ninjaMedium"],
-    body = GFonts["ninjaSmall"],
+    body = GFonts["sproutlandsUi"],
 }
 
+-- UI colors come from the Apollo palette (art/apollo.gpl), like the theme art
 ---@type ThemeColors
 theme.colors = {
-    text = { 1, 1, 1, 1 },
+    text = rgb(231, 213, 179), -- #e7d5b3
+    textFocused = rgb(235, 237, 233), -- #ebede9
+    textDisabled = rgb(129, 151, 150), -- #819796
+    textShadow = rgb(21, 29, 40), -- #151d28
+    buttonText = rgb(21, 29, 40), -- #151d28
+    buttonTextDisabled = rgb(57, 74, 80), -- #394a50
+    backdrop = rgb(21, 29, 40, 0.6), -- #151d28
+    sliderTrack = rgb(57, 74, 80), -- #394a50
+    sliderTrackOutline = rgb(21, 29, 40), -- #151d28
+    sliderFill = rgb(232, 193, 112), -- #e8c170
+    sliderFillDisabled = rgb(87, 114, 119), -- #577277
     meleeSwing = { 1, 0.9, 0.6, 1 },
 }
 

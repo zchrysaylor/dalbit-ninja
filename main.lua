@@ -84,14 +84,13 @@ end
 function love.update(dt)
     Flux.update(dt)
     GStateStack:update(dt)
-    Input:update(dt)
 end
 
 ---@return nil
 function love.draw()
     GStateStack:draw()
 
-    if Debug.showColliders then
+    if Debug.showColliders or Debug.showFPS then
         Debug.drawFPS()
     end
 

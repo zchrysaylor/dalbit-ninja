@@ -22,7 +22,7 @@ return {
       spacing = 0,
       margin = 0,
       columns = 23,
-      image = "../art/ninja-camp.png",
+      image = "../art/tiles/camp.png",
       imagewidth = 368,
       imageheight = 144,
       objectalignment = "unspecified",

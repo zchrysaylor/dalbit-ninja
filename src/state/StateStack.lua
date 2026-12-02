@@ -43,6 +43,17 @@ function StateStack:isTop(stateName)
     return false
 end
 
+---Forward an input action to the top-most active state.
+---@param action InputAction
+---@param phase InputPhase
+---@return nil
+function StateStack:handleInput(action, phase)
+    local topState = self.states[#self.states]
+    if topState then
+        topState:handleInput(action, phase)
+    end
+end
+
 ---Update only the top-most active state.
 ---@param dt number Delta time in seconds
 ---@return nil

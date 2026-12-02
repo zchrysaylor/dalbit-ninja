@@ -144,10 +144,11 @@ function lens.getMouseWorldPosition()
         return virtualMouse.x, virtualMouse.y
     end
 
-    return cam:mousePosition(0, 0, View.getWidth(), View.getHeight())
+    local screenX, screenY = Input.getMousePosition()
+    return cam:worldCoords(screenX, screenY, 0, 0, View.getWidth(), View.getHeight())
 end
 
----Pin the cursor to a world position for scripted dev input, or pass nil to use the real mouse.
+---Pin the cursor to a world position for scripted dev input, or pass nil to use `Input.getMousePosition`.
 ---@param x? number
 ---@param y? number
 ---@return nil
