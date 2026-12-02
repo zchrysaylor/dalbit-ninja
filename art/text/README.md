@@ -5,6 +5,8 @@ Each `.txt` file corresponds to a PNG of the same name in `art/`. The palette is
 ## Where to start
 
 - Characters: [player](sprite-player.txt) has 16×17 frames; [camo red](sprite-camo-red.txt) has 16×16 frames.
+- [Diagonal player](sprite-player-diag.txt) has 24×24 frames facing down-right and up-right (flip for left), with idle, walk, and roll rows. `dev/art/gen-sprite-player-diag.py` writes its per-frame blocks to `dev/art/sprite-player-diag.frames.txt` (which documents the layout), and `dev/art/build-sprite-sheet.py` assembles them into this file.
+- Style reference (not used in game): [Challacade's Moonshire player](challacade-player.txt) has 24×24 frames facing down-right (rows 1–4: idle, walk, attack, roll) and up-right (rows 5–8), flipped for left.
 - Props and icons: [little blue chest](husk-chest-little-blue.txt) has two 16×16 frames; [shuriken](Shuriken.txt) is a single 15×15 sprite.
 - Terrain: [floor](ninja-floor.txt), [nature](ninja-nature.txt), and [camp](ninja-camp.txt) use 16×16 tiles in the Tiled maps.
 - UI: `ninja-theme-wood-*.txt` includes panels, arrows, buttons, sliders, and their state variants.
