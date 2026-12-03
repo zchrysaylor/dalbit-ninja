@@ -12,6 +12,10 @@ function camoRed.spawn(ctx, obj)
         y = obj.y,
         width = 16,
         height = 16,
+        colliderWidth = 10,
+        colliderHeight = 8,
+        originX = 8,
+        originY = 12,
         speed = 50,
         spriteSheet = GArt["sprite-camo-red"],
         physics = ctx.physics,
@@ -30,12 +34,14 @@ function camoRed.spawn(ctx, obj)
         -- TODO: temporary effectively-invincible health for combat testing; remove when done
         health = math.huge,
         team = Damage.TEAMS.ENEMY,
-        -- Hurtbox and contact hitbox both roughly cover the 14x16 body.
+        -- Hurtbox and contact hitbox stay centered on the torso/cap above the foot collider.
         hurtbox = {
             radius = 7,
+            offsetY = -3,
         },
         hitbox = {
             radius = 7,
+            offsetY = -3,
             damageSource = {
                 type = Damage.TYPES.PHYSICAL,
                 amount = 1,

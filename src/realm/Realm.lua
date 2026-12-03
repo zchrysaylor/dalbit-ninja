@@ -307,12 +307,17 @@ function Realm.new()
         y = 136,
         width = 16,
         height = 17,
+        colliderWidth = 10,
+        colliderHeight = 8,
+        originX = 8,
+        originY = 13,
         speed = 80,
         spriteSheet = GArt["sprite-player"],
         physics = self.physics,
         group = COLLISION_GROUP_PASS_THROUGH,
         hurtbox = {
             radius = 5,
+            offsetY = -3,
         },
     })
 

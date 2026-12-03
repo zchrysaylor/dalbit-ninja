@@ -28,8 +28,8 @@ return function(s)
     s.release(KEY_UP)
     s.wait(2)
     s.expect(
-        player.y > anchorY,
-        string.format("pot base blocks player walking north (player.y=%.1f, anchorY=%.1f)", player.y, anchorY)
+        player.y > anchorY and player.y < anchorY + 6,
+        string.format("pot base blocks feet snugly in front (player.y=%.1f, anchorY=%.1f)", player.y, anchorY)
     )
     s.expect(
         drawIndexOf(plant) < drawIndexOf(player),
@@ -38,8 +38,8 @@ return function(s)
     s.screenshot("south-in-front")
     s.wait()
 
-    -- 2. Canopy does not block walking behind (north of) the pot, and player draws behind it
-    local behindY = anchorY - 18
+    -- 2. Canopy does not block walking closely behind (north of) the pot, and player draws behind it
+    local behindY = anchorY - 14
     s.place(player, anchorX - 24, behindY)
     s.wait()
     s.press(KEY_RIGHT)

@@ -80,6 +80,8 @@ local ACTION_BUFFER_DURATION = 0.25
 local ACTION_MOVE_SPEED_FACTOR = 0.5
 -- Box2D-style linear damping applied to lunge/recoil impulses (distance ~ speed / damping)
 local IMPULSE_DAMPING = 12
+-- vertical shift from foot-centered physics body up to chest height for weapons and slash arcs
+local WEAPON_OFFSET_Y = -3
 -- clockwise from +X (screen Y points down), indexed by octant of the facing angle
 local OCTANT_DIRECTIONS = { "right", "downRight", "down", "downLeft", "left", "upLeft", "up", "upRight" }
 
@@ -438,7 +440,7 @@ function Player:fireRangedWeapon(weaponName, dirX, dirY)
     local projectileDef = {
         weaponName = weaponName,
         x = px,
-        y = py,
+        y = py + WEAPON_OFFSET_Y,
         dirX = dirX,
         dirY = dirY,
         owner = self,
@@ -508,6 +510,14 @@ function Player:update(dt)
     Soul.update(self, dt)
 end
 
+---Return the world-space draw coordinates for chest-height weapons and melee arcs.
+---@return number drawX
+---@return number drawY
+function Player:getWeaponDrawPosition()
+    local drawX, drawY = self:getDrawPosition()
+    return drawX, drawY + WEAPON_OFFSET_Y
+end
+
 ---Draw the held ranged weapon's aim sprite between the player and the cursor.
 ---@param dirX number Aim direction X component.
 ---@param dirY number Aim direction Y component.
@@ -521,7 +531,7 @@ function Player:drawAimedWeapon(dirX, dirY)
     local sprite = GArt[weapon.aimSprite]
     local offset = weapon.aimOffset or 0
     local scale = weapon.aimScale or 1
-    local drawX, drawY = self:getDrawPosition()
+    local drawX, drawY = self:getWeaponDrawPosition()
     love.graphics.draw(
         sprite,
         drawX + dirX * offset,
