@@ -2,6 +2,9 @@
 ---@class CamoRedScantling : SoulScantling
 local camoRed = {}
 
+-- vertical shift from the foot-centered collider up to torso/cap center
+local TORSO_OFFSET_Y = -3
+
 ---Spawn a red camo chase Npc from a Tiled object.
 ---@param ctx SoulSpawnContext Shared spawn dependencies.
 ---@param obj SoulMapObject Tiled map object.
@@ -37,11 +40,11 @@ function camoRed.spawn(ctx, obj)
         -- Hurtbox and contact hitbox stay centered on the torso/cap above the foot collider.
         hurtbox = {
             radius = 7,
-            offsetY = -3,
+            offsetY = TORSO_OFFSET_Y,
         },
         hitbox = {
             radius = 7,
-            offsetY = -3,
+            offsetY = TORSO_OFFSET_Y,
             damageSource = {
                 type = Damage.TYPES.PHYSICAL,
                 amount = 1,

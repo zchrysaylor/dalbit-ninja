@@ -108,6 +108,7 @@ function Projectile:init(def)
     self.destroyOnHit = def.destroyOnHit ~= false
     self.hitbox = Hitbox.new(self, {
         radius = self.hitRadius,
+        offsetY = -self.z,
         damageSource = def.damageSource,
         ignore = def.owner,
         hitOnce = true,

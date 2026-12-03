@@ -2,6 +2,7 @@
 ---@field weaponName string Ranged weapon registry name to spawn.
 ---@field x number Origin X position.
 ---@field y number Origin Y position.
+---@field z? number Launch height in pixels above the ground plane.
 ---@field dirX number Launch direction X component. Normalized centrally before spawning.
 ---@field dirY number Launch direction Y component. Normalized centrally before spawning.
 ---@field owner? any Entity that fired the projectile.
@@ -44,6 +45,7 @@ function ProjectileSpawner.spawn(physics, projectileDef)
     return weapon.spawn({ physics = physics }, {
         x = projectileDef.x + dirX * offset,
         y = projectileDef.y + dirY * offset,
+        z = projectileDef.z,
         dirX = dirX,
         dirY = dirY,
         owner = projectileDef.owner,

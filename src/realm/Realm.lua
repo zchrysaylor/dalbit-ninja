@@ -317,7 +317,7 @@ function Realm.new()
         group = COLLISION_GROUP_PASS_THROUGH,
         hurtbox = {
             radius = 5,
-            offsetY = -3,
+            offsetY = Player.CHEST_OFFSET_Y,
         },
     })
 

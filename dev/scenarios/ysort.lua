@@ -1,9 +1,12 @@
 ---Y-sorting checks: walking behind vs. in front of a tall off-grid Husk, solid base blocking,
----and deterministic exact-Y tie-breaking held across frames.
+---and deterministic exact-Y tie-breaking held across frames (static overlap and moving player).
 ---@param s scenario
 return function(s)
     local realm = s.realm()
     local player = s.player()
+
+    -- non-integer X to verify off-grid Husk placement independent of the 16px tile grid
+    local OFF_GRID_OFFSET_X = 2.5
 
     local function drawIndexOf(vessel)
         local entries = realm.depthSort:getEntries()
@@ -15,7 +18,13 @@ return function(s)
         return nil
     end
 
-    local anchorX = player.x + 2.5
+    local function isDrawnBefore(first, second)
+        local firstIdx = drawIndexOf(first)
+        local secondIdx = drawIndexOf(second)
+        return firstIdx ~= nil and secondIdx ~= nil and firstIdx < secondIdx
+    end
+
+    local anchorX = player.x + OFF_GRID_OFFSET_X
     local anchorY = player.y
     local plant = s.spawnHusk("pointPottedPlant", { x = anchorX, y = anchorY })
     s.expect(plant:getSortY() == anchorY, string.format("potted plant sorts at its ground anchor (%.1f)", plant:getSortY()))
@@ -32,7 +41,7 @@ return function(s)
         string.format("pot base blocks feet snugly in front (player.y=%.1f, anchorY=%.1f)", player.y, anchorY)
     )
     s.expect(
-        drawIndexOf(plant) < drawIndexOf(player),
+        isDrawnBefore(plant, player),
         "player south of pot draws in front of the plant"
     )
     s.screenshot("south-in-front")
@@ -50,13 +59,35 @@ return function(s)
     s.wait(2)
     s.expect(reachedCenter, string.format("player walks freely behind the plant's leaves (player.x=%.1f)", player.x))
     s.expect(
-        drawIndexOf(player) < drawIndexOf(plant),
+        isDrawnBefore(player, plant),
         "player north of pot draws behind the plant"
     )
     s.screenshot("north-behind")
     s.wait()
 
-    -- 3. Exact-Y overlap held across multiple frames keeps deterministic drawId order
+    -- 3. Exact-Y tie with a moving player stays deterministic across frames
+    local playerTieY = anchorY - player.sortOffsetY
+    s.place(player, anchorX - 28, playerTieY)
+    s.wait()
+    s.expect(
+        player:getSortY() == plant:getSortY(),
+        string.format("moving player tie matches sort baselines (%.1f == %.1f)", player:getSortY(), plant:getSortY())
+    )
+
+    local expectedPlayerFirst = player.drawId < plant.drawId
+    local stableMovingOrder = true
+    s.press(KEY_LEFT)
+    for _ = 1, 10 do
+        s.wait()
+        if player:getSortY() ~= plant:getSortY() or isDrawnBefore(player, plant) ~= expectedPlayerFirst then
+            stableMovingOrder = false
+            break
+        end
+    end
+    s.release(KEY_LEFT)
+    s.expect(stableMovingOrder, "moving player on exact-Y tie keeps deterministic drawId order across 10 frames")
+
+    -- 4. Exact-Y visual overlap between two Husks stays deterministic across frames
     local plantB = s.spawnHusk("pointPottedPlant", { x = anchorX + 8, y = anchorY })
     s.place(player, anchorX - 24, anchorY)
     s.wait()
@@ -66,17 +97,15 @@ return function(s)
     )
 
     local expectedFirst = plant.drawId < plantB.drawId
-    local stableOrder = true
+    local stableOverlapOrder = true
     for _ = 1, 10 do
         s.wait()
-        local firstIdx = drawIndexOf(plant)
-        local secondIdx = drawIndexOf(plantB)
-        if (firstIdx < secondIdx) ~= expectedFirst then
-            stableOrder = false
+        if isDrawnBefore(plant, plantB) ~= expectedFirst then
+            stableOverlapOrder = false
             break
         end
     end
-    s.expect(stableOrder, "exact-Y overlap keeps deterministic drawId order across 10 frames")
+    s.expect(stableOverlapOrder, "exact-Y overlap keeps deterministic drawId order across 10 frames")
     s.screenshot("exact-y-tie")
     s.wait()
 end

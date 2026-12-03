@@ -54,6 +54,9 @@ Player.__index = Player
 setmetatable(Player, { __index = Soul })
 
 Player.INITIAL_STATE = PlayerIdleState.STATE_NAME
+-- vertical shift from the foot-centered physics body up to chest height (shared by hurtbox,
+-- aimed weapons, melee slash arcs, and projectile launch z)
+Player.CHEST_OFFSET_Y = -3
 
 local ANIMATION_SPEED = 0.1
 local INTERACT_RADIUS = 8
@@ -80,8 +83,6 @@ local ACTION_BUFFER_DURATION = 0.25
 local ACTION_MOVE_SPEED_FACTOR = 0.5
 -- Box2D-style linear damping applied to lunge/recoil impulses (distance ~ speed / damping)
 local IMPULSE_DAMPING = 12
--- vertical shift from foot-centered physics body up to chest height for weapons and slash arcs
-local WEAPON_OFFSET_Y = -3
 -- clockwise from +X (screen Y points down), indexed by octant of the facing angle
 local OCTANT_DIRECTIONS = { "right", "downRight", "down", "downLeft", "left", "upLeft", "up", "upRight" }
 
@@ -440,7 +441,8 @@ function Player:fireRangedWeapon(weaponName, dirX, dirY)
     local projectileDef = {
         weaponName = weaponName,
         x = px,
-        y = py + WEAPON_OFFSET_Y,
+        y = py,
+        z = -Player.CHEST_OFFSET_Y,
         dirX = dirX,
         dirY = dirY,
         owner = self,
@@ -515,7 +517,7 @@ end
 ---@return number drawY
 function Player:getWeaponDrawPosition()
     local drawX, drawY = self:getDrawPosition()
-    return drawX, drawY + WEAPON_OFFSET_Y
+    return drawX, drawY + Player.CHEST_OFFSET_Y
 end
 
 ---Draw the held ranged weapon's aim sprite between the player and the cursor.

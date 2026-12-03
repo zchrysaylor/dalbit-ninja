@@ -4,6 +4,7 @@
 ---@class WeaponSpawnOpts
 ---@field x number Spawn X position.
 ---@field y number Spawn Y position.
+---@field z? number Launch height in pixels above the ground plane.
 ---@field dirX number Launch direction X component.
 ---@field dirY number Launch direction Y component.
 ---@field owner? any Entity that used the weapon.

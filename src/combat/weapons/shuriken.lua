@@ -22,6 +22,7 @@ function shuriken.spawn(ctx, opts)
         name = shuriken.name,
         x = opts.x,
         y = opts.y,
+        z = opts.z,
         width = 4,
         height = 4,
         spriteSheet = GArt["shuriken"],
