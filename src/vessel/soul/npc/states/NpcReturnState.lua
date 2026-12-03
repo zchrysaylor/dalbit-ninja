@@ -2,7 +2,6 @@ local BaseState = require("src.state.BaseState")
 
 ---Return to home/wander radius state for Npc entities.
 ---@class NpcReturnState : BaseState
----@field stateName string
 ---@field npc Npc
 ---@field blockedFrames number
 ---@field recoveryTimer number

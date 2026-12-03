@@ -43,13 +43,12 @@ local Vessel = require("src.vessel.Vessel")
 ---@field damagedFlashVisible boolean Whether flash is visible.
 ---@field stunTimer number Stun time left.
 ---@field inventory PlayerInventory Equipped items and weapons.
--- TODO: these need to be in some kind of shared config (so for ex player stats can be modified)
--- And state can be saved via json configs
 ---@field aim? PlayerAim Ranged slot currently held down, if any.
 ---@field bufferedAction? PlayerBufferedAction Latest attack requested while busy.
 ---@field comboCount integer Melee swings performed; parity alternates the sweep direction.
 ---@field impulseX number Action-driven velocity X (lunge/recoil), layered on top of steering.
 ---@field impulseY number Action-driven velocity Y (lunge/recoil), layered on top of steering.
+-- TODO: move player stats/config into a shared config so they can be modified and saved via JSON
 local Player = {}
 Player.__index = Player
 setmetatable(Player, { __index = Soul })

@@ -12,10 +12,8 @@ local herald = {}
 ---  copy of the original callback. Returns `true` if the callback was found
 ---  and removed, or `nil` if it was not present.
 
----@alias MusteredUnhearken fun(): boolean|nil
-
 ---@class HeraldHearken
----@field unhearken MusteredUnhearken
+---@field unhearken Unhearken
 
 ---@class HeraldMuster
 ---@field hearken fun(self: HeraldMuster, name: string, callback: EventCallback): HeraldHearken

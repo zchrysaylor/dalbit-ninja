@@ -139,7 +139,7 @@ end
 ---@param x number Circle center X in pixels
 ---@param y number Circle center Y in pixels
 ---@param radius number Circle radius in pixels
----@param filter? fun(collider: collider, fixture: love.Fixture): boolean Optional predicate to reject colliders before the narrow-phase test.
+---@param filter? fun(collider: collider, fixture: love.Fixture): boolean Optional predicate to reject colliders.
 ---@param debugFrames? number The number of frames to draw the query outline in debug mode
 ---@return collider[]
 function collision.queryCircleArea(world, x, y, radius, filter, debugFrames)

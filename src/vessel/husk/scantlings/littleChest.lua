@@ -19,6 +19,7 @@ function littleChest.spawn(ctx, obj)
     })
     chest.opened = false
 
+    ---Toggle the chest open or closed and switch its frame.
     ---@return nil
     function chest:interact()
         self.opened = not self.opened

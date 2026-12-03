@@ -2,7 +2,6 @@ local BaseState = require("src.state.BaseState")
 
 ---Walking state for the player character.
 ---@class PlayerWalkState : BaseState
----@field stateName string
 ---@field player Player
 local PlayerWalkState = {}
 PlayerWalkState.__index = PlayerWalkState

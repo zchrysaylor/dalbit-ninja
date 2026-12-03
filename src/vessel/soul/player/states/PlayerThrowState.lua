@@ -4,7 +4,6 @@ local BaseState = require("src.state.BaseState")
 ---The recoil decays over the recovery while movement input steers at reduced speed
 ---(see `Player:steerDuringAction`).
 ---@class PlayerThrowState : BaseState
----@field stateName string
 ---@field player Player
 ---@field weapon RangedWeapon
 ---@field elapsed number Seconds since the throw.

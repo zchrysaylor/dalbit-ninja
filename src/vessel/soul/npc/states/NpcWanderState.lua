@@ -2,7 +2,6 @@ local BaseState = require("src.state.BaseState")
 
 ---Wander state for Npc entities.
 ---@class NpcWanderState : BaseState
----@field stateName string
 ---@field npc Npc
 ---@field wanderBufferTimer number
 ---@field blockedFrames number

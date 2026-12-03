@@ -14,7 +14,6 @@ local KEY_LABELS = {
 ---Game menu overlay: resume, settings, controls, and quit. Opened with `KEY_MENU`.
 ---Defines the pause/settings/controls pages; layout, widgets, and interaction live in `MenuView`.
 ---@class MenuState : BaseState
----@field stateName string
 ---@field inputContext InputContext
 ---@field title string Main page title.
 ---@field closeLabel string Label of the button that closes the menu.
@@ -33,12 +32,14 @@ local function keyLabel(key)
     return KEY_LABELS[key] or key:upper()
 end
 
+---Convert a boolean to an On/Off choice index (1 = Off, 2 = On).
 ---@param isOn boolean
 ---@return integer
 local function boolToIndex(isOn)
     return isOn and 2 or 1
 end
 
+---Build the root pause/title menu page.
 ---@return MenuPage
 function MenuState:buildMainPage()
     return {
@@ -77,6 +78,7 @@ function MenuState:buildMainPage()
     }
 end
 
+---Build the settings menu page.
 ---@return MenuPage
 function MenuState:buildSettingsPage()
     return {
@@ -139,6 +141,7 @@ function MenuState:buildSettingsPage()
     }
 end
 
+---Build the controls reference page.
 ---@return MenuPage
 function MenuState:buildControlsPage()
     local move = keyLabel(KEY_UP) .. keyLabel(KEY_LEFT) .. keyLabel(KEY_DOWN) .. keyLabel(KEY_RIGHT)
@@ -185,6 +188,7 @@ function MenuState:enterState(opts)
     self.menu:syncMousePosition()
 end
 
+---Forward UI input actions to the menu view.
 ---@param action InputAction
 ---@param phase InputPhase
 ---@return nil
@@ -192,22 +196,26 @@ function MenuState:handleInput(action, phase)
     self.menu:handleInput(action, phase)
 end
 
+---Update menu pointer hover, drag, and held-click recovery.
 ---@param dt number Delta time in seconds
 ---@return nil
 function MenuState:update(dt)
     self.menu:update(dt)
 end
 
+---Render the active menu page.
 ---@return nil
 function MenuState:draw()
     self.menu:draw()
 end
 
+---Return the active menu page entry, or nil if none.
 ---@return MenuPageEntry?
 function MenuState:currentEntry()
     return self.menu:currentEntry()
 end
 
+---Return the currently focused menu item, or nil if none.
 ---@return MenuItem?
 function MenuState:focusedItem()
     return self.menu:focusedItem()

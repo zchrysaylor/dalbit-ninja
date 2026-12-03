@@ -2,7 +2,6 @@ local BaseState = require("src.state.BaseState")
 
 ---Chase state for Npc entities.
 ---@class NpcChaseState : BaseState
----@field stateName string
 ---@field npc Npc
 local NpcChaseState = {}
 NpcChaseState.__index = NpcChaseState

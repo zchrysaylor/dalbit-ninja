@@ -2,7 +2,6 @@ local BaseState = require("src.state.BaseState")
 
 ---Idle state for Npc entities.
 ---@class NpcIdleState : BaseState
----@field stateName string
 ---@field npc Npc
 ---@field idleTimer number
 local NpcIdleState = {}

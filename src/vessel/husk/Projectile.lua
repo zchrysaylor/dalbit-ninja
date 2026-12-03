@@ -53,6 +53,7 @@ function Projectile:checkStaticHits()
     end
 end
 
+---Advance projectile animation, lifetime, and spin rotation.
 ---@param dt number Delta time in seconds.
 ---@return nil
 function Projectile:update(dt)

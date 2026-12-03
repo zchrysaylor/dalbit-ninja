@@ -9,7 +9,6 @@ local BaseState = require("src.state.BaseState")
 ---stays active for the weapon's swingDuration, then recovers. Movement input steers at reduced
 ---speed throughout (see `Player:steerDuringAction`).
 ---@class PlayerMeleeState : BaseState
----@field stateName string
 ---@field player Player
 ---@field weapon MeleeWeapon
 ---@field dirX number Swing direction X component.
@@ -57,6 +56,7 @@ function PlayerMeleeState:strike()
     self.hitbox = Melee.createSwingHitbox(self.player, self.weapon, self.dirX, self.dirY)
 end
 
+---Destroy the active melee swing hitbox, if present.
 ---@return nil
 function PlayerMeleeState:endStrike()
     if self.hitbox then

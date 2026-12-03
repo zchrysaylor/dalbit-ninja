@@ -78,6 +78,7 @@ function Realm:loadMap(mapName, destX, destY)
     Lens.snapTo(self.player, self.map)
 end
 
+---Destroy and remove souls marked pending removal.
 ---@return nil
 function Realm:flushRemovedSouls()
     for i = #self.souls, 1, -1 do
@@ -89,6 +90,7 @@ function Realm:flushRemovedSouls()
     end
 end
 
+---Spawn and register a projectile in this realm.
 ---@param projectileDef ProjectileSpawnDef
 ---@return nil
 function Realm:fireProjectile(projectileDef)
@@ -98,6 +100,7 @@ function Realm:fireProjectile(projectileDef)
     end
 end
 
+---Destroy and remove projectiles marked pending removal.
 ---@return nil
 function Realm:flushRemovedProjectiles()
     for i = #self.projectiles, 1, -1 do

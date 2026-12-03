@@ -63,6 +63,8 @@ local CHOICE_VALUE_PADDING_X = 4
 ---@field pressed? MenuItem
 ---@field dragged? MenuItem
 
+---@alias WidgetPointerPressFn fun(placed: MenuItemLayout, x: number, y: number, menu: MenuView): WidgetPointerResult?
+
 ---@class WidgetHandler
 ---@field focusable fun(item: MenuItem): boolean
 ---@field height fun(item: MenuItem): integer
@@ -71,13 +73,14 @@ local CHOICE_VALUE_PADDING_X = 4
 ---@field draw fun(placed: MenuItemLayout, state: WidgetDrawState)
 ---@field adjust? fun(item: MenuItem, delta: integer)
 ---@field activate? fun(item: MenuItem, menu: MenuView)
----@field pointerPressed? fun(placed: MenuItemLayout, mouseX: number, mouseY: number, menu: MenuView): WidgetPointerResult?
+---@field pointerPressed? WidgetPointerPressFn
 ---@field pointerDrag? fun(placed: MenuItemLayout, mouseX: number)
 
 ---@class uiWidgets
 ---@field TYPES table<string, WidgetHandler>
 local widgets = {}
 
+---Return whether a point lies inside a rectangle.
 ---@param rect MenuRect
 ---@param x number
 ---@param y number
@@ -129,6 +132,7 @@ function widgets.capsCenteredY(font, y, h)
     return y + math.floor((h - font:getBaseline()) / 2)
 end
 
+---Return the text color for a menu row based on disabled and focus state.
 ---@param disabled? boolean
 ---@param isFocused boolean
 ---@return ThemeColor
@@ -156,6 +160,7 @@ local function drawRowLabel(placed, isFocused)
     )
 end
 
+---Return the width needed to display the widest option of a choice item.
 ---@param item MenuChoice
 ---@return number
 local function choiceValueWidth(item)
@@ -183,6 +188,7 @@ local function setSliderFromMouse(placed, mouseX)
     end
 end
 
+---Cycle a choice item's selected option by `delta`, wrapping around.
 ---@param item MenuChoice
 ---@param delta integer
 ---@return nil

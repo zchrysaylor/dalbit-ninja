@@ -2,7 +2,6 @@ local BaseState = require("src.state.BaseState")
 
 ---Idle state for the player character.
 ---@class PlayerIdleState : BaseState
----@field stateName string
 ---@field player Player
 local PlayerIdleState = {}
 PlayerIdleState.__index = PlayerIdleState

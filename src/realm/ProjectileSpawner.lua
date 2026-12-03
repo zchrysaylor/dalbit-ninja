@@ -50,6 +50,7 @@ function ProjectileSpawner.spawn(physics, projectileDef)
     })
 end
 
+---Destroy all projectiles in the provided array.
 ---@param projectiles Projectile[]
 ---@return nil
 function ProjectileSpawner.destroyAll(projectiles)

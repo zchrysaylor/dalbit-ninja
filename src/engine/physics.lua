@@ -141,26 +141,49 @@ function collider:addSensor(shape, opts)
     return fixture
 end
 
+---@class CircleSensorOpts : SensorFilterOpts
+---@field radius number Circle sensor radius in pixels.
+---@field offsetX? number Horizontal offset from body center.
+---@field offsetY? number Vertical offset from body center.
+
 ---Attach a massless circle sensor fixture to this collider's body.
----@param opts {radius: number, offsetX?: number, offsetY?: number, category: integer, mask: integer, userData: any}
+---@param opts CircleSensorOpts
 ---@return love.Fixture
 function collider:addCircleSensor(opts)
     local shape = love.physics.newCircleShape(opts.offsetX or 0, opts.offsetY or 0, opts.radius)
     return self:addSensor(shape, opts)
 end
 
+---@class ArcSensorOpts : SensorFilterOpts
+---@field dirX number Opening direction X component (normalized).
+---@field dirY number Opening direction Y component (normalized).
+---@field radius number Reach from the body center to the arc edge.
+---@field spread number Angle covered by the arc in radians.
+---@field backOffset? number Distance the apex sits behind the body center.
+
 ---Attach a massless slash-arc sensor fixture to this collider's body (see `shapes.arc`).
----@param opts {dirX: number, dirY: number, radius: number, spread: number, backOffset?: number, category: integer, mask: integer, userData: any}
+---@param opts ArcSensorOpts
 ---@return love.Fixture
 function collider:addArcSensor(opts)
     local shape = shapes.arc(opts.dirX, opts.dirY, opts.radius, opts.spread, opts.backOffset)
     return self:addSensor(shape, opts)
 end
 
+---@class ColliderOpts
+---@field width? number Collider width in pixels.
+---@field height? number Collider height in pixels.
+---@field bevel? number Octagon corner bevel in pixels.
+---@field bodyType? love.BodyType Box2D body type. Defaults to "dynamic".
+---@field shape? "rectangle"|"octagon" Collider shape. Defaults to "rectangle".
+---@field density? number Fixture density. Defaults to 1.
+---@field restitution? number Fixture bounciness.
+---@field group? number Collision filter group.
+---@field sensor? boolean Whether the primary fixture is a sensor.
+
 ---Create a new collider in the physics world.
 ---@param x number Center X position in pixels
 ---@param y number Center Y position in pixels
----@param opts? {width?: number, height?: number, bevel?: number, bodyType?: love.BodyType, shape?: "rectangle"|"octagon", density?: number, restitution?: number, group?: number, sensor?: boolean, tags?: string[]}
+---@param opts? ColliderOpts
 ---@return collider
 function physics:collider(x, y, opts)
     opts = opts or {}

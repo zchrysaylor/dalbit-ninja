@@ -20,6 +20,17 @@ local scenario = {}
 ---@field name string Herald event name.
 ---@field args any[] Event arguments as passed to `Herald.decree`.
 
+---@class ScenarioRun
+---@field name string Scenario path under `dev/scenarios/` without extension.
+---@field realm Realm Active game realm.
+---@field outputDir string Output directory for screenshots and logs.
+---@field checks integer Total checks recorded.
+---@field failures integer Failed checks recorded.
+---@field done boolean Whether the scenario coroutine has finished.
+---@field frame integer Current fixed-step frame number.
+---@field events ScenarioEvent[] Logged Herald events.
+---@field logFile file* Open handle for `log.txt`.
+
 local FIXED_DT = 1 / 60
 local RANDOM_SEED = 1
 -- small window at an integer zoom (432 / 144 = 3) so it stays out of the way but stays crisp
@@ -28,7 +39,7 @@ local SCENARIO_WINDOW_HEIGHT = 432
 local ARENA_MAP = "test-arena"
 local OUTPUT_ROOT = "dev/out"
 
----@type {name: string, realm: Realm, outputDir: string, checks: integer, failures: integer, done: boolean, frame: integer, events: ScenarioEvent[], logFile: file*}
+---@type ScenarioRun
 local run
 
 -- readable kind names for log labels, most specific class first
@@ -102,7 +113,7 @@ local function describe(value)
 end
 
 ---Append a line to the run log.
----@param kind string "event" or "state".
+---@param kind "event"|"state"|"input" Log entry category.
 ---@param text string
 ---@return nil
 local function log(kind, text)
@@ -377,7 +388,7 @@ function scenario.start(name)
     Lens.setZoom(View.getScale())
 
     local outputDir = love.filesystem.getSource() .. "/" .. OUTPUT_ROOT .. "/" .. name
-    os.execute('mkdir -p "' .. outputDir .. '"')
+    os.execute("mkdir -p \"" .. outputDir .. "\"")
     run = {
         name = name,
         outputDir = outputDir,

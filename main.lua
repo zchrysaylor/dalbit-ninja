@@ -16,6 +16,7 @@ local function getArgValue(args, flag)
     return nil
 end
 
+---Initialize the window, state stack, or scripted scenario runner on startup.
 ---@param args string[] Command-line arguments after the game path.
 ---@return nil
 function love.load(args)
@@ -38,6 +39,7 @@ function love.load(args)
     GStateStack:push(StartState.new())
 end
 
+---Recompute camera zoom when the window is resized.
 ---@param w number
 ---@param h number
 ---@return nil
@@ -45,18 +47,21 @@ function love.resize(w, h)
     Lens.setZoom(View.getScale())
 end
 
+---Forward keyboard presses to the input manager.
 ---@param key string
 ---@return nil
 function love.keypressed(key)
     Input:keyPressed(key)
 end
 
+---Forward keyboard releases to the input manager.
 ---@param key string
 ---@return nil
 function love.keyreleased(key)
     Input:keyReleased(key)
 end
 
+---Forward mouse presses to the input manager.
 ---@param x number
 ---@param y number
 ---@param button integer
@@ -65,6 +70,7 @@ function love.mousepressed(x, y, button)
     Input:mousePressed(button)
 end
 
+---Forward mouse releases to the input manager.
 ---@param x number
 ---@param y number
 ---@param button integer
@@ -73,12 +79,14 @@ function love.mousereleased(x, y, button)
     Input:mouseReleased(button)
 end
 
+---Forward printable text input to the input manager.
 ---@param text string
 ---@return nil
 function love.textinput(text)
     Input:textInput(text)
 end
 
+---Advance active tweens and the top game state.
 ---@param dt number
 ---@return nil
 function love.update(dt)
@@ -86,6 +94,7 @@ function love.update(dt)
     GStateStack:update(dt)
 end
 
+---Render the state stack and any enabled debug overlays.
 ---@return nil
 function love.draw()
     GStateStack:draw()

@@ -30,7 +30,7 @@ View = require("src.engine.view")
 Physics = require("src.engine.physics")
 Herald = require("src.engine.herald")
 Debug = require("src.engine.dbg") -- depends on Herald & Events; must be loaded after
-Transition = require("src.engine.transition") -- depends on Herald & Events; must be loaded after
+Transition = require("src.engine.transition")
 
 -- user interface-related requires
 NineSlice = require("src.graphics.nineSlice")

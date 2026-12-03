@@ -2,7 +2,6 @@ local BaseState = require("src.state.BaseState")
 
 ---Idle state for husk entities.
 ---@class HuskIdleState : BaseState
----@field stateName string
 ---@field husk Husk
 local HuskIdleState = {}
 HuskIdleState.__index = HuskIdleState

@@ -2,7 +2,6 @@ local BaseState = require("src.state.BaseState")
 
 ---Title screen state.
 ---@class StartState : BaseState
----@field stateName string
 ---@field inputContext InputContext
 local StartState = {}
 StartState.__index = StartState
@@ -11,6 +10,7 @@ setmetatable(StartState, { __index = BaseState })
 ---@type string
 StartState.STATE_NAME = "start"
 
+---Handle title screen confirm and menu actions.
 ---@param action InputAction
 ---@param phase InputPhase
 ---@return nil

@@ -2,7 +2,6 @@ local BaseState = require("src.state.BaseState")
 
 ---Main gameplay state.
 ---@class PlayState : BaseState
----@field stateName string
 ---@field inputContext InputContext
 ---@field realm Realm The active world/level controller
 ---@field heraldGroup HeraldMuster?
@@ -37,6 +36,7 @@ function PlayState:exitState()
     self.realm:destroy()
 end
 
+---Route gameplay input actions to the menu or active player.
 ---@param action InputAction
 ---@param phase InputPhase
 ---@return nil
@@ -70,6 +70,7 @@ function PlayState:handleInput(action, phase)
     end
 end
 
+---Advance the active realm while no transition is playing.
 ---@param dt number Delta time in seconds
 ---@return nil
 function PlayState:update(dt)

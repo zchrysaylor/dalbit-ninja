@@ -1,6 +1,6 @@
 local BaseState = require("src.state.BaseState")
 
----Generic state machine used for both game screens (GStateMachine) and per-entity states.
+---Generic state machine for per-entity behavior states.
 ---States are registered as factory functions so a fresh instance is created on each transition.
 ---@class StateMachine
 ---@field states table<string, fun(): BaseState> Map of state key → state factory

@@ -1,3 +1,4 @@
+---Configure LÖVE engine modules and version before startup.
 ---@param t table
 ---@return nil
 function love.conf(t)

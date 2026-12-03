@@ -1,7 +1,6 @@
 local BaseState = require("src.state.BaseState")
 
 ---@class PlayerHurtState : BaseState
----@field stateName string
 ---@field player Player
 local PlayerHurtState = {}
 PlayerHurtState.__index = PlayerHurtState

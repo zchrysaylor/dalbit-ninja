@@ -2,7 +2,7 @@
 ---Handles layout, keyboard focus navigation, mouse hover/click/drag, and wood-panel drawing.
 ---Game states supply pages and an `onClose` callback; UI widgets live in `src/ui/widgets.lua`.
 
-local Widgets = require("src.ui.widgets")
+local widgets = require("src.ui.widgets")
 
 -- Layout sizes are in UI pixels: the same pixel size as the game world, so the UI theme art
 -- draws at the world's chunky scale (see `getUiScale`).
@@ -59,7 +59,7 @@ local function findFocusable(items, start, step)
 
     for offset = 0, count - 1 do
         local index = (start - 1 + offset * step) % count + 1
-        if Widgets.isFocusable(items[index]) then
+        if widgets.isFocusable(items[index]) then
             return index
         end
     end
@@ -74,13 +74,14 @@ end
 ---@return MenuItemLayout?
 local function hitTest(layout, x, y)
     for _, placed in ipairs(layout.items) do
-        if Widgets.isFocusable(placed.item) and Widgets.contains(placed, x, y) then
+        if widgets.isFocusable(placed.item) and widgets.contains(placed, x, y) then
             return placed
         end
     end
     return nil
 end
 
+---Return the layout entry for a specific menu item, if present.
 ---@param layout MenuPageLayout
 ---@param item MenuItem
 ---@return MenuItemLayout?
@@ -93,11 +94,13 @@ local function findPlaced(layout, item)
     return nil
 end
 
+---Return the currently displayed page entry, or nil if no pages are open.
 ---@return MenuPageEntry?
 function MenuView:currentEntry()
     return self.pages[#self.pages]
 end
 
+---Return the currently focused item on the active page, or nil if none.
 ---@return MenuItem?
 function MenuView:focusedItem()
     local entry = self:currentEntry()
@@ -138,6 +141,7 @@ function MenuView:close()
     end
 end
 
+---Move keyboard focus to the next or previous focusable item.
 ---@param step integer 1 for down, -1 for up
 ---@return nil
 function MenuView:moveFocus(step)
@@ -160,11 +164,11 @@ end
 ---@param delta integer
 ---@return nil
 function MenuView:adjust(item, delta)
-    if not item or not Widgets.isFocusable(item) then
+    if not item or not widgets.isFocusable(item) then
         return
     end
 
-    local handler = Widgets.getHandler(item)
+    local handler = widgets.getHandler(item)
     if handler.adjust then
         handler.adjust(item, delta)
     end
@@ -174,11 +178,11 @@ end
 ---@param item MenuItem?
 ---@return nil
 function MenuView:activate(item)
-    if not item or not Widgets.isFocusable(item) then
+    if not item or not widgets.isFocusable(item) then
         return
     end
 
-    local handler = Widgets.getHandler(item)
+    local handler = widgets.getHandler(item)
     if handler.activate then
         handler.activate(item, self)
     end
@@ -197,7 +201,7 @@ function MenuView:layoutPage()
     local rowsHeight = 0
     local minContentWidth = titleFont:getWidth(page.title)
     for i, item in ipairs(page.items) do
-        local handler = Widgets.getHandler(item)
+        local handler = widgets.getHandler(item)
         rowsHeight = rowsHeight + handler.height(item) + (i > 1 and ROW_GAP or 0)
         minContentWidth = math.max(minContentWidth, handler.minWidth(item))
     end
@@ -224,7 +228,7 @@ function MenuView:layoutPage()
     local items = {}
 
     for index, item in ipairs(page.items) do
-        local handler = Widgets.getHandler(item)
+        local handler = widgets.getHandler(item)
         local h = handler.height(item)
         ---@type MenuItemLayout
         local placed = { item = item, index = index, x = rowX, y = y, w = rowWidth, h = h }
@@ -254,6 +258,7 @@ function MenuView:syncMousePosition()
     self.lastMouseX, self.lastMouseY = self:getMouseUiPosition()
 end
 
+---Handle a primary mouse press on the active page.
 ---@return nil
 function MenuView:pointerPressed()
     if not self:currentEntry() then
@@ -267,7 +272,7 @@ function MenuView:pointerPressed()
     end
 
     self:currentEntry().focusIndex = placed.index
-    local handler = Widgets.getHandler(placed.item)
+    local handler = widgets.getHandler(placed.item)
     if handler.pointerPressed then
         local result = handler.pointerPressed(placed, mouseX, mouseY, self)
         if result then
@@ -277,6 +282,7 @@ function MenuView:pointerPressed()
     end
 end
 
+---Handle a primary mouse release, activating the pressed item if still hovered.
 ---@return nil
 function MenuView:pointerReleased()
     local pressedItem = self.pressedItem
@@ -349,7 +355,7 @@ function MenuView:update(dt)
     if self.draggedItem then
         local layout = self:layoutPage()
         local placed = findPlaced(layout, self.draggedItem)
-        local handler = placed and Widgets.getHandler(placed.item)
+        local handler = placed and widgets.getHandler(placed.item)
         if placed and clickHeld and handler and handler.pointerDrag then
             handler.pointerDrag(placed, mouseX)
         else
@@ -395,16 +401,16 @@ function MenuView:draw()
         local titleFont = GTheme.fonts.title
         local title = entry.page.title
         love.graphics.setFont(titleFont)
-        Widgets.printShadowed(
+        widgets.printShadowed(
             title,
-            Widgets.centeredX(titleFont, title, panel.x, panel.w),
-            Widgets.centeredY(titleFont, panel.y + PANEL_PADDING_TOP, layout.titleHeight),
+            widgets.centeredX(titleFont, title, panel.x, panel.w),
+            widgets.centeredY(titleFont, panel.y + PANEL_PADDING_TOP, layout.titleHeight),
             GTheme.colors.textFocused
         )
 
         for _, placed in ipairs(layout.items) do
             local item = placed.item
-            local handler = Widgets.getHandler(item)
+            local handler = widgets.getHandler(item)
             local isFocused = entry.focusIndex ~= nil and placed.index == entry.focusIndex
             local isPressed = self.pressedItem == item and hovered ~= nil and hovered.item == item
             handler.draw(placed, { focused = isFocused, pressed = isPressed })

@@ -88,12 +88,14 @@ local virtualDown = {}
 ---@type { x: number, y: number }?
 local virtualMouse = nil
 
+---Return whether a keyboard key is physically or virtually held down.
 ---@param key string
 ---@return boolean
 local function isKeyDown(key)
     return virtualDown[key] == true or love.keyboard.isDown(key)
 end
 
+---Return whether a mouse button is physically or virtually held down.
 ---@param button integer
 ---@return boolean
 local function isMouseDown(button)
@@ -120,6 +122,7 @@ local function dispatchBoundAction(device, binding, phase)
     GStateStack:handleInput(action, phase)
 end
 
+---Return whether any binding for `action` is currently held within a binding table.
 ---@param bindings { keys: table<string, InputAction>, mouse: table<integer, InputAction> }
 ---@param action InputAction
 ---@return boolean

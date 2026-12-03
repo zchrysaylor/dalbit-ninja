@@ -6,14 +6,16 @@ Formatting follows [.editorconfig](../../.editorconfig) (4 spaces, double quotes
 
 | Type | Convention | Example |
 |------|------------|---------|
-| Classes | PascalCase | `Soul`, `Realm`, `StateStack` |
-| Utility module files & locals | camelCase | `collision.lua`, `physics.lua`, `input.lua` |
-| Global systems & classes (`deps.lua`) | PascalCase | `Input`, `Lens`, `Collision`, `Realm` |
+| In-game OOP classes | PascalCase | `Player`, `Soul`, `Realm`, `StateStack`, `MenuView` |
+| Library/utility module files & locals | camelCase | `collision.lua`, `physics.lua`, `nineSlice.lua`, `widgets.lua` |
+| Global systems & classes (`deps.lua`) | PascalCase | `Input`, `Lens`, `Physics`, `NineSlice`, `Realm` |
 | Global asset & runtime tables | G-prefix PascalCase | `GArt`, `GFonts`, `GTheme`, `GShaders`, `GStateStack` |
 | Constants | SCREAMING_SNAKE_CASE | `WINDOW_WIDTH`, `KEY_MENU` |
 | Local variables | camelCase | `dirX`, `idleTimer` |
 | Instance methods | colon-syntax | `self:changeState()` |
 | Utility functions | dot-syntax | `Collision.queryCircleArea()` |
+
+Treat anything under `src/engine/` and library-style helpers like `src/graphics/nineSlice.lua` or `src/ui/widgets.lua` as modules (like Python or third-party libraries) rather than in-game OOP classes: keep their filenames, local tables, and internal helper types (`physics`, `collider`) `camelCase`, even when they expose `.new()` constructors. Reserve `PascalCase` filenames and class locals for in-game OOP classes (`Player`, `Npc`, `Realm`, `Hitbox`, `MenuView`, etc.) and `deps.lua` globals.
 
 ## Classes & Inheritance
 
@@ -82,7 +84,7 @@ end
 
 - Shared systems, classes, and assets are loaded as globals in `src/deps.lua`. Use those globals directly at runtime instead of re-requiring them.
 - Locally `require` at the top of a file only for parent classes (`BaseState`, `Vessel`, `Soul`, `Husk`) and internal modules not registered as globals (`widgets`, `shapes`, scantlings, weapons).
-- Respect load-order dependencies in `src/deps.lua` (see inline comments): `Debug` and `Transition` load after `Herald`/`Events`, `WeaponRegistry` loads after `Damage`, and entity state modules load before `Vessel` classes (which read `STATE_NAME` for `INITIAL_STATE` at load time).
+- Respect load-order dependencies in `src/deps.lua` (see inline comments): `Debug` loads after `Herald`/`Events`, `WeaponRegistry` loads after `Damage`, and entity state modules load before `Vessel` classes (which read `STATE_NAME` for `INITIAL_STATE` at load time).
 
 ## LuaLS Type Annotations
 

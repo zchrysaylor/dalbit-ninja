@@ -8,7 +8,6 @@ local BaseState = require("src.state.BaseState")
 ---(if it detects its target) or idling.
 ---Its contact hitbox is harmless meanwhile (see `Npc:canDealDamage`).
 ---@class NpcHurtState : BaseState
----@field stateName string
 ---@field npc Npc
 ---@field stunTimer number Seconds of stun left.
 local NpcHurtState = {}
