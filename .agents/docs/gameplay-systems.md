@@ -1,0 +1,54 @@
+# Gameplay Systems
+
+## Realm, Maps & Scantlings
+
+- `Realm` owns the current map, physics world, map-scoped entities, and persistent player. `Realm:loadMap(mapName, destX, destY)` tears down existing objects, loads an STI map, spawns from object layers, and re-snaps the camera.
+- Warp destinations live in `src/realm/mapTransitions.lua`.
+- `SoulSpawner` and `HuskSpawner` resolve Tiled object names through `SoulRegistry` / `HuskRegistry` and delegate creation to scantling modules under `src/vessel/<kind>/scantlings/`. A scantling is a camelCase data module exporting `spawn(ctx, obj)`. Add new variants by registering another scantling rather than subclassing or growing conditionals in a spawner.
+
+## Entity Hierarchy
+
+```text
+Vessel        collider, position sync, removal lifecycle, state delegation, centered drawing
+├── Soul      Mob: directional animations, facing, health, hurtbox, knockback
+│   ├── Player  input-driven; 8-directional anims, interaction, equipped weapons
+│   └── Npc     AI config + idle/wander/chase/return/hurt states (hostility is scantling data)
+└── Husk      Prop: static body, optional single animation, overridable interact()
+    └── Projectile  dynamic body with lifetime and hit checks
+```
+
+- `Vessel` subclasses use two-phase `init`/`new` construction and declare `INITIAL_STATE` (see [lua-conventions.md](lua-conventions.md)).
+- `Soul` tracks `previousX`/`previousY` for post-physics blocked-movement checks.
+
+## Physics & Collision
+
+- Each `Realm` creates its own zero-gravity Box2D world.
+- `Vessel` owns `self.collider`; colliders are tagged (`"soul"`, `"husk"`, `"projectile"`, `"interactable"`).
+- Player and NPCs move via physics velocity; NPC AI validates motion in `postPhysicsUpdate`.
+- `Realm:update` order: step physics -> sync positions -> soul `postPhysicsUpdate` -> `Combat:resolve()` -> projectile `postPhysicsUpdate` (wall stops).
+- Fixture categories (`COLLISION_CATEGORY_*` in `src/constants.lua`): body fixtures use the default category; hitbox and hurtbox sensors only overlap each other. `Collision.queryCircleArea` skips sensors.
+- `Combat` owns each Realm world's contact callbacks — do not call `world:setCallbacks` elsewhere.
+
+## Combat & Weapons
+
+### Sensors & Hit Resolution
+
+- Damage uses massless Box2D sensor fixtures on their owner's body: `Hitbox` (circle or convex slash-arc sensor) and `HurtBox` (circle sensor).
+- `Combat` (one per `Realm`) records hitbox/hurtbox overlaps in `beginContact`/`endContact` during the physics step and applies hits in `Combat:resolve()` afterward. Never modify the Box2D world inside a contact callback.
+- A hit lands when: owner and target are active, target is neither the owner nor `hitbox.ignore`, teams differ (a team-less hitbox hits everyone), the hurtbox accepts the damage type, `target:canTakeDamage()`, `attacker:canDealDamage()` (stunned NPCs deal no contact damage), the hit-once rule allows it, and line of sight is clear when required.
+- Teams (`Damage.TEAMS`) live on the `Vessel` (`team`); hitboxes default to their owner's team and projectiles inherit their thrower's. Damage types (`Damage.TYPES`) describe damage kind only; hurtboxes may filter via `damageTypes`.
+- Contact hitboxes hit repeatedly while overlapping (gated by target i-frames). Melee swing and projectile hitboxes use `hitOnce`.
+
+### Hit Feel
+
+- Hit feel lives in the damage source: `stunDuration` (NPCs enter `NpcHurtState`, suspending AI while knockback plays out, then stop dead and chase or idle) and `hitstopDuration`.
+- After each hit `Combat` decrees `Events.REALM_HIT_LANDED`; `Realm` freezes gameplay for hitstop (running only `Lens.update`) and adds light camera shake.
+- Every `Soul:hurt` flashes the sprite white via `Soul:flash` / `GShaders.whiteout`.
+
+### Weapons & Player Attack Flow
+
+- Weapons are data, not `Vessel`s. `WeaponRegistry.ranged` weapons spawn a `Projectile` (sensor body + hitbox); `WeaponRegistry.melee` weapons become a swing hitbox via `Melee.createSwingHitbox`, active for `swingDuration` after windup. Melee hitboxes are convex slash-arc sensors (`shapes.arc`, max 8 Box2D vertices, `spread <= pi`). Timing and movement (windup, lunge, recovery, recoil) live in weapon data.
+- Attacks aim at the cursor: left click is `PRIMARY_ATTACK`, Command (`lgui`/`rgui`) is `SECONDARY_ATTACK`, mapped to weapon names via `player.inventory.slots`.
+- Melee swings on press; ranged fires on release toward the cursor (quick tap throws; holding past `AIM_HOLD_THRESHOLD` shows the aim first).
+- Attacks run as player states (`PlayerMeleeState`, `PlayerThrowState`). Only states with `ACCEPTS_ACTIONS = true` (idle, walk) start them immediately; otherwise `Player:requestAction` buffers the latest attack for `ACTION_BUFFER_DURATION`, replayed via `performBufferedAction()`.
+- During attack states, movement uses `Player:steerDuringAction`: a decaying impulse (lunge/recoil) plus half-speed steering so the player retains partial control.
