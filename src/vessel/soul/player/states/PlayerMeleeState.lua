@@ -105,7 +105,7 @@ function PlayerMeleeState:draw()
     local centerAngle = math.atan2(self.dirY, self.dirX)
     local sweepAngle = centerAngle + self.sweepSign * (progress - 0.5) * spread
     local halfWidth = spread / 4
-    local px, py = self.player:getPosition()
+    local px, py = self.player:getDrawPosition()
 
     Util.safeDraw(function()
         local color = GTheme.colors.meleeSwing

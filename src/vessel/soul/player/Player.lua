@@ -521,10 +521,11 @@ function Player:drawAimedWeapon(dirX, dirY)
     local sprite = GArt[weapon.aimSprite]
     local offset = weapon.aimOffset or 0
     local scale = weapon.aimScale or 1
+    local drawX, drawY = self:getDrawPosition()
     love.graphics.draw(
         sprite,
-        self.x + dirX * offset,
-        self.y + dirY * offset,
+        drawX + dirX * offset,
+        drawY + dirY * offset,
         math.atan2(dirY, dirX),
         scale,
         scale,

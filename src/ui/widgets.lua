@@ -122,14 +122,16 @@ function widgets.centeredY(font, y, h)
 end
 
 ---Return the y that centers a line of capitals in a box, snapped to a whole pixel.
----Centers the glyphs' ink rather than the line box, which pads below the baseline. Assumes the
----capitals fill the ascent exactly (true for the UI's Sproutlands), so the baseline is the cap height.
+---Centers the glyphs' actual cap ink (between `bodyCapTop` and the baseline) rather than the
+---full line box, which pads above capitals and below the baseline.
 ---@param font love.Font
 ---@param y number
 ---@param h number
 ---@return number
 function widgets.capsCenteredY(font, y, h)
-    return y + math.floor((h - font:getBaseline()) / 2)
+    local capTop = GTheme.metrics.bodyCapTop
+    local capHeight = font:getBaseline() - capTop
+    return y + math.floor((h - capHeight) / 2) - capTop
 end
 
 ---Return the text color for a menu row based on disabled and focus state.

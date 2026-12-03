@@ -110,7 +110,7 @@ end
 ---@param map {width: number, height: number, tilewidth: number, tileheight: number} STI map bounds
 ---@return nil
 function lens.follow(player, map)
-    local targetX, targetY = clampToMap(player.x, player.y, map)
+    local targetX, targetY = clampToMap(player.x, player.y - player.elevation, map)
     local dx = targetX - cam.x
     local dy = targetY - cam.y
     local settleDistance = CAMERA_SETTLE_SCREEN_PIXELS / cam.scale
@@ -127,7 +127,7 @@ end
 ---@param map {width: number, height: number, tilewidth: number, tileheight: number} STI map bounds
 ---@return nil
 function lens.snapTo(player, map)
-    local targetX, targetY = clampToMap(player.x, player.y, map)
+    local targetX, targetY = clampToMap(player.x, player.y - player.elevation, map)
     cam:lookAt(targetX, targetY)
 end
 

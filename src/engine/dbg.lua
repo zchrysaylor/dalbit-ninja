@@ -31,6 +31,34 @@ function dbg.drawAll(world, alpha)
     Collision.drawQueries(alpha)
 end
 
+---Draw each sorted Vessel's Y-sort baseline tick and draw index in world space.
+---@param vessels Vessel[] Vessels in their drawn order.
+---@param alpha? number Opacity of the overlay (default 1).
+---@return nil
+function dbg.drawSortBaselines(vessels, alpha)
+    Util.safeDraw(function()
+        alpha = alpha or 1
+        local font = GFonts["ninjaSmall"]
+        love.graphics.setFont(font)
+
+        for i = 1, #vessels do
+            local vessel = vessels[i]
+            local sortY = vessel:getSortY()
+            local halfW = vessel.colliderWidth / 2
+            local label = tostring(i)
+            local labelX = math.floor(vessel.x + halfW + 2)
+            local labelY = math.floor(sortY - 4)
+
+            love.graphics.setColor(0, 0, 0, alpha * 0.85)
+            love.graphics.print(label, labelX + 1, labelY + 1)
+
+            love.graphics.setColor(love.math.colorFromBytes(232, 193, 112, alpha * 255))
+            love.graphics.line(vessel.x - halfW, sortY, vessel.x + halfW, sortY)
+            love.graphics.print(label, labelX, labelY)
+        end
+    end)
+end
+
 ---Draw the current FPS counter in the top-left corner of the screen.
 ---@return nil
 function dbg.drawFPS()

@@ -28,6 +28,7 @@
 ---@field buttonFaceTop integer Pixels of top border/highlight above the button text face.
 ---@field buttonFaceBottom integer Pixels of bottom lip/shadow below the button text face.
 ---@field buttonPressedOffsetY integer Vertical shift of button label while pressed.
+---@field bodyCapTop integer Blank pixels above capital glyphs in `theme.fonts.body`.
 ---@field arrowRightOffsetX integer Rightward nudge compensating for transparent sprite padding.
 
 ---@class ThemeFonts
@@ -101,13 +102,14 @@ theme.metrics = {
     buttonFaceTop = 2,
     buttonFaceBottom = 2,
     buttonPressedOffsetY = 1,
+    bodyCapTop = 3, -- ninjaSmall (8px mono) has 3px blank leading above its 6px capitals
     arrowRightOffsetX = 2,
 }
 
 ---@type ThemeFonts
 theme.fonts = {
     title = GFonts["ninjaMedium"],
-    body = GFonts["sproutlandsUi"],
+    body = GFonts["ninjaSmall"],
 }
 
 -- UI colors come from the Apollo palette (art/apollo.gpl), like the theme art

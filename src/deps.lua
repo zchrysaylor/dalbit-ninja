@@ -32,7 +32,8 @@ Herald = require("src.engine.herald")
 Debug = require("src.engine.dbg") -- depends on Herald & Events; must be loaded after
 Transition = require("src.engine.transition")
 
--- user interface-related requires
+-- graphics and user interface-related requires
+DepthSort = require("src.graphics.depthSort")
 NineSlice = require("src.graphics.nineSlice")
 MenuView = require("src.ui.MenuView")
 
@@ -109,18 +110,13 @@ GArt = {
 
 ---@type table<string, love.Font> Global font table.
 GFonts = {
-    ["debug"] = love.graphics.newFont("fonts/sproutlands.ttf", 24),
+    ["debug"] = love.graphics.newFont("fonts/ninja-font.ttf", 24),
     ["ninjaLarge"] = love.graphics.newFont("fonts/ninja-font.ttf", 36),
     ["ninjaMedium"] = love.graphics.newFont("fonts/ninja-font.ttf", 16),
-    ["ninjaSmall"] = love.graphics.newFont("fonts/ninja-font.ttf", 8),
+    -- drawn at world pixel scale by menus and world-space debug overlays; mono hinting keeps 8px pixel-crisp
+    ["ninjaSmall"] = love.graphics.newFont("fonts/ninja-font.ttf", 8, "mono"),
     ["startTitle"] = love.graphics.newFont("fonts/ninja-font.ttf", 220),
     ["startPrompt"] = love.graphics.newFont("fonts/ninja-font.ttf", 20 * 2),
-    ["sproutlandsLarge"] = love.graphics.newFont("fonts/sproutlands.ttf", 36),
-    ["sproutlandsMedium"] = love.graphics.newFont("fonts/sproutlands.ttf", 20),
-    ["sproutlandsSmall"] = love.graphics.newFont("fonts/sproutlands.ttf", 12),
-    -- drawn at world pixel scale by menus; at 7px with mono hinting every glyph is pixel-crisp
-    -- (6px capitals; 8 and 9 render uneven strokes)
-    ["sproutlandsUi"] = love.graphics.newFont("fonts/sproutlands.ttf", 7, "mono"),
 }
 
 GTheme = require("src.graphics.theme")

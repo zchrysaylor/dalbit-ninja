@@ -2,8 +2,19 @@
 ---@class VesselDef
 ---@field x number Spawn X position.
 ---@field y number Spawn Y position.
----@field width number Sprite and body width.
----@field height number Sprite and body height.
+---@field width number Sprite frame width.
+---@field height number Sprite frame height.
+---@field colliderWidth? number Physics body width. Defaults to `width - 2`.
+---@field colliderHeight? number Physics body height. Defaults to `height`.
+---@field originX? number Sprite draw origin X. Defaults to half frame or image width.
+---@field originY? number Sprite draw origin Y. Defaults to half frame or image height.
+---@field drawOffsetX? number Visual X offset from body center. Defaults to 0.
+---@field drawOffsetY? number Visual Y offset from body center. Defaults to 0.
+---@field sortOffsetY? number Y-sort offset from body center. Defaults to `colliderHeight / 2`.
+---@field elevation? number Height in pixels of the supporting surface. Defaults to 0.
+---@field z? number Height in pixels above `elevation`. Defaults to 0.
+---@field zHeight? number Physical vertical height in pixels. Defaults to `height`.
+---@field supportId? integer Supporting surface or cluster ID, or nil on ground.
 ---@field spriteSheet love.Image Sprite sheet image.
 ---@field physics physics Physics world wrapper.
 ---@field shape? "rectangle"|"octagon" Collider shape. Defaults to "octagon".
@@ -17,15 +28,27 @@
 ---@field scale? number Draw scale.
 
 ---Abstract base class for every Box2D-backed object in the world.
----Owns the collider, position sync, removal lifecycle, state machine delegation, and centered sprite drawing.
+---Owns the collider, position sync, removal lifecycle, state machine delegation, and sprite drawing.
 ---Construction is two-phase (see `Vessel.new`): `init` assigns fields, then build hooks run on the
 ---fully initialized object.
 ---@class Vessel
 ---@field INITIAL_STATE string Class field: state entered once construction finishes. Concrete classes set it.
 ---@field x number Current X position, synced from the physics body.
 ---@field y number Current Y position, synced from the physics body.
----@field width number Sprite and body width.
----@field height number Sprite and body height.
+---@field width number Sprite frame width.
+---@field height number Sprite frame height.
+---@field colliderWidth number Physics body width.
+---@field colliderHeight number Physics body height.
+---@field originX? number Sprite draw origin X; nil falls back to half frame or image width.
+---@field originY? number Sprite draw origin Y; nil falls back to half frame or image height.
+---@field drawOffsetX number Visual X offset from body center.
+---@field drawOffsetY number Visual Y offset from body center.
+---@field sortOffsetY number Y-sort offset from body center.
+---@field drawId integer Monotonic creation ID for deterministic depth tie-breaking.
+---@field elevation number Height in pixels of the supporting surface.
+---@field z number Height in pixels above `elevation`.
+---@field zHeight number Physical vertical height in pixels.
+---@field supportId? integer Supporting surface or cluster ID, or nil on ground.
 ---@field spriteSheet love.Image Sprite sheet image.
 ---@field collider collider Primary physics collider.
 ---@field linearDamping? number Body drag amount.
@@ -38,6 +61,8 @@
 ---@field destroyed boolean Whether this Vessel's physics body has been destroyed.
 local Vessel = {}
 Vessel.__index = Vessel
+
+local nextDrawId = 0
 
 ---Set the position of the vessel's physics body.
 ---@param x number
@@ -156,36 +181,51 @@ function Vessel:postPhysicsUpdate(dt)
     self.stateMachine:postPhysicsUpdate(dt)
 end
 
----Draw this Vessel centered at (x, y), using its current animation frame when available.
+---Return the world Y coordinate used for depth sorting (default: bottom edge of the collider).
+---@return number
+function Vessel:getSortY()
+    return self.y + self.sortOffsetY
+end
+
+---Return the world-space draw coordinates, decoupling visual offsets and height from the ground body.
+---@return number drawX
+---@return number drawY
+function Vessel:getDrawPosition()
+    return self.x + self.drawOffsetX, self.y + self.drawOffsetY - self.elevation - self.z
+end
+
+---Draw this Vessel at its draw position using its current animation frame when available.
 ---@return nil
 function Vessel:draw()
     if self:isRemoved() then
         return
     end
 
+    local drawX, drawY = self:getDrawPosition()
+
     if self.animations and self.animations.current then
         self.animations.current:draw(
             self.spriteSheet,
-            self.x,
-            self.y, -- body center position
+            drawX,
+            drawY,
             self.rotation,
             self.scale, -- scaleX
             self.scale, -- scaleY
-            self.width / 2, -- originX: centered (half of sprite width)
-            self.height / 2 -- originY: centered (half of sprite height)
+            self.originX or (self.width / 2),
+            self.originY or (self.height / 2)
         )
         return
     end
 
     love.graphics.draw(
         self.spriteSheet,
-        self.x,
-        self.y,
+        drawX,
+        drawY,
         self.rotation,
         self.scale,
         self.scale,
-        self.spriteSheet:getWidth() / 2,
-        self.spriteSheet:getHeight() / 2
+        self.originX or (self.spriteSheet:getWidth() / 2),
+        self.originY or (self.spriteSheet:getHeight() / 2)
     )
 end
 
@@ -222,6 +262,19 @@ function Vessel:init(def)
     self.y = def.y
     self.width = def.width
     self.height = def.height
+    self.colliderWidth = def.colliderWidth or (def.width - 2)
+    self.colliderHeight = def.colliderHeight or def.height
+    self.originX = def.originX
+    self.originY = def.originY
+    self.drawOffsetX = def.drawOffsetX or 0
+    self.drawOffsetY = def.drawOffsetY or 0
+    self.sortOffsetY = def.sortOffsetY or (self.colliderHeight / 2)
+    nextDrawId = nextDrawId + 1
+    self.drawId = nextDrawId
+    self.elevation = def.elevation or 0
+    self.z = def.z or 0
+    self.zHeight = def.zHeight or def.height
+    self.supportId = def.supportId
     self.spriteSheet = def.spriteSheet
     self.rotation = def.rotation or 0
     self.scale = def.scale or 1
@@ -233,8 +286,8 @@ function Vessel:init(def)
     self.destroyed = false
 
     self.collider = def.physics:collider(def.x, def.y, {
-        width = def.width - 2,
-        height = def.height,
+        width = self.colliderWidth,
+        height = self.colliderHeight,
         shape = def.shape or "octagon",
         bodyType = def.bodyType or "dynamic",
         bevel = 3,

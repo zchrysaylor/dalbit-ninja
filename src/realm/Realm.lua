@@ -10,6 +10,7 @@
 ---@field husks Husk[] Husks spawned from the current map's husk layer
 ---@field projectiles Projectile[] Active projectiles in the current realm
 ---@field player Player The player entity (persists across map loads)
+---@field depthSort depthSort Reusable Y-depth sorter for world Vessels
 ---@field heraldGroup HeraldMuster Realm-scoped event subscriptions.
 ---@field hitstopTimer number Seconds left of the post-hit freeze; the world does not advance meanwhile.
 local Realm = {}
@@ -191,47 +192,55 @@ function Realm:update(dt)
     self:flushRemovedProjectiles()
 end
 
----Render the current map layers, all soul entities, the player, and optionally collision shapes.
+---Draw a named tile layer if the current map defines it.
+---@param layerName string Tiled layer name.
+---@return nil
+function Realm:drawTileLayer(layerName)
+    if self.map.layers and self.map.layers[layerName] then
+        self.map:drawLayer(self.map.layers[layerName])
+    end
+end
+
+---Collect active world Vessels, sort back-to-front by `(getSortY(), drawId)`, and draw them.
+---@return nil
+function Realm:drawVessels()
+    self.depthSort:begin()
+    self.depthSort:add(self.player)
+    self.depthSort:addAll(self.husks)
+    self.depthSort:addAll(self.souls)
+    self.depthSort:addAll(self.projectiles)
+    self.depthSort:sort()
+    self.depthSort:draw()
+end
+
+---Render the current map layers, Y-sorted vessels, and optional debug overlays.
 ---Wrapped inside Lens:attach/detach to clip to the virtual viewport.
 ---@return nil
 function Realm:draw()
     love.graphics.clear(self.bgColor)
     Lens.attach(0, 0, View.getWidth(), View.getHeight(), true)
 
-    -- draw map layers conditionally (not all maps have all layers)
-    if self.map.layers["base"] then
-        self.map:drawLayer(self.map.layers["base"])
-    end
-    if self.map.layers["ground"] then
-        self.map:drawLayer(self.map.layers["ground"])
-    end
-    if self.map.layers["building"] then
-        self.map:drawLayer(self.map.layers["building"])
-    end
+    -- Ground tile layers (always below entities)
+    self:drawTileLayer("base")
+    self:drawTileLayer("ground")
+    self:drawTileLayer("building")
 
-    for _, husk in pairs(self.husks) do
-        husk:draw()
-    end
+    -- Main Y-sorted gameplay pass (player, husks, souls, projectiles)
+    self:drawVessels()
 
-    self.player:draw()
+    -- Overhead tile layer (always above walking entities)
+    self:drawTileLayer("overhead")
 
-    for _, soul in pairs(self.souls) do
-        soul:draw()
-    end
-
-    for _, projectile in pairs(self.projectiles) do
-        projectile:draw()
-    end
-
-    -- draw collision borders for debugging
+    -- Draw collision borders and Y-sort baselines for debugging
     if Debug.showColliders then
         Debug.drawAll(self.world, 0.7)
+        Debug.drawSortBaselines(self.depthSort:getEntries(), 0.9)
     end
 
     Lens.detach()
 end
 
----Destroy all map-scoped entities (walls, warps, souls) and reset the map table.
+---Destroy all map-scoped entities (walls, warps, souls, husks, projectiles) and reset the map table.
 ---@return nil
 function Realm:destroyAll()
     WallSpawner.destroyAll(self.walls)
@@ -249,6 +258,7 @@ function Realm:destroyAll()
     ProjectileSpawner.destroyAll(self.projectiles)
     self.projectiles = {}
 
+    self.depthSort:clear()
     self.map = {}
 end
 
@@ -281,6 +291,7 @@ function Realm.new()
     self.souls = {}
     self.husks = {}
     self.projectiles = {}
+    self.depthSort = DepthSort.new()
     self.hitstopTimer = 0
 
     self.heraldGroup = Herald.muster()
