@@ -355,6 +355,18 @@ function scenario.spawn(name, opts)
     return soul
 end
 
+---Spawn a Husk from its `HuskRegistry` name into the realm.
+---@param name string `HuskRegistry` key (e.g. "pointPottedPlant").
+---@param opts {x: number, y: number}
+---@return Husk
+function scenario.spawnHusk(name, opts)
+    local obj = { name = name, x = opts.x, y = opts.y }
+    local husk = HuskSpawner.spawn(run.realm.physics, obj)
+    assert(husk, "Unknown husk scantling: " .. name)
+    table.insert(run.realm.husks, husk)
+    return husk
+end
+
 ---Save a PNG of this frame to `dev/out/<scenario>/<name>.png` and print its path.
 ---The capture happens after this frame is drawn.
 ---@param name string File name without extension.

@@ -11,4 +11,5 @@
 ---@type table<string, HuskScantling>
 return {
     pointChest = require("src.vessel.husk.scantlings.littleChest"),
+    pointPottedPlant = require("src.vessel.husk.scantlings.pottedPlant"),
 }

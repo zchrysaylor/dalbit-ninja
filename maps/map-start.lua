@@ -10,7 +10,7 @@ return {
   tilewidth = 16,
   tileheight = 16,
   nextlayerid = 13,
-  nextobjectid = 29,
+  nextobjectid = 30,
   properties = {},
   tilesets = {
     {
@@ -243,6 +243,19 @@ return {
           shape = "point",
           x = 48,
           y = 64,
+          width = 0,
+          height = 0,
+          rotation = 0,
+          visible = true,
+          properties = {}
+        },
+        {
+          id = 29,
+          name = "pointPottedPlant",
+          type = "",
+          shape = "point",
+          x = 186,
+          y = 134,
           width = 0,
           height = 0,
           rotation = 0,

@@ -90,6 +90,7 @@ local UI_ART_DIR = "art/ui/wood/"
 ---@type table<string, love.Image> Global image table.
 GArt = {
     ["chest-little-blue"] = love.graphics.newImage("art/sprites/chest-little-blue.png"),
+    ["potted-plant"] = love.graphics.newImage("art/sprites/potted-plant.png"),
     ["sprite-camo-red"] = love.graphics.newImage("art/sprites/camo-red.png"),
     ["sprite-player"] = love.graphics.newImage("art/sprites/player.png"),
     ["shuriken"] = love.graphics.newImage("art/sprites/shuriken.png"),
