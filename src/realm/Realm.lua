@@ -201,7 +201,7 @@ function Realm:drawTileLayer(layerName)
     end
 end
 
----Collect active world Vessels, sort back-to-front by `(getSortY(), drawId)`, and draw them.
+---Collect active world Vessels, sort back-to-front by `(getSortY(), drawId)`, and draw their shadows then bodies.
 ---@return nil
 function Realm:drawVessels()
     self.depthSort:begin()
@@ -210,6 +210,7 @@ function Realm:drawVessels()
     self.depthSort:addAll(self.souls)
     self.depthSort:addAll(self.projectiles)
     self.depthSort:sort()
+    self.depthSort:drawShadows()
     self.depthSort:draw()
 end
 
@@ -318,6 +319,10 @@ function Realm.new()
         hurtbox = {
             radius = 5,
             offsetY = Player.CHEST_OFFSET_Y,
+        },
+        shadow = {
+            sprite = GArt["shadow-medium"],
+            offsetY = 3,
         },
     })
 

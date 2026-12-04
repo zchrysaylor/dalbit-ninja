@@ -36,6 +36,10 @@ function shuriken.spawn(ctx, opts)
         scale = 0.5,
         hitRadius = 3,
         linearDamping = 0.5,
+        shadow = {
+            sprite = GArt["shadow-small"],
+            offsetY = 2,
+        },
         damageSource = {
             type = Damage.TYPES.PHYSICAL,
             amount = 1,

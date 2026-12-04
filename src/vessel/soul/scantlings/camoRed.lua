@@ -51,6 +51,10 @@ function camoRed.spawn(ctx, obj)
                 knockbackSpeed = 200,
             },
         },
+        shadow = {
+            sprite = GArt["shadow-large"],
+            offsetY = 3,
+        },
         tags = { "soul", "hostile" },
     })
     npc:setChaseTarget(ctx.player)

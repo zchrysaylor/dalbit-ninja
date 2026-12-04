@@ -1,3 +1,18 @@
+---Optional ground shadow drawn beneath a Vessel in the pre-world shadow pass.
+---@class VesselShadowConfig
+---@field sprite love.Image Pixel-art shadow sprite.
+---@field offsetX? number Horizontal offset from body center. Defaults to 0.
+---@field offsetY? number Vertical offset from body center. Defaults to `sortOffsetY`.
+---@field alpha? number Base shadow opacity in [0, 1]. Defaults to 0.35.
+---@field scale? number Base shadow draw scale. Defaults to 1.
+
+---@class VesselShadow
+---@field sprite love.Image Pixel-art shadow sprite.
+---@field offsetX number Horizontal offset from body center.
+---@field offsetY number Vertical offset from body center.
+---@field alpha number Base shadow opacity in [0, 1].
+---@field scale number Base shadow draw scale.
+
 ---Shared construction options for every Vessel subclass.
 ---@class VesselDef
 ---@field x number Spawn X position.
@@ -15,6 +30,7 @@
 ---@field z? number Height in pixels above `elevation`. Defaults to 0.
 ---@field zHeight? number Physical vertical height in pixels. Defaults to `height`.
 ---@field supportId? integer Supporting surface or cluster ID, or nil on ground.
+---@field shadow? VesselShadowConfig Optional ground shadow config.
 ---@field spriteSheet love.Image Sprite sheet image.
 ---@field physics physics Physics world wrapper.
 ---@field shape? "rectangle"|"octagon" Collider shape. Defaults to "octagon".
@@ -49,6 +65,7 @@
 ---@field z number Height in pixels above `elevation`.
 ---@field zHeight number Physical vertical height in pixels.
 ---@field supportId? integer Supporting surface or cluster ID, or nil on ground.
+---@field shadow? VesselShadow Optional normalized ground shadow.
 ---@field spriteSheet love.Image Sprite sheet image.
 ---@field collider collider Primary physics collider.
 ---@field linearDamping? number Body drag amount.
@@ -63,6 +80,9 @@ local Vessel = {}
 Vessel.__index = Vessel
 
 local nextDrawId = 0
+local DEFAULT_SHADOW_ALPHA = 0.35
+-- Softens shadow opacity as `z` rises above the supporting surface (scale stays integer-crisp).
+local SHADOW_Z_ALPHA_FALLOFF = 0.04
 
 ---Set the position of the vessel's physics body.
 ---@param x number
@@ -194,6 +214,33 @@ function Vessel:getDrawPosition()
     return self.x + self.drawOffsetX, self.y + self.drawOffsetY - self.elevation - self.z
 end
 
+---Draw this Vessel's ground shadow at `(x, y - elevation)`, ignoring `z` and visual draw offsets
+---so airborne motion or shake keeps the shadow anchored on the ground.
+---Callers (such as `depthSort:drawShadows`) should wrap the pass in `Util.safeDraw` to restore graphics color.
+---@return nil
+function Vessel:drawShadow()
+    local shadow = self.shadow
+    if not shadow or self:isRemoved() then
+        return
+    end
+
+    local drawX = self.x + shadow.offsetX
+    local drawY = self.y + shadow.offsetY - self.elevation
+    local zAlpha = 1 / (1 + math.max(0, self.z) * SHADOW_Z_ALPHA_FALLOFF)
+
+    love.graphics.setColor(1, 1, 1, shadow.alpha * zAlpha)
+    love.graphics.draw(
+        shadow.sprite,
+        drawX,
+        drawY,
+        0,
+        shadow.scale,
+        shadow.scale,
+        math.floor(shadow.sprite:getWidth() / 2),
+        math.floor(shadow.sprite:getHeight() / 2)
+    )
+end
+
 ---Draw this Vessel at its draw position using its current animation frame when available.
 ---@return nil
 function Vessel:draw()
@@ -275,6 +322,16 @@ function Vessel:init(def)
     self.z = def.z or 0
     self.zHeight = def.zHeight or def.height
     self.supportId = def.supportId
+    if def.shadow then
+        assert(def.shadow.sprite, "Vessel shadow must have a sprite")
+        self.shadow = {
+            sprite = def.shadow.sprite,
+            offsetX = def.shadow.offsetX or 0,
+            offsetY = def.shadow.offsetY or self.sortOffsetY,
+            alpha = def.shadow.alpha or DEFAULT_SHADOW_ALPHA,
+            scale = def.shadow.scale or 1,
+        }
+    end
     self.spriteSheet = def.spriteSheet
     self.rotation = def.rotation or 0
     self.scale = def.scale or 1

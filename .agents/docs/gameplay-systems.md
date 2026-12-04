@@ -5,19 +5,22 @@
 - `Realm` owns the current map, physics world, map-scoped entities, and persistent player. `Realm:loadMap(mapName, destX, destY)` tears down existing objects, loads an STI map, spawns from object layers, and re-snaps the camera.
 - Warp destinations live in `src/realm/mapTransitions.lua`.
 - `SoulSpawner` and `HuskSpawner` resolve Tiled object names through `SoulRegistry` / `HuskRegistry` and delegate creation to scantling modules under `src/vessel/<kind>/scantlings/`. A scantling is a camelCase data module exporting `spawn(ctx, obj)`. Add new variants by registering another scantling rather than subclassing or growing conditionals in a spawner.
+- New scenery `Husk` scantlings treat `(obj.x, obj.y)` as the ground-contact anchor (`y = obj.y - colliderHeight / 2`, so `getSortY() == obj.y`). Legacy `littleChest` still treats `(obj.x, obj.y)` as body center until migrated.
 
 ## Entity Hierarchy
 
 ```text
-Vessel        collider, position sync, removal lifecycle, state delegation, centered drawing
+Vessel        collider, position sync, removal lifecycle, state delegation, Y-sort/height/shadow drawing
 ├── Soul      Mob: directional animations, facing, health, hurtbox, knockback
 │   ├── Player  input-driven; 8-directional anims, interaction, equipped weapons
 │   └── Npc     AI config + idle/wander/chase/return/hurt states (hostility is scantling data)
 └── Husk      Prop: static body, optional single animation, overridable interact()
-    └── Projectile  dynamic body with lifetime and hit checks
+    └── Projectile  dynamic body with lifetime, z-height hitbox, and wall hit checks
 ```
 
 - `Vessel` subclasses use two-phase `init`/`new` construction and declare `INITIAL_STATE` (see [lua-conventions.md](lua-conventions.md)).
+- `Vessel` keeps `self.x, self.y` as the Box2D body center while decoupling footprint (`colliderWidth`/`colliderHeight`), sprite origin (`originX`/`originY`), visual offsets (`drawOffsetX`/`drawOffsetY`), sort baseline (`sortOffsetY`, `getSortY()`, monotonic `drawId`), height (`elevation`, `z`, `zHeight`, `supportId`), and optional ground `shadow` (`drawShadow()`). `getDrawPosition()` subtracts `elevation + z`; `drawShadow()` draws on `(x + offsetX, y + offsetY - elevation)` ignoring `z` and `drawOffset`.
+- Foot-centered characters (`Player`, `camoRed`) shift torso hurtboxes/hitboxes upward via `offsetY` (`Player.CHEST_OFFSET_Y`, `TORSO_OFFSET_Y`). Ranged projectiles launch at ground `(px, py)` with `z = -Player.CHEST_OFFSET_Y` and hitbox `offsetY = -self.z` so wall stops and Y-sorting stay on the ground plane while visual draw and hurtbox hits align at chest height.
 - `Soul` tracks `previousX`/`previousY` for post-physics blocked-movement checks.
 
 ## Physics & Collision

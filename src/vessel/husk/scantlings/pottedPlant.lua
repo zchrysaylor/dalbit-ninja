@@ -24,6 +24,10 @@ function pottedPlant.spawn(ctx, obj)
         originX = ORIGIN_X,
         originY = ORIGIN_Y,
         spriteSheet = GArt["potted-plant"],
+        shadow = {
+            sprite = GArt["shadow-large"],
+            offsetY = 3,
+        },
         physics = ctx.physics,
     })
 end

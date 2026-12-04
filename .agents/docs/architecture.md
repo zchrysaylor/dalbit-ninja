@@ -5,7 +5,7 @@
 - `src/deps.lua`, `src/constants.lua`, `src/util.lua` — global dependency loader, shared constants, utility helpers
 - `src/engine/` — core systems (`collision`, `input`, `lens`, `view`, `herald`, `events`, `physics`, `shapes`, `dbg`, `transition`)
 - `src/combat/` — per-Realm `Combat` resolver, `Hitbox`/`HurtBox`, `damage`, `melee`, `weaponRegistry`, `weapons/`
-- `src/graphics/` — `nineSlice`, `shaders` (`GShaders` whiteout hit flash), `theme` (`GTheme`)
+- `src/graphics/` — `depthSort` (reusable Y-depth sorter & shadow pass), `nineSlice`, `shaders` (`GShaders` whiteout hit flash), `theme` (`GTheme`)
 - `src/realm/` — `Realm`, map spawners (`SoulSpawner`, `HuskSpawner`, `WallSpawner`, `WarpSpawner`, `ProjectileSpawner`), `mapTransitions`
 - `src/state/` — generic state machinery (`BaseState`, `StateMachine`, `StateStack`) and screen states (`src/state/game/`) only
 - `src/ui/` — reusable menu controller (`MenuView`) and widget handlers (`widgets`)
@@ -49,12 +49,17 @@ love.draw()
   GStateStack:draw()          -- all states bottom-to-top
     StartState / PlayState
       PlayState -> Realm:draw() -> Lens.attach / detach
+        tile layers ("base", "ground", "building")
+        DepthSort: drawShadows() -> draw() (sorted by getSortY(), drawId)
+        tile layer ("overhead", optional)
+        Debug.drawAll() + Debug.drawSortBaselines() -- when Debug.showColliders
       Transition.draw()       -- fade overlay drawn after state content
     MenuState:draw()          -- if stacked
   Debug.drawFPS() / Debug.drawMenu()  -- when enabled
 ```
 
 - Scope temporary graphics state changes with `Util.safeDraw(fn)`.
-- **Camera (`Lens`)**: Owns the single shared HUMP camera instance (do not create others) and zooms by `View.getScale()`. `Realm:update()` follows the player after physics/state updates, `Realm:loadMap()` calls `Lens.snapTo(...)` to avoid map-load easing, and `Realm:draw()` wraps world rendering in `Lens.attach/detach`.
+- **Depth Sorting & Shadows (`DepthSort`)**: `Realm` owns one reusable `DepthSort` instance (`src/graphics/depthSort.lua`), collected during `Realm:draw()` (so hitstop and paused menus stay synced) and cleared on map unload. Vessels sort ascending by `(getSortY(), drawId)`. All shadows draw in a single direct-alpha pass (`drawShadows()`) before world sprites so shadows never paint over characters standing north of an object.
+- **Camera (`Lens`)**: Owns the single shared HUMP camera instance (do not create others) and zooms by `View.getScale()`. `Realm:update()` follows `(player.x, player.y - player.elevation)` after physics/state updates (ignoring `z`), `Realm:loadMap()` calls `Lens.snapTo(...)` to avoid map-load easing, and `Realm:draw()` wraps world rendering in `Lens.attach/detach`.
 - **Window scaling (`View`)**: `main.lua` opens a resizable window. Size screen-space UI and overlays from `View.getWidth()`, `View.getHeight()`, and `View.getScale()`.
 - **UI Theme (`GTheme`)**: Built in `src/graphics/theme.lua` from `GArt` and `GFonts`. Extend `GTheme` instead of hardcoding panel, font, or color choices in individual states. Theme colors come from the Apollo palette (see [art-assets.md](art-assets.md)).

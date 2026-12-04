@@ -18,6 +18,10 @@ function littleChest.spawn(ctx, obj)
         originY = 11,
         spriteSheet = GArt["chest-little-blue"],
         animOpts = { frames = "1-2", row = 1, interval = 0.1, paused = true },
+        shadow = {
+            sprite = GArt["shadow-large"],
+            offsetY = 4,
+        },
         physics = ctx.physics,
         tags = { "husk", "interactable" },
     })

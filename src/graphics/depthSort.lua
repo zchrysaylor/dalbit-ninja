@@ -55,6 +55,16 @@ function depthSort:sort()
     end
 end
 
+---Draw ground shadows for all collected Vessels in a single pass beneath the world sprites.
+---@return nil
+function depthSort:drawShadows()
+    Util.safeDraw(function()
+        for i = 1, self.count do
+            self.entries[i]:drawShadow()
+        end
+    end)
+end
+
 ---Draw all collected Vessels in their current sorted order.
 ---@return nil
 function depthSort:draw()
