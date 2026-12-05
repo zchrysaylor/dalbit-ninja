@@ -53,7 +53,7 @@ end
 function PlayerMeleeState:strike()
     self.hasStruck = true
     self.player:setImpulse(0, 0)
-    self.hitbox = Melee.createSwingHitbox(self.player, self.weapon, self.dirX, self.dirY)
+    self.hitbox = Melee.createSwingHitbox(self.player, self.weapon, self.dirX, self.dirY, Player.CHEST_OFFSET_Y)
 end
 
 ---Destroy the active melee swing hitbox, if present.

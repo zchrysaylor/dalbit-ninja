@@ -250,14 +250,14 @@ function Player:steerDuringAction(dt)
     self.impulseY = self.impulseY * decay
 end
 
----Return the normalized vector from the player to the mouse cursor in world space.
+---Return the normalized vector from the player's chest to the mouse cursor in world space.
 ---Falls back to the persisted facing when the cursor sits exactly on the player.
 ---@return number dirX
 ---@return number dirY
 function Player:getAimVector()
     local mouseX, mouseY = Lens.getMouseWorldPosition()
     local px, py = self:getPosition()
-    local dx, dy = mouseX - px, mouseY - py
+    local dx, dy = mouseX - px, mouseY - (py + Player.CHEST_OFFSET_Y)
     local length = math.sqrt(dx * dx + dy * dy)
     if length == 0 then
         local facing = FACING_OFFSETS[self.direction or "down"] or FACING_OFFSETS.down

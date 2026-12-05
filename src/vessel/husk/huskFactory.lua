@@ -40,8 +40,10 @@
 ---@field colliderHeight number Primary base collider height in pixels.
 ---@field baseY? number Exclusive bottom Y in frame space (one row past the last opaque pixel). Defaults to `height - 1`
 ---  for extracted object sprites (which keep a 1px transparent bottom margin); set `baseY = height` when art fills the
----  last row (e.g. `littleChest`, `mossyLog`).
+---  last row (e.g. `pottedPlant`, `mossyLog`).
 ---@field colliderOffsetY? number Vertical shift of primary body center from `obj.y - colliderHeight / 2`.
+---@field shape? "rectangle"|"octagon" Primary collider shape. Defaults to `"rectangle"`.
+---@field sensor? boolean Whether colliders overlap without pushing other bodies (e.g. walkable grass/rugs).
 ---@field extraColliders? HuskExtraColliderSpec[] Additional solid box fixtures relative to `(obj.x, obj.y)`.
 ---@field sortOffsetY? number Base Y-sort offset relative to `obj.y`. Defaults to 0 (`getSortY() == obj.y`).
 ---@field animOpts? {frames: string, row: integer, interval: number, paused?: boolean} Optional animation config.
@@ -141,6 +143,8 @@ function huskFactory.define(spec)
                 height = height,
                 colliderWidth = spec.colliderWidth,
                 colliderHeight = spec.colliderHeight,
+                shape = spec.shape,
+                sensor = spec.sensor,
                 extraColliders = extraColliders,
                 originX = originX,
                 originY = originY,

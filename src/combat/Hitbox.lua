@@ -10,7 +10,7 @@
 
 ---@class HitboxConfig
 ---@field radius? number Circle hit radius in pixels. Required unless `arc` is set.
----@field arc? HitboxArcConfig Use a slash arc instead of a circle; circle offsets are ignored.
+---@field arc? HitboxArcConfig Use a slash arc instead of a circle.
 ---@field offsetX? number Horizontal offset from the owner's body center.
 ---@field offsetY? number Vertical offset from the owner's body center.
 ---@field damageSource DamageSourceConfig Damage dealt on hit.
@@ -97,6 +97,8 @@ function Hitbox.new(owner, opts)
             radius = arc.radius,
             spread = arc.spread,
             backOffset = arc.backOffset,
+            offsetX = opts.offsetX,
+            offsetY = opts.offsetY,
             category = COLLISION_CATEGORY_HITBOX,
             mask = COLLISION_CATEGORY_HURTBOX,
             userData = self,

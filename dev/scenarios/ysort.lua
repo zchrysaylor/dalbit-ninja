@@ -123,7 +123,14 @@ return function(s)
         "player outside tent doorway draws in front of both base and arch overhang"
     )
 
-    s.place(player, tentAnchorX, tentAnchorY - 4)
+    s.place(player, tentAnchorX - 28, tentAnchorY - 3)
+    s.wait()
+    s.expect(
+        isDrawnBefore(tent.overhang, player),
+        "player beside tent corner with feet south of front edge draws in front of tent overhang"
+    )
+
+    s.place(player, tentAnchorX, tentAnchorY - 5)
     s.wait()
     s.expect(
         isDrawnBefore(tent, player) and isDrawnBefore(player, tent.overhang),

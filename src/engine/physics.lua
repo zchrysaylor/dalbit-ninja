@@ -157,15 +157,25 @@ end
 ---@class ArcSensorOpts : SensorFilterOpts
 ---@field dirX number Opening direction X component (normalized).
 ---@field dirY number Opening direction Y component (normalized).
----@field radius number Reach from the body center to the arc edge.
+---@field radius number Reach from the arc origin to the arc edge.
 ---@field spread number Angle covered by the arc in radians.
----@field backOffset? number Distance the apex sits behind the body center.
+---@field backOffset? number Distance the apex sits behind the arc origin.
+---@field offsetX? number Horizontal offset from body center.
+---@field offsetY? number Vertical offset from body center.
 
 ---Attach a massless slash-arc sensor fixture to this collider's body (see `shapes.arc`).
 ---@param opts ArcSensorOpts
 ---@return love.Fixture
 function collider:addArcSensor(opts)
-    local shape = shapes.arc(opts.dirX, opts.dirY, opts.radius, opts.spread, opts.backOffset)
+    local shape = shapes.arc(
+        opts.dirX,
+        opts.dirY,
+        opts.radius,
+        opts.spread,
+        opts.backOffset,
+        opts.offsetX,
+        opts.offsetY
+    )
     return self:addSensor(shape, opts)
 end
 

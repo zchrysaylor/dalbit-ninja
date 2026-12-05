@@ -9,8 +9,9 @@ local melee = {}
 ---@param weapon MeleeWeapon Swung melee weapon.
 ---@param dirX number Swing direction X component (normalized).
 ---@param dirY number Swing direction Y component (normalized).
+---@param offsetY? number Optional vertical offset from body center (e.g. chest height for foot-centered characters).
 ---@return Hitbox
-function melee.createSwingHitbox(attacker, weapon, dirX, dirY)
+function melee.createSwingHitbox(attacker, weapon, dirX, dirY, offsetY)
     return Hitbox.new(attacker, {
         arc = {
             dirX = dirX,
@@ -19,6 +20,7 @@ function melee.createSwingHitbox(attacker, weapon, dirX, dirY)
             spread = weapon.arc.spread,
             backOffset = weapon.arc.backOffset,
         },
+        offsetY = offsetY,
         damageSource = weapon.damageSource,
         hitOnce = true,
         requiresLineOfSight = true,

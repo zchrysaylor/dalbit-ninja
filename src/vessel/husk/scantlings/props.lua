@@ -14,7 +14,6 @@ props.littleChest = huskFactory.define({
     height = 16,
     colliderWidth = 14,
     colliderHeight = 10,
-    baseY = 16,
     animOpts = { frames = "1-2", row = 1, interval = 0.1, paused = true },
     shadow = {
         spriteKey = "shadow-large",
@@ -34,6 +33,7 @@ props.pottedPlant = huskFactory.define({
     spriteKey = "potted-plant",
     colliderWidth = 12,
     colliderHeight = 8,
+    baseY = 24,
     shadow = {
         spriteKey = "shadow-large",
         offsetY = -1,
@@ -46,8 +46,8 @@ props.tent = huskFactory.define({
     colliderHeight = 20,
     colliderOffsetY = -20, -- back wall; front doorway posts below frame the walkable entrance gap
     extraColliders = {
-        { offsetX = -16, offsetY = -10, width = 16, height = 12 }, -- left doorway post
-        { offsetX = 16, offsetY = -10, width = 16, height = 12 }, -- right doorway post
+        { offsetX = -16, offsetY = -12, width = 16, height = 16 }, -- left doorway post, flush with back wall
+        { offsetX = 16, offsetY = -12, width = 16, height = 16 }, -- right doorway post, flush with back wall
     },
     sortOffsetY = -20, -- interior sorts at back wall so actors stepping inside draw over it
     shadow = {
@@ -56,7 +56,7 @@ props.tent = huskFactory.define({
     },
     overhang = {
         spriteKey = "ninja-tent-overhang",
-        sortOffsetY = 2, -- flips 2px south of front edge so the player's head ducks under the arch cleanly
+        sortOffsetY = 0, -- flips at front edge so actors stepping inside duck under while side edges stay accurate
     },
 })
 

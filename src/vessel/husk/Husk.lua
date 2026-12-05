@@ -47,7 +47,7 @@ function Husk:interact() end
 ---@return nil
 function Husk:init(def)
     local vesselDef = Util.shallowCopy(def)
-    vesselDef.shape = "rectangle"
+    vesselDef.shape = def.shape or "rectangle"
     vesselDef.bodyType = def.bodyType or "static"
     vesselDef.tags = def.tags or { "husk" }
     Vessel.init(self, vesselDef)
