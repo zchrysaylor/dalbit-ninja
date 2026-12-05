@@ -13,6 +13,30 @@
 ---@field alpha number Base shadow opacity in [0, 1].
 ---@field scale number Base shadow draw scale.
 
+---Optional foreground overhang sprite sorted independently from the Vessel's base (e.g. a doorway
+---arch or roof so actors can step inside in front of the interior while ducking beneath the lintel).
+---Always draws the full static image aligned to the owner's origin, ignoring `owner.animations`.
+---@class VesselOverhangConfig
+---@field sprite love.Image Foreground overhang image aligned to the same origin as `spriteSheet`.
+---@field sortOffsetY? number Y-sort offset from body center. Defaults to the Vessel's `sortOffsetY`.
+
+---Additional solid box fixture attached to the Vessel's physics body in body-local coordinates.
+---@class VesselExtraCollider
+---@field offsetX? number Horizontal offset from body center. Defaults to 0.
+---@field offsetY? number Vertical offset from body center. Defaults to 0.
+---@field width number Rectangle width in pixels.
+---@field height number Rectangle height in pixels.
+
+---@class VesselOverhang
+---@field owner Vessel Owning Vessel.
+---@field sprite love.Image Foreground overhang image.
+---@field sortOffsetY number Y-sort offset from body center.
+---@field drawId integer Monotonic draw ID for deterministic depth tie-breaking.
+---@field getSortY fun(self: VesselOverhang): number
+---@field isRemoved fun(self: VesselOverhang): boolean
+---@field drawShadow fun(self: VesselOverhang): nil
+---@field draw fun(self: VesselOverhang): nil
+
 ---Shared construction options for every Vessel subclass.
 ---@class VesselDef
 ---@field x number Spawn X position.
@@ -31,9 +55,11 @@
 ---@field zHeight? number Physical vertical height in pixels. Defaults to `height`.
 ---@field supportId? integer Supporting surface or cluster ID, or nil on ground.
 ---@field shadow? VesselShadowConfig Optional ground shadow config.
+---@field overhang? VesselOverhangConfig Optional independently Y-sorted foreground overhang.
 ---@field spriteSheet love.Image Sprite sheet image.
 ---@field physics physics Physics world wrapper.
 ---@field shape? "rectangle"|"octagon" Collider shape. Defaults to "octagon".
+---@field extraColliders? VesselExtraCollider[] Optional additional solid box fixtures on the body.
 ---@field bodyType? love.BodyType Physics body type. Defaults to "dynamic".
 ---@field group? number Collision filter group.
 ---@field sensor? boolean Whether the body fixture overlaps without pushing other bodies.
@@ -66,6 +92,7 @@
 ---@field zHeight number Physical vertical height in pixels.
 ---@field supportId? integer Supporting surface or cluster ID, or nil on ground.
 ---@field shadow? VesselShadow Optional normalized ground shadow.
+---@field overhang? VesselOverhang Optional independently Y-sorted foreground overhang.
 ---@field spriteSheet love.Image Sprite sheet image.
 ---@field collider collider Primary physics collider.
 ---@field linearDamping? number Body drag amount.
@@ -83,6 +110,42 @@ local nextDrawId = 0
 local DEFAULT_SHADOW_ALPHA = 0.35
 -- Softens shadow opacity as `z` rises above the supporting surface (scale stays integer-crisp).
 local SHADOW_Z_ALPHA_FALLOFF = 0.04
+
+---@param self VesselOverhang
+---@return number
+local function overhangGetSortY(self)
+    return self.owner.y + self.sortOffsetY
+end
+
+---@param self VesselOverhang
+---@return boolean
+local function overhangIsRemoved(self)
+    return self.owner:isRemoved()
+end
+
+---@return nil
+local function overhangDrawShadow() end
+
+---@param self VesselOverhang
+---@return nil
+local function overhangDraw(self)
+    local owner = self.owner
+    if owner:isRemoved() then
+        return
+    end
+
+    local drawX, drawY = owner:getDrawPosition()
+    love.graphics.draw(
+        self.sprite,
+        drawX,
+        drawY,
+        owner.rotation,
+        owner.scale,
+        owner.scale,
+        owner.originX or (self.sprite:getWidth() / 2),
+        owner.originY or (self.sprite:getHeight() / 2)
+    )
+end
 
 ---Set the position of the vessel's physics body.
 ---@param x number
@@ -332,6 +395,20 @@ function Vessel:init(def)
             scale = def.shadow.scale or 1,
         }
     end
+    if def.overhang then
+        assert(def.overhang.sprite, "Vessel overhang must have a sprite")
+        nextDrawId = nextDrawId + 1
+        self.overhang = {
+            owner = self,
+            sprite = def.overhang.sprite,
+            sortOffsetY = def.overhang.sortOffsetY or self.sortOffsetY,
+            drawId = nextDrawId,
+            getSortY = overhangGetSortY,
+            isRemoved = overhangIsRemoved,
+            drawShadow = overhangDrawShadow,
+            draw = overhangDraw,
+        }
+    end
     self.spriteSheet = def.spriteSheet
     self.rotation = def.rotation or 0
     self.scale = def.scale or 1
@@ -351,6 +428,19 @@ function Vessel:init(def)
         group = def.group,
         sensor = def.sensor,
     })
+    if def.extraColliders then
+        for i = 1, #def.extraColliders do
+            local box = def.extraColliders[i]
+            self.collider:addBox({
+                offsetX = box.offsetX,
+                offsetY = box.offsetY,
+                width = box.width,
+                height = box.height,
+                group = def.group,
+                sensor = def.sensor,
+            })
+        end
+    end
     if def.tags then
         self.collider:addTags(unpack(def.tags))
     end

@@ -108,4 +108,39 @@ return function(s)
     s.expect(stableOverlapOrder, "exact-Y overlap keeps deterministic drawId order across 10 frames")
     s.screenshot("exact-y-tie")
     s.wait()
+
+    -- 5. Overhang sorting: player stepping into a doorway draws in front of the interior base
+    --    and underneath the foreground arch overhang.
+    local tentAnchorX = anchorX + 64
+    local tentAnchorY = anchorY
+    local tent = s.spawnHusk("pointTent", { x = tentAnchorX, y = tentAnchorY })
+    s.expect(tent.overhang ~= nil, "tent spawns with a foreground overhang")
+
+    s.place(player, tentAnchorX, tentAnchorY + 2)
+    s.wait()
+    s.expect(
+        isDrawnBefore(tent, player) and isDrawnBefore(tent.overhang, player),
+        "player outside tent doorway draws in front of both base and arch overhang"
+    )
+
+    s.place(player, tentAnchorX, tentAnchorY - 4)
+    s.wait()
+    s.expect(
+        isDrawnBefore(tent, player) and isDrawnBefore(player, tent.overhang),
+        "player stepping into tent doorway draws in front of interior base and under arch overhang"
+    )
+    s.screenshot("tent-under-arch")
+    s.wait()
+
+    -- Tent owns its front doorway post colliders, blocking entry through the front flaps
+    s.place(player, tentAnchorX - 16, tentAnchorY + 12)
+    s.wait()
+    s.press(KEY_UP)
+    s.wait(20)
+    s.release(KEY_UP)
+    s.wait(2)
+    s.expect(
+        player.y >= tentAnchorY - 1,
+        string.format("tent front post collider blocks walking through the left flap (player.y=%.1f)", player.y)
+    )
 end

@@ -169,6 +169,36 @@ function collider:addArcSensor(opts)
     return self:addSensor(shape, opts)
 end
 
+---@class BoxFixtureOpts
+---@field offsetX? number Horizontal offset from body center in pixels. Defaults to 0.
+---@field offsetY? number Vertical offset from body center in pixels. Defaults to 0.
+---@field width number Rectangle width in pixels.
+---@field height number Rectangle height in pixels.
+---@field density? number Fixture density. Defaults to 1.
+---@field group? number Collision filter group.
+---@field sensor? boolean Whether this fixture is a sensor.
+
+---Attach an additional solid rectangle fixture to this collider's body in body-local coordinates.
+---@param opts BoxFixtureOpts
+---@return love.Fixture
+function collider:addBox(opts)
+    local shape = love.physics.newRectangleShape(
+        opts.offsetX or 0,
+        opts.offsetY or 0,
+        opts.width,
+        opts.height
+    )
+    local fixture = love.physics.newFixture(self.body, shape, opts.density or 1)
+    if opts.group ~= nil then
+        fixture:setFilterData(COLLISION_CATEGORY_DEFAULT, COLLIDE_WITH_ALL_CATEGORIES, opts.group)
+    end
+    if opts.sensor then
+        fixture:setSensor(true)
+    end
+    fixture:setUserData(self)
+    return fixture
+end
+
 ---@class ColliderOpts
 ---@field width? number Collider width in pixels.
 ---@field height? number Collider height in pixels.

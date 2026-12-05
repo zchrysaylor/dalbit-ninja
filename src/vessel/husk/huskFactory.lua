@@ -1,0 +1,165 @@
+---Shared factory for data-driven Husk scantlings.
+---Every scantling defined here treats `(obj.x, obj.y)` as the ground-contact anchor: all offsets
+---in `HuskScantlingSpec` (`sortOffsetY`, `shadow.offsetY`, `overhang.sortOffsetY`, `extraColliders`)
+---are measured relative to `(obj.x, obj.y)`, and `getSortY() == obj.y` unless `sortOffsetY` overrides it.
+
+---@alias HuskMapObject {name: string, x: number, y: number}
+
+---@class HuskSpawnContext
+---@field physics physics Physics instance used to create Husk colliders.
+
+---Preset pattern for a Husk spawned from a Tiled object (Early Modern English "scantling": a pattern or sample).
+---Coordinate convention: Husk scantlings treat `(obj.x, obj.y)` as the ground-contact anchor
+---(`y = obj.y - colliderHeight / 2`, so `getSortY() == obj.y` by default; presets like
+---`props.tent` may override `colliderOffsetY` or `sortOffsetY`).
+---@class HuskScantling
+---@field spawn fun(ctx: HuskSpawnContext, obj: HuskMapObject): Husk
+
+---@class HuskShadowSpec
+---@field spriteKey string Key in `GArt` for the shadow image.
+---@field offsetX? number Horizontal shadow offset from `obj.x`. Defaults to 0.
+---@field offsetY? number Vertical shadow offset from `obj.y`. Defaults to 0.
+---@field alpha? number Shadow opacity override.
+---@field scale? number Shadow draw scale override.
+
+---@class HuskOverhangSpec
+---@field spriteKey string Key in `GArt` for the static foreground overhang image.
+---@field sortOffsetY? number Y-sort offset relative to `obj.y`. Defaults to 0.
+
+---@class HuskExtraColliderSpec
+---@field offsetX? number Box center X relative to `obj.x`. Defaults to 0.
+---@field offsetY? number Box center Y relative to `obj.y`. Defaults to 0.
+---@field width number Box width in pixels.
+---@field height number Box height in pixels.
+
+---@class HuskScantlingSpec
+---@field spriteKey string Key in `GArt` for the prop sprite or sprite sheet.
+---@field width? integer Frame width in pixels. Defaults to the image width.
+---@field height? integer Frame height in pixels. Defaults to the image height.
+---@field colliderWidth number Primary base collider width in pixels.
+---@field colliderHeight number Primary base collider height in pixels.
+---@field baseY? number Exclusive bottom Y in frame space (one row past the last opaque pixel). Defaults to `height - 1`
+---  for extracted object sprites (which keep a 1px transparent bottom margin); set `baseY = height` when art fills the
+---  last row (e.g. `littleChest`, `mossyLog`).
+---@field colliderOffsetY? number Vertical shift of primary body center from `obj.y - colliderHeight / 2`.
+---@field extraColliders? HuskExtraColliderSpec[] Additional solid box fixtures relative to `(obj.x, obj.y)`.
+---@field sortOffsetY? number Base Y-sort offset relative to `obj.y`. Defaults to 0 (`getSortY() == obj.y`).
+---@field animOpts? {frames: string, row: integer, interval: number, paused?: boolean} Optional animation config.
+---@field tags? string[] Collider tags. Defaults to `{"husk", "interactable"}` with `onInteract`, else `{"husk"}`.
+---@field onInteract? fun(husk: Husk): nil Optional interaction callback attached as `husk.interact`.
+---@field shadow? HuskShadowSpec Optional ground shadow specification.
+---@field overhang? HuskOverhangSpec Optional foreground overhang specification.
+
+local huskFactory = {}
+
+---@param tags string[]
+---@param target string
+---@return boolean
+local function hasTag(tags, target)
+    for i = 1, #tags do
+        if tags[i] == target then
+            return true
+        end
+    end
+    return false
+end
+
+---Build a `HuskScantling` from a declarative prop specification.
+---@param spec HuskScantlingSpec
+---@return HuskScantling
+function huskFactory.define(spec)
+    if spec.onInteract and spec.tags then
+        assert(
+            hasTag(spec.tags, "interactable"),
+            "Husk scantling '" .. spec.spriteKey .. "' sets onInteract and custom tags without \"interactable\""
+        )
+    end
+
+    return {
+        ---Spawn a Husk anchored at ground-contact `(obj.x, obj.y)`.
+        ---@param ctx HuskSpawnContext
+        ---@param obj HuskMapObject
+        ---@return Husk
+        spawn = function(ctx, obj)
+            local sprite = assert(GArt[spec.spriteKey], "Missing Husk sprite in GArt: " .. spec.spriteKey)
+            local imgW, imgH = sprite:getDimensions()
+            local width = spec.width or imgW
+            local height = spec.height or imgH
+            local bodyOffsetY = -(spec.colliderHeight / 2) + (spec.colliderOffsetY or 0)
+            local baseY = spec.baseY or (height - 1)
+            local originX = math.floor(width / 2)
+            local originY = baseY + bodyOffsetY
+
+            local shadow = nil
+            if spec.shadow then
+                shadow = {
+                    sprite = assert(
+                        GArt[spec.shadow.spriteKey],
+                        "Missing shadow sprite in GArt: " .. spec.shadow.spriteKey
+                    ),
+                    offsetX = spec.shadow.offsetX or 0,
+                    offsetY = (spec.shadow.offsetY or 0) - bodyOffsetY,
+                    alpha = spec.shadow.alpha,
+                    scale = spec.shadow.scale,
+                }
+            end
+
+            local overhang = nil
+            if spec.overhang then
+                overhang = {
+                    sprite = assert(
+                        GArt[spec.overhang.spriteKey],
+                        "Missing overhang sprite in GArt: " .. spec.overhang.spriteKey
+                    ),
+                    sortOffsetY = (spec.overhang.sortOffsetY or 0) - bodyOffsetY,
+                }
+            end
+
+            local extraColliders = nil
+            if spec.extraColliders then
+                extraColliders = {}
+                for i = 1, #spec.extraColliders do
+                    local box = spec.extraColliders[i]
+                    extraColliders[i] = {
+                        offsetX = box.offsetX or 0,
+                        offsetY = (box.offsetY or 0) - bodyOffsetY,
+                        width = box.width,
+                        height = box.height,
+                    }
+                end
+            end
+
+            local tags = spec.tags
+            if not tags and spec.onInteract then
+                tags = { "husk", "interactable" }
+            end
+
+            local husk = Husk.new({
+                x = obj.x,
+                y = obj.y + bodyOffsetY,
+                width = width,
+                height = height,
+                colliderWidth = spec.colliderWidth,
+                colliderHeight = spec.colliderHeight,
+                extraColliders = extraColliders,
+                originX = originX,
+                originY = originY,
+                sortOffsetY = (spec.sortOffsetY or 0) - bodyOffsetY,
+                spriteSheet = sprite,
+                animOpts = spec.animOpts,
+                tags = tags,
+                shadow = shadow,
+                overhang = overhang,
+                physics = ctx.physics,
+            })
+
+            if spec.onInteract then
+                husk.interact = spec.onInteract
+            end
+
+            return husk
+        end,
+    }
+end
+
+return huskFactory

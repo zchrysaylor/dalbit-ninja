@@ -1,15 +1,17 @@
----Reusable Y-depth sorter for world Vessels.
----Collects active Vessels into a single reused array each frame, sorts ascending by
+---@alias DepthSortEntry Vessel|VesselOverhang
+
+---Reusable Y-depth sorter for world Vessels and their optional foreground overhangs.
+---Collects active entries into a single reused array each frame, sorts ascending by
 ---`(getSortY(), drawId)`, and draws them in back-to-front order.
 ---@class depthSort
----@field entries Vessel[] Reused list of Vessels collected for the current draw pass.
----@field count integer Number of active Vessels collected since the last `begin`.
+---@field entries DepthSortEntry[] Reused list of entries collected for the current draw pass.
+---@field count integer Number of active entries collected since the last `begin`.
 local depthSort = {}
 depthSort.__index = depthSort
 
----Compare two Vessels by sort baseline Y, tie-breaking deterministically by `drawId`.
----@param a Vessel
----@param b Vessel
+---Compare two depth-sort entries by sort baseline Y, tie-breaking deterministically by `drawId`.
+---@param a DepthSortEntry
+---@param b DepthSortEntry
 ---@return boolean
 local function compareBySortY(a, b)
     local ay = a:getSortY()
@@ -26,7 +28,7 @@ function depthSort:begin()
     self:clear()
 end
 
----Add a single Vessel to the current pass if it is still active.
+---Add a single Vessel (and its optional foreground overhang) to the current pass if it is still active.
 ---@param vessel? Vessel
 ---@return nil
 function depthSort:add(vessel)
@@ -36,6 +38,11 @@ function depthSort:add(vessel)
 
     self.count = self.count + 1
     self.entries[self.count] = vessel
+
+    if vessel.overhang then
+        self.count = self.count + 1
+        self.entries[self.count] = vessel.overhang
+    end
 end
 
 ---Add all active Vessels from an array to the current pass.
@@ -82,8 +89,8 @@ function depthSort:clear()
     self.count = 0
 end
 
----Return the sorted Vessel array from the most recent pass (e.g., for debug overlays).
----@return Vessel[]
+---Return the sorted entry array from the most recent pass (e.g., for debug overlays).
+---@return DepthSortEntry[]
 function depthSort:getEntries()
     return self.entries
 end

@@ -31,29 +31,30 @@ function dbg.drawAll(world, alpha)
     Collision.drawQueries(alpha)
 end
 
----Draw each sorted Vessel's Y-sort baseline tick and draw index in world space.
----@param vessels Vessel[] Vessels in their drawn order.
+---Draw each sorted entry's Y-sort baseline tick and draw index in world space.
+---@param entries DepthSortEntry[] Entries in their drawn order.
 ---@param alpha? number Opacity of the overlay (default 1).
 ---@return nil
-function dbg.drawSortBaselines(vessels, alpha)
+function dbg.drawSortBaselines(entries, alpha)
     Util.safeDraw(function()
         alpha = alpha or 1
         local font = GFonts["ninjaSmall"]
         love.graphics.setFont(font)
 
-        for i = 1, #vessels do
-            local vessel = vessels[i]
-            local sortY = vessel:getSortY()
-            local halfW = vessel.colliderWidth / 2
+        for i = 1, #entries do
+            local entry = entries[i]
+            local target = entry.owner or entry
+            local sortY = entry:getSortY()
+            local halfW = target.colliderWidth / 2
             local label = tostring(i)
-            local labelX = math.floor(vessel.x + halfW + 2)
+            local labelX = math.floor(target.x + halfW + 2)
             local labelY = math.floor(sortY - 4)
 
             love.graphics.setColor(0, 0, 0, alpha * 0.85)
             love.graphics.print(label, labelX + 1, labelY + 1)
 
             love.graphics.setColor(love.math.colorFromBytes(232, 193, 112, alpha * 255))
-            love.graphics.line(vessel.x - halfW, sortY, vessel.x + halfW, sortY)
+            love.graphics.line(target.x - halfW, sortY, target.x + halfW, sortY)
             love.graphics.print(label, labelX, labelY)
         end
     end)

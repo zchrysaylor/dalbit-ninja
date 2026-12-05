@@ -1,18 +1,21 @@
----@alias HuskMapObject {name: string, x: number, y: number}
+local props = require("src.vessel.husk.scantlings.props")
 
----@class HuskSpawnContext
----@field physics physics Physics instance used to create Husk colliders.
-
----Preset pattern for a Husk spawned from a Tiled object (Early Modern English "scantling": a pattern or sample).
----Coordinate convention: new scenery scantlings treat `(obj.x, obj.y)` as the ground-contact anchor
----(`y = obj.y - colliderHeight / 2`, so `getSortY() == obj.y`). Legacy `littleChest` still treats
----`(obj.x, obj.y)` as body center until migrated.
----@class HuskScantling
----@field spawn fun(ctx: HuskSpawnContext, obj: HuskMapObject): Husk
-
----Tiled object name -> Husk scantling.
+---Tiled object name -> Husk scantling (see `huskFactory.lua` for type definitions and anchor conventions).
 ---@type table<string, HuskScantling>
 return {
-    pointChest = require("src.vessel.husk.scantlings.littleChest"),
-    pointPottedPlant = require("src.vessel.husk.scantlings.pottedPlant"),
+    pointChest = props.littleChest,
+    pointPottedPlant = props.pottedPlant,
+    pointTent = props.tent,
+    pointBoulderLarge = props.boulderLarge,
+    pointRoastingSpit = props.roastingSpit,
+    pointCampfirePit = props.campfirePit,
+    pointMossyLog = props.mossyLog,
+    pointCampLog = props.campLog,
+    pointNotchedStump = props.notchedStump,
+    pointLargeStump = props.largeStump,
+    pointCampTub = props.campTub,
+    pointLogStool = props.logStool,
+    pointChoppingStump = props.choppingStump,
+    pointSupplySack = props.supplySack,
+    pointBoots = props.boots,
 }

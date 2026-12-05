@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<map version="1.10" tiledversion="1.11.2" orientation="orthogonal" renderorder="right-down" width="19" height="19" tilewidth="16" tileheight="16" infinite="0" nextlayerid="7" nextobjectid="23">
+<map version="1.10" tiledversion="1.11.2" orientation="orthogonal" renderorder="right-down" width="19" height="19" tilewidth="16" tileheight="16" infinite="0" nextlayerid="7" nextobjectid="29">
  <editorsettings>
   <export target="map-tent.lua" format="lua"/>
  </editorsettings>
@@ -38,11 +38,11 @@
 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
 0,0,0,0,0,0,0,71,72,0,0,0,0,0,0,0,0,0,0,
-0,0,0,0,0,0,100,94,95,0,0,0,0,0,0,0,0,0,0,
-0,0,0,0,0,0,0,0,0,0,142,0,0,0,0,0,0,0,0,
-0,0,0,0,0,0,0,124,125,0,171,0,0,0,0,0,0,0,0,
-0,0,0,0,0,121,0,147,148,0,119,0,0,0,0,0,0,0,0,
-0,0,0,0,0,0,0,0,0,97,0,0,0,0,0,0,0,0,0,
+0,0,0,0,0,0,0,94,95,0,0,0,0,0,0,0,0,0,0,
+0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
+0,0,0,0,0,0,0,124,125,0,0,0,0,0,0,0,0,0,0,
+0,0,0,0,0,0,0,147,148,0,0,0,0,0,0,0,0,0,0,
+0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
@@ -63,17 +63,32 @@
   <object id="7" x="80" y="192" width="32" height="16"/>
   <object id="10" x="144" y="192" width="32" height="16"/>
   <object id="11" x="80" y="112" width="16" height="16"/>
-  <object id="12" x="99" y="117" width="10" height="4"/>
   <object id="13" x="96" y="96" width="64" height="8"/>
   <object id="15" x="160" y="112" width="16" height="16"/>
-  <object id="18" x="163" y="144" width="13" height="10"/>
-  <object id="19" x="82" y="160" width="14" height="10"/>
  </objectgroup>
  <objectgroup id="5" name="warp">
   <object id="17" name="warpToMapStart" x="112" y="206" width="32" height="8"/>
  </objectgroup>
  <objectgroup id="3" name="husk">
-  <object id="1" name="pointChest" x="95" y="141">
+  <object id="1" name="pointChest" x="95" y="146">
+   <point/>
+  </object>
+  <object id="23" name="pointCampTub" x="104" y="128">
+   <point/>
+  </object>
+  <object id="24" name="pointLogStool" x="168" y="142">
+   <point/>
+  </object>
+  <object id="25" name="pointChoppingStump" x="168" y="160">
+   <point/>
+  </object>
+  <object id="26" name="pointNotchedStump" x="169" y="176">
+   <point/>
+  </object>
+  <object id="27" name="pointSupplySack" x="89" y="176">
+   <point/>
+  </object>
+  <object id="28" name="pointBoots" x="152" y="192">
    <point/>
   </object>
  </objectgroup>
