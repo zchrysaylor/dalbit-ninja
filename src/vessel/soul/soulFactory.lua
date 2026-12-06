@@ -1,0 +1,192 @@
+---Shared factory for data-driven Soul scantlings.
+---Every scantling defined here treats `(obj.x, obj.y)` as the ground-contact anchor: all offsets
+---in `SoulScantlingSpec` (`sortOffsetY`, `shadow.offsetY`, `hurtbox.offsetY`, `hitbox.offsetY`)
+---are measured relative to `(obj.x, obj.y)`, and `getSortY() == obj.y` unless `sortOffsetY` overrides it.
+
+---@alias SoulMapObject {name: string, x: number, y: number}
+
+---@class SoulSpawnContext
+---@field physics physics Physics instance used to create Soul colliders.
+---@field player Player Player target available to hostile Soul scantlings.
+
+---Preset pattern for a Soul spawned from a Tiled object (Early Modern English "scantling": a pattern or sample).
+---Coordinate convention: Soul scantlings treat `(obj.x, obj.y)` as the ground-contact anchor
+---(`y = obj.y - colliderHeight / 2`, so `getSortY() == obj.y` by default).
+---@class SoulScantling
+---@field spawn fun(ctx: SoulSpawnContext, obj: SoulMapObject): Soul
+
+---@class SoulShadowSpec
+---@field spriteKey string Key in `GArt` for the shadow image.
+---@field offsetX? number Horizontal shadow offset from `obj.x`. Defaults to 0.
+---@field offsetY? number Vertical shadow offset from `obj.y`. Defaults to 0.
+---@field alpha? number Shadow opacity override.
+---@field scale? number Shadow draw scale override.
+
+---AI behavior template for a declarative NPC scantling.
+---`homeX`, `homeY`, and `chaseTarget` are filled automatically at spawn time.
+---@class SoulAISpec
+---@field type string AI behavior type (e.g. `"wander"`, `"chase"`).
+---@field wanderRadius number Maximum wander distance from home.
+---@field idleDurationMin number Minimum idle seconds.
+---@field idleDurationMax? number Maximum idle seconds.
+---@field wanderDurationMin? number Optional minimum seconds per wander stroll before idling.
+---@field wanderDurationMax? number Optional maximum seconds per wander stroll before idling.
+---@field wanderBufferDuration? number Pause before checking wander radius.
+---@field detectionRadius? number Chase detection range (used when `type == "chase"`).
+---@field chaseForce? number Chase movement force (used when `type == "chase"`).
+
+---@class SoulScantlingSpec
+---@field spriteKey string Key in `GArt` for the 4-directional sprite sheet (rows: down, left, right, up).
+---@field width? integer Frame width in pixels. Defaults to `imageWidth / 4`.
+---@field height? integer Frame height in pixels. Defaults to `imageHeight / 4`.
+---@field colliderWidth number Foot collider width in pixels.
+---@field colliderHeight number Foot collider height in pixels.
+---@field baseY? number Exclusive bottom Y in frame space (one row past the last opaque pixel). Defaults to `height`.
+---@field colliderOffsetY? number Vertical shift of body center from `obj.y - colliderHeight / 2`.
+---@field shape? "rectangle"|"octagon" Collider shape. Defaults to `"octagon"`.
+---@field density? number Fixture density. Defaults to 1.
+---@field group? number Collision filter group. Defaults to `COLLISION_GROUP_PASS_THROUGH`, or 0 when tagged `"pushable"`.
+---@field sortOffsetY? number Base Y-sort offset relative to `obj.y`. Defaults to 0 (`getSortY() == obj.y`).
+---@field speed number Movement speed in pixels/sec.
+---@field direction? string Initial facing direction.
+---@field linearDamping? number Body drag amount.
+---@field health? number Initial health points.
+---@field team? string Allegiance (`Damage.TEAMS`); omit for non-combatants.
+---@field ai? SoulAISpec Optional AI behavior template.
+---@field hurtbox? HurtBoxConfig Optional damage receiver (`offsetY` relative to `obj.y`).
+---@field hitbox? HitboxConfig Optional contact hitbox (`offsetY` relative to `obj.y`).
+---@field tags? string[] Collider tags. Defaults to `{"soul", "interactable"}` with `onInteract`, else `{"soul"}`.
+---@field onInteract? fun(npc: Npc, interactor?: Vessel): nil Optional interaction callback attached as `npc.interact`.
+---@field shadow? SoulShadowSpec Optional ground shadow specification.
+
+local soulFactory = {}
+
+---@param tags string[]
+---@param target string
+---@return boolean
+local function hasTag(tags, target)
+    for i = 1, #tags do
+        if tags[i] == target then
+            return true
+        end
+    end
+    return false
+end
+
+---Build a `SoulScantling` from a declarative NPC specification.
+---@param spec SoulScantlingSpec
+---@return SoulScantling
+function soulFactory.define(spec)
+    if spec.tags then
+        assert(
+            hasTag(spec.tags, "soul"),
+            "Soul scantling '" .. spec.spriteKey .. "' sets custom tags without \"soul\""
+        )
+        if spec.onInteract then
+            assert(
+                hasTag(spec.tags, "interactable"),
+                "Soul scantling '" .. spec.spriteKey .. "' sets onInteract and custom tags without \"interactable\""
+            )
+        end
+    end
+
+    return {
+        ---Spawn an Npc anchored at ground-contact `(obj.x, obj.y)`.
+        ---@param ctx SoulSpawnContext
+        ---@param obj SoulMapObject
+        ---@return Npc
+        spawn = function(ctx, obj)
+            local sprite = assert(GArt[spec.spriteKey], "Missing Soul sprite in GArt: " .. spec.spriteKey)
+            local imgW, imgH = sprite:getDimensions()
+            local width = spec.width or math.floor(imgW / 4)
+            local height = spec.height or math.floor(imgH / 4)
+            local bodyOffsetY = -(spec.colliderHeight / 2) + (spec.colliderOffsetY or 0)
+            local baseY = spec.baseY or height
+            local originX = math.floor(width / 2)
+            local originY = baseY + bodyOffsetY
+            local spawnY = obj.y + bodyOffsetY
+
+            local shadow = nil
+            if spec.shadow then
+                shadow = {
+                    sprite = assert(
+                        GArt[spec.shadow.spriteKey],
+                        "Missing shadow sprite in GArt: " .. spec.shadow.spriteKey
+                    ),
+                    offsetX = spec.shadow.offsetX or 0,
+                    offsetY = (spec.shadow.offsetY or 0) - bodyOffsetY,
+                    alpha = spec.shadow.alpha,
+                    scale = spec.shadow.scale,
+                }
+            end
+
+            local hurtbox = nil
+            if spec.hurtbox then
+                hurtbox = Util.shallowCopy(spec.hurtbox)
+                hurtbox.offsetY = (spec.hurtbox.offsetY or 0) - bodyOffsetY
+            end
+
+            local hitbox = nil
+            if spec.hitbox then
+                hitbox = Util.shallowCopy(spec.hitbox)
+                hitbox.offsetY = (spec.hitbox.offsetY or 0) - bodyOffsetY
+            end
+
+            local ai = nil
+            if spec.ai then
+                ai = Util.shallowCopy(spec.ai)
+                ai.homeX = obj.x
+                ai.homeY = spawnY
+            end
+
+            local tags = spec.tags
+            if not tags and spec.onInteract then
+                tags = { "soul", "interactable" }
+            end
+
+            local group = spec.group
+            if group == nil and not (tags and hasTag(tags, "pushable")) then
+                group = COLLISION_GROUP_PASS_THROUGH
+            end
+
+            local npc = Npc.new({
+                x = obj.x,
+                y = spawnY,
+                width = width,
+                height = height,
+                colliderWidth = spec.colliderWidth,
+                colliderHeight = spec.colliderHeight,
+                shape = spec.shape,
+                density = spec.density,
+                group = group,
+                originX = originX,
+                originY = originY,
+                sortOffsetY = (spec.sortOffsetY or 0) - bodyOffsetY,
+                speed = spec.speed,
+                direction = spec.direction,
+                spriteSheet = sprite,
+                physics = ctx.physics,
+                ai = ai,
+                linearDamping = spec.linearDamping,
+                health = spec.health,
+                team = spec.team,
+                hurtbox = hurtbox,
+                hitbox = hitbox,
+                shadow = shadow,
+                tags = tags,
+            })
+
+            if ai and ai.type == "chase" then
+                npc:setChaseTarget(ctx.player)
+            end
+
+            if spec.onInteract then
+                npc.interact = spec.onInteract
+            end
+
+            return npc
+        end,
+    }
+end
+
+return soulFactory

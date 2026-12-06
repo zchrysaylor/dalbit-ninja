@@ -117,6 +117,10 @@ end
 ---@param text string
 ---@return nil
 local function log(kind, text)
+    if run.done then
+        return
+    end
+
     run.logFile:write(string.format("%5d %-5s %s\n", run.frame, kind, text))
 end
 

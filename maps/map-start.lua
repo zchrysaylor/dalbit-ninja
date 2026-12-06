@@ -10,7 +10,7 @@ return {
   tilewidth = 16,
   tileheight = 16,
   nextlayerid = 13,
-  nextobjectid = 38,
+  nextobjectid = 39,
   properties = {},
   tilesets = {
     {
@@ -389,6 +389,19 @@ return {
           shape = "point",
           x = 256,
           y = 96,
+          width = 0,
+          height = 0,
+          rotation = 0,
+          visible = true,
+          properties = {}
+        },
+        {
+          id = 38,
+          name = "pointNinjaMageBlack",
+          type = "",
+          shape = "point",
+          x = 228,
+          y = 114,
           width = 0,
           height = 0,
           rotation = 0,

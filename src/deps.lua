@@ -89,7 +89,10 @@ local UI_ART_DIR = "art/ui/wood/"
 
 ---@type table<string, love.Image> Global image table.
 GArt = {
-    ["chest-little-blue"] = love.graphics.newImage("art/sprites/chest-little-blue.png"),
+    ["ninja-chest-little-blue-closed"] = love.graphics.newImage(
+        "art/sprites/objects/ninja-chest-little-blue-closed.png"
+    ),
+    ["ninja-chest-little-blue-open"] = love.graphics.newImage("art/sprites/objects/ninja-chest-little-blue-open.png"),
     ["potted-plant"] = love.graphics.newImage("art/sprites/potted-plant.png"),
     ["ninja-tent"] = love.graphics.newImage("art/sprites/objects/ninja-tent.png"),
     ["ninja-tent-overhang"] = love.graphics.newImage("art/sprites/objects/ninja-tent-overhang.png"),
@@ -117,6 +120,7 @@ GArt = {
     ["shadow-wide-large"] = love.graphics.newImage("art/sprites/shadow-wide-large.png"),
     ["shadow-wide-xlarge"] = love.graphics.newImage("art/sprites/shadow-wide-xlarge.png"),
     ["sprite-camo-red"] = love.graphics.newImage("art/sprites/camo-red.png"),
+    ["sprite-ninja-mage-black"] = love.graphics.newImage("art/sprites/ninja-mage-black.png"),
     ["sprite-player"] = love.graphics.newImage("art/sprites/player.png"),
     ["shuriken"] = love.graphics.newImage("art/sprites/shuriken.png"),
     ["ui-panel"] = love.graphics.newImage(UI_ART_DIR .. "panel.png"),

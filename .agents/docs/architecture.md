@@ -9,7 +9,7 @@
 - `src/realm/` — `Realm`, map spawners (`SoulSpawner`, `HuskSpawner`, `WallSpawner`, `WarpSpawner`, `ProjectileSpawner`), `mapTransitions`
 - `src/state/` — generic state machinery (`BaseState`, `StateMachine`, `StateStack`) and screen states (`src/state/game/`) only
 - `src/ui/` — reusable menu controller (`MenuView`) and widget handlers (`widgets`)
-- `src/vessel/` — `Vessel`, `soul/` (`Soul`, `soulRegistry`, `scantlings/`, `player/`, `npc/`), `husk/` (`Husk`, `Projectile`, `huskRegistry`, `scantlings/`, `states/`)
+- `src/vessel/` — `Vessel`, `soul/` (`Soul`, `soulFactory`, `soulRegistry`, `scantlings/`, `player/`, `npc/`), `husk/` (`Husk`, `Projectile`, `huskFactory`, `huskRegistry`, `scantlings/`, `states/`)
 
 Entity states live next to the class that owns them (`<kind>/states/`), not under `src/state/`. A subclass gets its own folder only when it has its own states (`soul/player/`, `soul/npc/`).
 

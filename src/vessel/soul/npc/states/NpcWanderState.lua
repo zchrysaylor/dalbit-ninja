@@ -4,6 +4,7 @@ local BaseState = require("src.state.BaseState")
 ---@class NpcWanderState : BaseState
 ---@field npc Npc
 ---@field wanderBufferTimer number
+---@field wanderTimer? number Optional max stroll time left before returning to idle.
 ---@field blockedFrames number
 local NpcWanderState = {}
 NpcWanderState.__index = NpcWanderState
@@ -19,6 +20,7 @@ function NpcWanderState:enterState(opts)
     self.npc:setIsAnimating(true)
     self.npc:refreshAnimation()
     self.wanderBufferTimer = self.npc.ai.wanderBufferDuration
+    self.wanderTimer = self.npc:getRandomWanderDuration()
     self.blockedFrames = 0
 end
 
@@ -28,6 +30,14 @@ end
 function NpcWanderState:update(dt)
     if self.npc:tryStartChase() then
         return
+    end
+
+    if self.wanderTimer then
+        self.wanderTimer = self.wanderTimer - dt
+        if self.wanderTimer <= 0 then
+            self.npc:changeState(NpcIdleState.STATE_NAME)
+            return
+        end
     end
 
     local speed = self.npc.speed

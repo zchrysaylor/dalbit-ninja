@@ -9,12 +9,9 @@ local props = {}
 ---@field opened? boolean
 
 props.littleChest = huskFactory.define({
-    spriteKey = "chest-little-blue",
-    width = 16,
-    height = 16,
+    spriteKey = "ninja-chest-little-blue-closed",
     colliderWidth = 14,
     colliderHeight = 10,
-    animOpts = { frames = "1-2", row = 1, interval = 0.1, paused = true },
     shadow = {
         spriteKey = "shadow-large",
         offsetY = -1,
@@ -23,9 +20,8 @@ props.littleChest = huskFactory.define({
     onInteract = function(husk)
         local chest = husk --[[@as LittleChest]]
         chest.opened = not chest.opened
-        if chest.animations and chest.animations.current then
-            chest.animations.current:gotoFrame(chest.opened and 2 or 1)
-        end
+        local spriteKey = chest.opened and "ninja-chest-little-blue-open" or "ninja-chest-little-blue-closed"
+        chest.spriteSheet = assert(GArt[spriteKey], "Missing chest sprite in GArt: " .. spriteKey)
     end,
 })
 

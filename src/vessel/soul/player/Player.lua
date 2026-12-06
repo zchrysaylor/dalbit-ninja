@@ -75,6 +75,9 @@ local FACING_OFFSETS = {
 local INVINCIBLE_DURATION = 2.0
 local FLASH_INTERVAL = 0.05
 local PLAYER_LINEAR_DAMPING = 7
+-- much heavier than default dynamic NPCs (density 1) so the player can smoothly push them
+-- aside while wandering NPCs stop cleanly against a stationary player instead of shoving them
+local PLAYER_DENSITY = 50
 -- holding a ranged slot longer than this shows the aim; releasing sooner is a quick throw
 local AIM_HOLD_THRESHOLD = 0.15
 -- attacks requested while busy are replayed if the player becomes free within this window
@@ -358,7 +361,7 @@ function Player:interact()
 
     for _, c in ipairs(interactables) do
         if c.owner and c.owner.interact then
-            c.owner:interact()
+            c.owner:interact(self)
         end
     end
 end
@@ -585,6 +588,7 @@ end
 function Player:init(def)
     local soulDef = Util.shallowCopy(def)
     soulDef.linearDamping = PLAYER_LINEAR_DAMPING
+    soulDef.density = def.density or PLAYER_DENSITY
     soulDef.team = def.team or Damage.TEAMS.PLAYER
     -- TODO: temporary effectively-invincible health for combat testing; restore `def.health or 4`
     soulDef.health = math.huge

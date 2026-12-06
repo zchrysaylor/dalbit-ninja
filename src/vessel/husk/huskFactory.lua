@@ -48,7 +48,7 @@
 ---@field sortOffsetY? number Base Y-sort offset relative to `obj.y`. Defaults to 0 (`getSortY() == obj.y`).
 ---@field animOpts? {frames: string, row: integer, interval: number, paused?: boolean} Optional animation config.
 ---@field tags? string[] Collider tags. Defaults to `{"husk", "interactable"}` with `onInteract`, else `{"husk"}`.
----@field onInteract? fun(husk: Husk): nil Optional interaction callback attached as `husk.interact`.
+---@field onInteract? fun(husk: Husk, interactor?: Vessel): nil Optional interaction callback attached as `husk.interact`.
 ---@field shadow? HuskShadowSpec Optional ground shadow specification.
 ---@field overhang? HuskOverhangSpec Optional foreground overhang specification.
 

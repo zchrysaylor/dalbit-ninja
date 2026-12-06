@@ -22,7 +22,7 @@ local Vessel = require("src.vessel.Vessel")
 ---@field previousY number Previous frame Y position.
 ---@field isAnimating boolean Whether animation is playing.
 ---@field flashTimer number Seconds left drawing the sprite solid white after a hit.
----@field interact? fun(self: Soul) Optional interaction handler.
+---@field interact? fun(self: Soul, interactor?: Vessel) Optional interaction handler.
 local Soul = {}
 Soul.__index = Soul
 setmetatable(Soul, { __index = Vessel })
@@ -158,6 +158,13 @@ function Soul:applyKnockback(srcX, srcY, knockbackSpeed)
         dx, dy = 0, -1
     end
     self:setLinearVelocity(dx * knockbackSpeed, dy * knockbackSpeed)
+end
+
+---Push this Soul without dealing damage or flashing (used for non-damageable hurtboxes).
+---@param hit DamageHit
+---@return nil
+function Soul:nudge(hit)
+    self:applyKnockback(hit.x, hit.y, hit.knockbackSpeed)
 end
 
 ---Apply damage and knock this Soul away from the hit source.

@@ -109,7 +109,17 @@ function Combat:canHit(hitbox, hurtbox)
         return false
     end
 
-    if target == attacker or target == hitbox.ignore or not target.hurt then
+    if target == attacker or target == hitbox.ignore then
+        return false
+    end
+
+    if hurtbox.damageable then
+        if not target.hurt then
+            return false
+        end
+    elseif not target.nudge or not hitbox.hitOnce then
+        -- Only discrete attacks (`hitOnce`) nudge non-damageable targets; passive contact hitboxes
+        -- would otherwise shove peaceful NPCs every frame they overlap.
         return false
     end
 
@@ -141,8 +151,9 @@ function Combat:canHit(hitbox, hurtbox)
     return true
 end
 
----Apply a landed hit to the hurtbox's owner, notify the hitbox, and announce it with
----`Events.REALM_HIT_LANDED` so the realm can react (hitstop, camera shake).
+---Apply a landed hit to the hurtbox's owner and notify the hitbox.
+---Damageable hurtboxes call `target:hurt(hit)` and announce `Events.REALM_HIT_LANDED` (hitstop,
+---camera shake); non-damageable hurtboxes call `target:nudge(hit)` with no damage or hit effects.
 ---@param hitbox Hitbox
 ---@param hurtbox HurtBox
 ---@return nil
@@ -150,24 +161,31 @@ function Combat:applyHit(hitbox, hurtbox)
     local attacker = hitbox.owner
     local target = hurtbox.owner
     local x, y = attacker:getPosition()
+    local isDamageable = hurtbox.damageable
 
     ---@type DamageHit
     local hit = {
         source = attacker,
         hitbox = hitbox,
-        damage = hitbox.damageSource.amount,
-        knockbackSpeed = hitbox.damageSource.knockbackSpeed,
+        damage = isDamageable and hitbox.damageSource.amount or 0,
+        knockbackSpeed = hitbox.damageSource.knockbackSpeed * hurtbox.knockbackScale,
         stunDuration = hitbox.damageSource.stunDuration,
-        hitstopDuration = hitbox.damageSource.hitstopDuration,
+        hitstopDuration = isDamageable and hitbox.damageSource.hitstopDuration or 0,
         x = x,
         y = y,
         damageType = hitbox.damageSource.type,
         team = hitbox.team,
     }
 
-    target:hurt(hit)
+    if isDamageable then
+        target:hurt(hit)
+        hitbox:recordHit(target)
+        Herald.decree(Events.REALM_HIT_LANDED, hit)
+        return
+    end
+
+    target:nudge(hit)
     hitbox:recordHit(target)
-    Herald.decree(Events.REALM_HIT_LANDED, hit)
 end
 
 ---Resolve every current overlap. Call once per frame after the physics step and position sync.

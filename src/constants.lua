@@ -33,7 +33,7 @@ MOUSE_PRIMARY = 1
 -- rate in seconds of the start screen fade duration
 FADE_RATE = 0.6
 
--- should be set for player/souls so their colliders do not collide
+-- default for player/souls so their colliders pass through each other unless tagged "pushable"
 COLLISION_GROUP_PASS_THROUGH = -1
 
 -- Box2D fixture category bit flags. Body fixtures use the default category. Hitbox and hurtbox

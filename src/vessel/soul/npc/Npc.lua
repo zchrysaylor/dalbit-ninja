@@ -8,6 +8,8 @@ local Vessel = require("src.vessel.Vessel")
 ---@field wanderRadius number Maximum wander distance.
 ---@field idleDurationMin number Minimum idle seconds.
 ---@field idleDurationMax? number Maximum idle seconds.
+---@field wanderDurationMin? number Optional minimum seconds per wander stroll before idling.
+---@field wanderDurationMax? number Optional maximum seconds per wander stroll before idling.
 ---@field wanderBufferDuration? number Pause before wandering.
 ---@field moveDirX? number Current X move direction.
 ---@field moveDirY? number Current Y move direction.
@@ -30,6 +32,8 @@ Npc.INITIAL_STATE = NpcIdleState.STATE_NAME
 local BLOCKED_MOVEMENT_FACTOR = 0.2
 local BLOCKED_MIN_EXPECTED_DISTANCE = 0.01
 local BLOCKED_FRAME_THRESHOLD = 3
+local NUDGE_MIN_DURATION = 0.16
+local NUDGE_HOP_HEIGHT = 3
 
 ---Build the state machine.
 ---Overrides Vessel:createStateMachine() to wire NPC AI states.
@@ -51,6 +55,42 @@ function Npc:createStateMachine()
         [NpcHurtState.STATE_NAME] = function()
             return NpcHurtState.new(self)
         end,
+    })
+end
+
+---Turn this Npc to face a world position and refresh its animation.
+---@param targetX number
+---@param targetY number
+---@return nil
+function Npc:facePosition(targetX, targetY)
+    local x, y = self:getPosition()
+    local dx, dy = targetX - x, targetY - y
+    if dx == 0 and dy == 0 then
+        return
+    end
+
+    self:setFacingFromVector(dx, dy)
+    self:refreshAnimation()
+end
+
+---Push this Npc without dealing damage or flashing, hopping gently and turning toward the source.
+---@param hit DamageHit
+---@return nil
+function Npc:nudge(hit)
+    Soul.nudge(self, hit)
+    if self:isRemoved() then
+        return
+    end
+
+    local duration = math.max(hit.stunDuration, NUDGE_MIN_DURATION)
+    -- capture current height before changeState's exitState zeroes z, so mid-hop re-nudges don't snap
+    local startZ = self.z
+    self:changeState(NpcHurtState.STATE_NAME, {
+        duration = duration,
+        hopHeight = NUDGE_HOP_HEIGHT,
+        startZ = startZ,
+        faceX = hit.x,
+        faceY = hit.y,
     })
 end
 
@@ -108,6 +148,24 @@ function Npc:getRandomIdleDuration()
 
     local minDuration = self.ai.idleDurationMin
     local maxDuration = self.ai.idleDurationMax or minDuration
+    if maxDuration < minDuration then
+        minDuration, maxDuration = maxDuration, minDuration
+    end
+
+    return love.math.random() * (maxDuration - minDuration) + minDuration
+end
+
+---Pick a random wander stroll duration from AI config bounds, or nil when unbounded.
+---@return number?
+function Npc:getRandomWanderDuration()
+    assert(self:hasAI(), "getRandomWanderDuration called for non-AI npc")
+
+    local minDuration = self.ai.wanderDurationMin
+    if not minDuration then
+        return nil
+    end
+
+    local maxDuration = self.ai.wanderDurationMax or minDuration
     if maxDuration < minDuration then
         minDuration, maxDuration = maxDuration, minDuration
     end

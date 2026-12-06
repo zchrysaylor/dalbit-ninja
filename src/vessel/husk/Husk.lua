@@ -39,8 +39,9 @@ function Husk:createStateMachine()
 end
 
 ---No-op for non-interactable husks.
+---@param interactor? Vessel Vessel that triggered the interaction.
 ---@return nil
-function Husk:interact() end
+function Husk:interact(interactor) end
 
 ---Assign Husk fields on top of `Vessel:init`. Fields only.
 ---@param def HuskDef

@@ -61,6 +61,7 @@
 ---@field shape? "rectangle"|"octagon" Collider shape. Defaults to "octagon".
 ---@field extraColliders? VesselExtraCollider[] Optional additional solid box fixtures on the body.
 ---@field bodyType? love.BodyType Physics body type. Defaults to "dynamic".
+---@field density? number Primary fixture density. Defaults to 1.
 ---@field group? number Collision filter group.
 ---@field sensor? boolean Whether the body fixture overlaps without pushing other bodies.
 ---@field tags? string[] Collider tag names.
@@ -425,6 +426,7 @@ function Vessel:init(def)
         shape = def.shape or "octagon",
         bodyType = def.bodyType or "dynamic",
         bevel = 3,
+        density = def.density,
         group = def.group,
         sensor = def.sensor,
     })

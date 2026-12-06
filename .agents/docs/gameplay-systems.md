@@ -4,8 +4,8 @@
 
 - `Realm` owns the current map, physics world, map-scoped entities, and persistent player. `Realm:loadMap(mapName, destX, destY)` tears down existing objects, loads an STI map, spawns from object layers, and re-snaps the camera.
 - Warp destinations live in `src/realm/mapTransitions.lua`.
-- `SoulSpawner` and `HuskSpawner` resolve Tiled object names through `SoulRegistry` / `HuskRegistry` and delegate creation to scantlings (`{ spawn(ctx, obj) }` presets under `src/vessel/<kind>/scantlings/`). `soul/` keeps one camelCase module per scantling (`camoRed.lua`), while `husk/` bundles declarative props in `scantlings/props.lua` via `src/vessel/husk/huskFactory.lua` (`huskFactory.define`). Add new variants by registering another scantling rather than subclassing or growing conditionals in a spawner.
-- `Husk` scantlings treat `(obj.x, obj.y)` as the ground-contact anchor (`y = obj.y - colliderHeight / 2`, so `getSortY() == obj.y` by default; presets like `props.tent` may override `colliderOffsetY` or `sortOffsetY`). All offsets in `huskFactory.define` (`sortOffsetY`, `shadow.offsetY`, `overhang.sortOffsetY`, `extraColliders`) are relative to `(obj.x, obj.y)`. Escalate Husk complexity progressively: pure data → `onInteract` / reusable `behaviors/` → `husk/states/` → `Husk` subclass (`HurtBox` setup must move down from `Soul` before Husks can be damaged by `Combat`). See `src/vessel/husk/README.md` for the directory guide.
+- `SoulSpawner` and `HuskSpawner` resolve Tiled object names through `SoulRegistry` / `HuskRegistry` and delegate creation to scantlings (`{ spawn(ctx, obj) }` presets under `src/vessel/<kind>/scantlings/`). Both `soul/` and `husk/` bundle declarative presets via factory helpers (`src/vessel/soul/soulFactory.lua` -> `scantlings/npcs.lua`, `src/vessel/husk/huskFactory.lua` -> `scantlings/props.lua`). Add new variants by registering another scantling rather than subclassing or growing conditionals in a spawner.
+- Both `Soul` and `Husk` scantlings treat `(obj.x, obj.y)` as the ground-contact anchor (`y = obj.y - colliderHeight / 2`, so `getSortY() == obj.y` by default; presets like `props.tent` may override `colliderOffsetY` or `sortOffsetY`). All offsets in `soulFactory.define` and `huskFactory.define` (`sortOffsetY`, `shadow.offsetY`, `hurtbox.offsetY`, `hitbox.offsetY`, `overhang.sortOffsetY`, `extraColliders`) are relative to `(obj.x, obj.y)`. Escalate complexity progressively: pure data → `onInteract` / reusable `behaviors/` → `states/` → subclass (`HurtBox` setup must move down from `Soul` before Husks can be damaged by `Combat`). See `src/vessel/soul/README.md` and `src/vessel/husk/README.md` for directory guides.
 
 ## Entity Hierarchy
 
@@ -20,13 +20,13 @@ Vessel        collider, position sync, removal lifecycle, state delegation, Y-so
 
 - `Vessel` subclasses use two-phase `init`/`new` construction and declare `INITIAL_STATE` (see [lua-conventions.md](lua-conventions.md)).
 - `Vessel` keeps `self.x, self.y` as the Box2D body center while decoupling footprint (`colliderWidth`/`colliderHeight` plus optional multi-fixture `extraColliders`), sprite origin (`originX`/`originY`), visual offsets (`drawOffsetX`/`drawOffsetY`), sort baseline (`sortOffsetY`, `getSortY()`, monotonic `drawId`), height (`elevation`, `z`, `zHeight`, `supportId`), optional ground `shadow` (`drawShadow()`), and optional static foreground `overhang` (an independently Y-sorted proxy for walk-under arches/shells). `getDrawPosition()` subtracts `elevation + z`; `drawShadow()` draws on `(x + offsetX, y + offsetY - elevation)` ignoring `z` and `drawOffset`.
-- Foot-centered characters (`Player`, `camoRed`) shift torso hurtboxes/hitboxes upward via `offsetY` (`Player.CHEST_OFFSET_Y`, `TORSO_OFFSET_Y`). Ranged projectiles launch at ground `(px, py)` with `z = -Player.CHEST_OFFSET_Y` and hitbox `offsetY = -self.z` so wall stops and Y-sorting stay on the ground plane while visual draw and hurtbox hits align at chest height.
+- Foot-centered characters (`Player`, NPCs) shift torso hurtboxes/hitboxes upward via `offsetY`: `Player.CHEST_OFFSET_Y` (`-3`) is measured from the body center, while `TORSO_OFFSET_Y` (`-7`) in `scantlings/npcs.lua` is measured from the ground-contact anchor and converted to body-relative by `soulFactory`. Ranged projectiles launch at ground `(px, py)` with `z = -Player.CHEST_OFFSET_Y` and hitbox `offsetY = -self.z` so wall stops and Y-sorting stay on the ground plane while visual draw and hurtbox hits align at chest height.
 - `Soul` tracks `previousX`/`previousY` for post-physics blocked-movement checks.
 
 ## Physics & Collision
 
 - Each `Realm` creates its own zero-gravity Box2D world.
-- `Vessel` owns `self.collider`; colliders are tagged (`"soul"`, `"husk"`, `"projectile"`, `"interactable"`).
+- `Vessel` owns `self.collider`; colliders are tagged (`"soul"`, `"husk"`, `"projectile"`, `"interactable"`, `"pushable"`).
 - Player and NPCs move via physics velocity; NPC AI validates motion in `postPhysicsUpdate`.
 - `Realm:update` order: step physics -> sync positions -> soul `postPhysicsUpdate` -> `Combat:resolve()` -> projectile `postPhysicsUpdate` (wall stops).
 - Fixture categories (`COLLISION_CATEGORY_*` in `src/constants.lua`): body fixtures use the default category; hitbox and hurtbox sensors only overlap each other. `Collision.queryCircleArea` skips sensors.
@@ -38,15 +38,17 @@ Vessel        collider, position sync, removal lifecycle, state delegation, Y-so
 
 - Damage uses massless Box2D sensor fixtures on their owner's body: `Hitbox` (circle or convex slash-arc sensor) and `HurtBox` (circle sensor).
 - `Combat` (one per `Realm`) records hitbox/hurtbox overlaps in `beginContact`/`endContact` during the physics step and applies hits in `Combat:resolve()` afterward. Never modify the Box2D world inside a contact callback.
-- A hit lands when: owner and target are active, target is neither the owner nor `hitbox.ignore`, teams differ (a team-less hitbox hits everyone), the hurtbox accepts the damage type, `target:canTakeDamage()`, `attacker:canDealDamage()` (stunned NPCs deal no contact damage), the hit-once rule allows it, and line of sight is clear when required.
+- A hit lands when: owner and target are active, target is neither the owner nor `hitbox.ignore`, teams differ (a team-less hitbox hits everyone), the hurtbox accepts the damage type, `attacker:canDealDamage()` (stunned NPCs deal no contact damage), the hit-once rule allows it, and line of sight is clear when required.
+- Damageable hurtboxes (`damageable ~= false`) also require `target:canTakeDamage()` and call `target:hurt(hit)`. Non-damageable hurtboxes (`damageable = false`, e.g., friendly NPCs) only accept `hitOnce` hitboxes (so enemy contact hitboxes do not shove them every frame) and call `target:nudge(hit)` with knockback scaled by `hurtbox.knockbackScale`.
 - Teams (`Damage.TEAMS`) live on the `Vessel` (`team`); hitboxes default to their owner's team and projectiles inherit their thrower's. Damage types (`Damage.TYPES`) describe damage kind only; hurtboxes may filter via `damageTypes`.
 - Contact hitboxes hit repeatedly while overlapping (gated by target i-frames). Melee swing and projectile hitboxes use `hitOnce`.
 
 ### Hit Feel
 
 - Hit feel lives in the damage source: `stunDuration` (NPCs enter `NpcHurtState`, suspending AI while knockback plays out, then stop dead and chase or idle) and `hitstopDuration`.
-- After each hit `Combat` decrees `Events.REALM_HIT_LANDED`; `Realm` freezes gameplay for hitstop (running only `Lens.update`) and adds light camera shake.
+- After each damaging hit `Combat` decrees `Events.REALM_HIT_LANDED`; `Realm` freezes gameplay for hitstop (running only `Lens.update`) and adds light camera shake.
 - Every `Soul:hurt` flashes the sprite white via `Soul:flash` / `GShaders.whiteout`.
+- Non-damageable `nudge` hits skip `Events.REALM_HIT_LANDED`, hitstop, camera shake, and white hit-flash; `Npc:nudge` enters `NpcHurtState` with a brief vertical hop (`z`) and turns to face the hit source when it lands.
 
 ### Weapons & Player Attack Flow
 

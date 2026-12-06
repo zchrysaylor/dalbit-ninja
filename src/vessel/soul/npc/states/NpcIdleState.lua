@@ -25,7 +25,8 @@ function NpcIdleState:enterState(opts)
     self.idleTimer = self.npc:getRandomIdleDuration()
 end
 
----Advance idle timing and transition AI npcs into chase or wander.
+---Advance idle timing and transition AI npcs into chase, returnHome (when displaced outside their
+---wander zone), or wander.
 ---@param dt number Delta time in seconds
 ---@return nil
 function NpcIdleState:update(dt)
@@ -40,7 +41,12 @@ function NpcIdleState:update(dt)
     if self.idleTimer > 0 then
         self.idleTimer = self.idleTimer - dt
     else
-        self.npc:changeState(NpcWanderState.STATE_NAME)
+        local x, y = self.npc:getPosition()
+        if self.npc:isOutsideWanderRadius(x, y) then
+            self.npc:changeState(NpcReturnState.STATE_NAME)
+        else
+            self.npc:changeState(NpcWanderState.STATE_NAME)
+        end
         return
     end
 end
