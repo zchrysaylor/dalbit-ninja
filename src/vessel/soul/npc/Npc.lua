@@ -234,6 +234,44 @@ function Npc:setChaseTarget(target)
     self.ai.chaseTarget = target
 end
 
+---Return whether a straight path from this Npc to `target` is unblocked by a cliff taller than `STEP_UP`.
+---Used while chasing across different elevations so NPCs give up instead of walking endlessly into a cliff wall.
+---@param target Vessel
+---@return boolean
+function Npc:canReachTargetElevation(target)
+    if math.abs((target.elevation or 0) - (self.elevation or 0)) <= STEP_UP then
+        return true
+    end
+
+    local fromBody = self.collider.body
+    local toBody = target.collider.body
+    local fromX, fromY = fromBody:getPosition()
+    local toX, toY = toBody:getPosition()
+    if fromX == toX and fromY == toY then
+        return true
+    end
+
+    local blocked = false
+    fromBody:getWorld():rayCast(fromX, fromY, toX, toY, function(fixture)
+        local body = fixture:getBody()
+        if body ~= fromBody and body ~= toBody and body:getType() == "static" and not fixture:isSensor() then
+            local meta = body:getUserData()
+            if type(meta) == "table" and meta.kind == "block" then
+                if Height.blockCollidesVessel(meta, self) then
+                    blocked = true
+                    return 0
+                end
+                return -1
+            end
+            blocked = true
+            return 0
+        end
+        return -1
+    end)
+
+    return not blocked
+end
+
 ---Return whether this Npc can currently detect its chase target.
 ---@return boolean
 function Npc:canDetectChaseTarget()
@@ -248,7 +286,11 @@ function Npc:canDetectChaseTarget()
     local targetX, targetY = target:getPosition()
     local detectionRadius = self.ai.detectionRadius or self.ai.wanderRadius
 
-    return Util.distanceSquared(targetX, targetY, npcX, npcY) <= detectionRadius * detectionRadius
+    if Util.distanceSquared(targetX, targetY, npcX, npcY) > detectionRadius * detectionRadius then
+        return false
+    end
+
+    return self:canReachTargetElevation(target)
 end
 
 ---Point this Npc toward its chase target and refresh its move vector.

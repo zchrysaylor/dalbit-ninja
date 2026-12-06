@@ -7,7 +7,8 @@ local HuskSpawner = {}
 ---@param obj HuskMapObject Tiled map object with at minimum `name`, `x`, and `y` fields
 ---@return Husk|nil husk The spawned Husk, or nil if the object type is unrecognized
 function HuskSpawner.spawn(physics, obj)
-    local scantling = HuskRegistry[obj.name]
+    local key = type(obj.id) == "string" and obj.id or obj.name
+    local scantling = HuskRegistry[key]
     if not scantling then
         return nil
     end

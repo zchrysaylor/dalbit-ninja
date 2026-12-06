@@ -28,11 +28,25 @@ local Projectile = {}
 Projectile.__index = Projectile
 setmetatable(Projectile, { __index = Husk })
 
----Return whether the collider is world geometry that should stop this projectile.
+---Return whether the collider is world geometry that should stop this projectile at its current flight height.
 ---@param collider collider
 ---@return boolean
 function Projectile:isStaticHitCollider(collider)
-    return collider.body:getType() == "static"
+    if collider.body:getType() ~= "static" then
+        return false
+    end
+
+    local meta = collider:getUserData()
+    if type(meta) == "table" and meta.kind == "block" then
+        local worldZ = Height.getWorldZ(self)
+        return worldZ >= meta.base and worldZ < meta.top
+    end
+
+    if collider.owner then
+        return Height.vesselsOverlapZ(self, collider.owner)
+    end
+
+    return true
 end
 
 ---Stop at the first wall or other static body in the projectile's hit radius.
@@ -108,7 +122,7 @@ function Projectile:init(def)
     self.destroyOnHit = def.destroyOnHit ~= false
     self.hitbox = Hitbox.new(self, {
         radius = self.hitRadius,
-        offsetY = -self.z,
+        offsetY = Player.CHEST_OFFSET_Y,
         damageSource = def.damageSource,
         ignore = def.owner,
         hitOnce = true,

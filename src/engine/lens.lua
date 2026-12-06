@@ -6,6 +6,8 @@ local lens = {}
 local CAMERA_STIFFNESS = 8
 local CAMERA_SETTLE_SCREEN_PIXELS = 1.5
 local CAMERA_STOPPED_SPEED = 0.01
+local ELEVATION_SMOOTH_SPEED = 10
+local ELEVATION_SETTLE_EPS = 0.05
 
 local SHAKE_DURATION = 0.1
 local SHAKE_INTENSITY = 2
@@ -14,6 +16,7 @@ local SHAKE_FADE_SPEED = 15
 
 local cam = HumpCamera()
 cam.smoother = HumpCamera.smooth.damped(CAMERA_STIFFNESS)
+local smoothedElevation = 0
 
 local shake = {
     time = 0,
@@ -49,17 +52,20 @@ end
 ---Clamp a camera center point so the viewport never exceeds map bounds.
 ---@param x number Camera center X in world pixels
 ---@param y number Camera center Y in world pixels
----@param map {width: number, height: number, tilewidth: number, tileheight: number} STI map bounds
+---@param map {width: number, height: number, tileWidth?: number, tileHeight?: number, tilewidth?: number, tileheight?: number, topOverhangPx?: number} Map bounds (MapData or STI)
 ---@return number clampedX
 ---@return number clampedY
 local function clampToMap(x, y, map)
-    local mapWidth = map.width * map.tilewidth
-    local mapHeight = map.height * map.tileheight
+    local tileW = map.tileWidth or map.tilewidth
+    local tileH = map.tileHeight or map.tileheight
+    local mapWidth = map.width * tileW
+    local mapHeight = map.height * tileH
+    local topOverhang = map.topOverhangPx or 0
     local halfViewW = View.getWidth() / (2 * cam.scale)
     local halfViewH = View.getHeight() / (2 * cam.scale)
     local minX = halfViewW
     local maxX = mapWidth - halfViewW
-    local minY = halfViewH
+    local minY = halfViewH - topOverhang
     local maxY = mapHeight - halfViewH
     local clampedX = x
     local clampedY = y
@@ -71,7 +77,7 @@ local function clampToMap(x, y, map)
     end
 
     if minY > maxY then
-        clampedY = mapHeight / 2
+        clampedY = (mapHeight - topOverhang) / 2
     else
         clampedY = math.max(minY, math.min(maxY, clampedY))
     end
@@ -107,15 +113,27 @@ end
 ---Accounts for the current zoom level when computing clamp boundaries.
 ---Should be called every frame before drawing, including during fades.
 ---@param player Soul Entity with x and y fields representing its center position
----@param map {width: number, height: number, tilewidth: number, tileheight: number} STI map bounds
+---@param map {width: number, height: number, tileWidth?: number, tileHeight?: number, tilewidth?: number, tileheight?: number, topOverhangPx?: number} Map bounds (MapData or STI)
+---@param dt? number Delta time in seconds for elevation smoothing (defaults to `love.timer.getDelta()`).
 ---@return nil
-function lens.follow(player, map)
-    local targetX, targetY = clampToMap(player.x, player.y - player.elevation, map)
+function lens.follow(player, map, dt)
+    local targetElev = player.elevation or 0
+    local stepDt = dt or love.timer.getDelta()
+    local elevDiff = targetElev - smoothedElevation
+    if math.abs(elevDiff) <= ELEVATION_SETTLE_EPS then
+        smoothedElevation = targetElev
+    else
+        smoothedElevation = smoothedElevation + elevDiff * (1 - math.exp(-ELEVATION_SMOOTH_SPEED * stepDt))
+    end
+
+    local targetX, targetY = clampToMap(player.x, player.y - smoothedElevation, map)
     local dx = targetX - cam.x
     local dy = targetY - cam.y
     local settleDistance = CAMERA_SETTLE_SCREEN_PIXELS / cam.scale
 
-    if isPlayerStopped(player) and dx * dx + dy * dy <= settleDistance * settleDistance then
+    if isPlayerStopped(player) and math.abs(targetElev - smoothedElevation) <= ELEVATION_SETTLE_EPS
+        and dx * dx + dy * dy <= settleDistance * settleDistance
+    then
         return
     end
 
@@ -124,10 +142,11 @@ end
 
 ---Snap the camera immediately to the clamped target position.
 ---@param player Soul Entity with x and y fields representing its center position
----@param map {width: number, height: number, tilewidth: number, tileheight: number} STI map bounds
+---@param map {width: number, height: number, tileWidth?: number, tileHeight?: number, tilewidth?: number, tileheight?: number, topOverhangPx?: number} Map bounds (MapData or STI)
 ---@return nil
 function lens.snapTo(player, map)
-    local targetX, targetY = clampToMap(player.x, player.y - player.elevation, map)
+    smoothedElevation = player.elevation or 0
+    local targetX, targetY = clampToMap(player.x, player.y - smoothedElevation, map)
     cam:lookAt(targetX, targetY)
 end
 
@@ -202,6 +221,19 @@ function lens.update(dt)
             shake.offsetX = 0
         end
     end
+end
+
+---Return the camera's visible world-space bounds `(minX, minY, maxX, maxY)`.
+---@return number minX
+---@return number minY
+---@return number maxX
+---@return number maxY
+function lens.getVisibleBounds()
+    local w = View.getWidth()
+    local h = View.getHeight()
+    local minX, minY = cam:worldCoords(0, 0, 0, 0, w, h)
+    local maxX, maxY = cam:worldCoords(w, h, 0, 0, w, h)
+    return minX, minY, maxX, maxY
 end
 
 ---Set the camera zoom level. Values greater than 1 zoom in; less than 1 zoom out.

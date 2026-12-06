@@ -196,6 +196,8 @@ function Soul:init(def)
     local vesselDef = Util.shallowCopy(def)
     -- TODO: assert that soul is required when passing custom tag or always append soul to def
     vesselDef.tags = def.tags or { "soul" }
+    -- Characters physically occupy 14px vertically so they fit under 16px bridges and miss melee across 2-step (16px) ledges.
+    vesselDef.zHeight = def.zHeight or 14
     Vessel.init(self, vesselDef)
 
     self.previousX = def.x

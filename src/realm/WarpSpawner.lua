@@ -18,7 +18,8 @@ function WarpSpawner.spawn(physics, obj)
     -- TODO: refactor to use custom tags (can also control bodyType by tag?)
     -- store metadata on love.physics body
     warp:setUserData({
-        name = obj.name,
+        name = type(obj.id) == "string" and obj.id or obj.name,
+        apex = obj.apex or 0,
         isWarp = true,
     })
 

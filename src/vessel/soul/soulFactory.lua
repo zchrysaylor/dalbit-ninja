@@ -3,7 +3,7 @@
 ---in `SoulScantlingSpec` (`sortOffsetY`, `shadow.offsetY`, `hurtbox.offsetY`, `hitbox.offsetY`)
 ---are measured relative to `(obj.x, obj.y)`, and `getSortY() == obj.y` unless `sortOffsetY` overrides it.
 
----@alias SoulMapObject {name: string, x: number, y: number}
+---@alias SoulMapObject {name?: string, id?: string, x: number, y: number, apex?: integer, elevation?: number}
 
 ---@class SoulSpawnContext
 ---@field physics physics Physics instance used to create Soul colliders.
@@ -162,6 +162,7 @@ function soulFactory.define(spec)
                 originX = originX,
                 originY = originY,
                 sortOffsetY = (spec.sortOffsetY or 0) - bodyOffsetY,
+                elevation = obj.elevation or ((obj.apex or 0) * TILE_Z),
                 speed = spec.speed,
                 direction = spec.direction,
                 spriteSheet = sprite,

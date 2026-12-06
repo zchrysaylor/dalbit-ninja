@@ -73,11 +73,14 @@ function Combat:endContact(fixtureA, fixtureB)
     end
 end
 
----Return whether no static, solid geometry lies between two bodies.
+---Return whether no static, solid geometry blocks a line between two bodies at `sightZ`.
+---Block colliders only obstruct sight when their `[base, top)` interval contains `sightZ`;
+---non-block static walls always obstruct sight.
 ---@param fromBody love.Body
 ---@param toBody love.Body
+---@param sightZ? number Height in pixels of the sight ray (defaults to `nil`, where all static fixtures block).
 ---@return boolean
-function Combat:hasLineOfSight(fromBody, toBody)
+function Combat:hasLineOfSight(fromBody, toBody, sightZ)
     local fromX, fromY = fromBody:getPosition()
     local toX, toY = toBody:getPosition()
     if fromX == toX and fromY == toY then
@@ -88,6 +91,14 @@ function Combat:hasLineOfSight(fromBody, toBody)
     self.world:rayCast(fromX, fromY, toX, toY, function(fixture)
         local body = fixture:getBody()
         if body ~= fromBody and body ~= toBody and body:getType() == "static" and not fixture:isSensor() then
+            local meta = body:getUserData()
+            if sightZ ~= nil and type(meta) == "table" and meta.kind == "block" then
+                if meta.base <= sightZ and sightZ < meta.top then
+                    blocked = true
+                    return 0
+                end
+                return -1
+            end
             blocked = true
             return 0
         end
@@ -144,8 +155,15 @@ function Combat:canHit(hitbox, hurtbox)
         return false
     end
 
-    if hitbox.requiresLineOfSight and not self:hasLineOfSight(attacker.collider.body, target.collider.body) then
+    if not Height.vesselsOverlapZ(attacker, target) then
         return false
+    end
+
+    if hitbox.requiresLineOfSight then
+        local sightZ = math.min(Height.getWorldZ(attacker), Height.getWorldZ(target)) + 6
+        if not self:hasLineOfSight(attacker.collider.body, target.collider.body, sightZ) then
+            return false
+        end
     end
 
     return true
@@ -214,6 +232,8 @@ function Combat.new(world)
         self:beginContact(fixtureA, fixtureB)
     end, function(fixtureA, fixtureB)
         self:endContact(fixtureA, fixtureB)
+    end, function(fixtureA, fixtureB, contact)
+        Height.preSolve(fixtureA, fixtureB, contact)
     end)
 
     return self

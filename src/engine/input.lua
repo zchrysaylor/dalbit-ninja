@@ -24,6 +24,7 @@ input.CONTEXT = {
 input.ACTION = {
     -- gameplay
     INTERACT = "interact",
+    JUMP = "jump",
     TOGGLE_MENU = "toggle_menu",
     PRIMARY_ATTACK = "primary_attack",
     SECONDARY_ATTACK = "secondary_attack",
@@ -51,6 +52,7 @@ local CONTEXT_BINDINGS = {
     [input.CONTEXT.GAMEPLAY] = {
         keys = {
             [KEY_INTERACT] = input.ACTION.INTERACT,
+            [KEY_JUMP] = input.ACTION.JUMP,
             [KEY_MENU] = input.ACTION.TOGGLE_MENU,
             [KEY_SECONDARY_ATTACK] = input.ACTION.SECONDARY_ATTACK,
             [KEY_SECONDARY_ATTACK_ALT] = input.ACTION.SECONDARY_ATTACK,

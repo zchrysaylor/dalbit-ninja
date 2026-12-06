@@ -61,6 +61,8 @@ function PlayState:handleInput(action, phase)
     local player = self.realm.player
     if action == Input.ACTION.INTERACT then
         player:interact()
+    elseif action == Input.ACTION.JUMP then
+        player:jump()
     elseif isAttack then
         if phase == Input.PHASE.RELEASED then
             player:releaseWeaponSlot(action)
@@ -94,7 +96,8 @@ function PlayState.new()
     self.inputContext = Input.CONTEXT.GAMEPLAY
 
     self.realm = Realm.new()
-    self.realm:loadMap("map-start", self.realm.player.x, self.realm.player.y)
+    -- Temporarily spawn into the custom tilemap test room while developing Milestone 2/3.
+    self.realm:loadMap("test-plateau")
 
     return self
 end

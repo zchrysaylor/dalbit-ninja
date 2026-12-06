@@ -422,7 +422,9 @@ function scenario.start(name)
     run.realm = realm
     realm:loadMap(ARENA_MAP)
     local map = realm.map
-    scenario.place(realm.player, map.width * map.tilewidth / 2, map.height * map.tileheight / 2)
+    local tileW = map.tileWidth or map.tilewidth
+    local tileH = map.tileHeight or map.tileheight
+    scenario.place(realm.player, map.width * tileW / 2, map.height * tileH / 2)
     Lens.snapTo(realm.player, map)
     -- pin both screen and world cursors so the real mouse never steers the player or hovers UI
     Input.setVirtualMousePosition(0, 0)

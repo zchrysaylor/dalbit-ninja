@@ -1,0 +1,312 @@
+---Single atlas registry for custom tilemaps.
+---Maps semantic tile names (caps, walls, ground) and sticker IDs to `love.Image` and `love.Quad`s,
+---and maps block `(type, variant)` pairs to their cap and wall tilesets.
+
+---@class TileAtlasSet
+---@field id string Unique tileset ID (e.g. `"cap.sod"`, `"wall.clay"`).
+---@field order integer Stable numeric sort ID used as a batching tie-breaker.
+---@field image love.Image Backing texture atlas.
+---@field tileWidth integer Tile quad width in pixels.
+---@field tileHeight integer Tile quad height in pixels.
+---@field hasSouthLip boolean True when `capSW/capS/capSE/capVS` are transparent overhanging lips placed at `row + 1`.
+---@field wallTuck integer Extra pixels to tuck the top wall row behind the south cap edge (e.g. 1 for caps with a 1px transparent bottom margin).
+---@field quads table<string, love.Quad> Semantic tile name -> quad.
+
+---@class BlockMaterial
+---@field capTileset string Cap tileset ID in `TileAtlas`.
+---@field wallTileset string Wall tileset ID in `TileAtlas`.
+
+---@class StickerDef
+---@field id string Sticker sprite ID.
+---@field tileset string Backing tileset ID.
+---@field image love.Image Backing texture atlas.
+---@field quad love.Quad Quad within `image`.
+---@field width integer Drawn width in pixels.
+---@field height integer Drawn height in pixels.
+
+---@class tileAtlas
+local tileAtlas = {}
+
+local TILE_SIZE = 16
+
+---@type table<string, TileAtlasSet>
+local tilesets = {}
+---@type table<string, table<integer, BlockMaterial>>
+local materials = {}
+---@type table<string, StickerDef>
+local stickers = {}
+local nextTilesetOrder = 0
+local initialized = false
+
+---Build a `TileAtlasSet` from a 1-based `(col, row)` coordinate map on a `GArt` image.
+---@param id string
+---@param artKey string Key in `GArt`.
+---@param slots table<string, integer[]> Map of semantic tile name -> `{ col, row }` (1-based).
+---@param opts? {tileWidth?: integer, tileHeight?: integer, marginX?: integer, marginY?: integer, hasSouthLip?: boolean, wallTuck?: integer}
+---@return TileAtlasSet
+local function registerTileset(id, artKey, slots, opts)
+    opts = opts or {}
+    local image = assert(GArt[artKey], "Missing tileset image in GArt: " .. artKey)
+    local imgW, imgH = image:getDimensions()
+    local tileW = opts.tileWidth or TILE_SIZE
+    local tileH = opts.tileHeight or TILE_SIZE
+    local marginX = opts.marginX or 0
+    local marginY = opts.marginY or 0
+
+    local quads = {}
+    for name, coord in pairs(slots) do
+        local col, row = coord[1], coord[2]
+        local px = marginX + (col - 1) * tileW
+        local py = marginY + (row - 1) * tileH
+        assert(
+            px >= 0 and py >= 0 and px + tileW <= imgW and py + tileH <= imgH,
+            string.format("Tile '%s' (%d,%d) out of bounds for tileset '%s' (%dx%d)", name, col, row, id, imgW, imgH)
+        )
+        quads[name] = love.graphics.newQuad(px, py, tileW, tileH, imgW, imgH)
+    end
+
+    nextTilesetOrder = nextTilesetOrder + 1
+    local set = {
+        id = id,
+        order = nextTilesetOrder,
+        image = image,
+        tileWidth = tileW,
+        tileHeight = tileH,
+        hasSouthLip = opts.hasSouthLip == true,
+        wallTuck = opts.wallTuck or 0,
+        quads = quads,
+    }
+    tilesets[id] = set
+    return set
+end
+
+---Register a sticker referencing a named tile in an already-registered tileset.
+---@param id string
+---@param tilesetId string
+---@param tileName string
+---@return nil
+local function registerSticker(id, tilesetId, tileName)
+    local set = assert(tilesets[tilesetId], "Unknown sticker tileset: " .. tilesetId)
+    local quad = assert(set.quads[tileName], "Unknown sticker tile '" .. tileName .. "' in " .. tilesetId)
+    stickers[id] = {
+        id = id,
+        tileset = tilesetId,
+        image = set.image,
+        quad = quad,
+        width = set.tileWidth,
+        height = set.tileHeight,
+    }
+end
+
+---Register all built-in tilesets, materials, and stickers once `GArt` is loaded.
+---@return nil
+local function ensureInitialized()
+    if initialized then
+        return
+    end
+    initialized = true
+
+    -- Grass caps from art/tiles/field.png (light grass: rows 4..6, dark grass: rows 7..9).
+    -- field.png leaves a 1px transparent bottom margin on its south edge, so `wallTuck = 1`
+    -- lets the cliff wall sit seamlessly behind the overhanging grass edge.
+    registerTileset("cap.sod", "tiles-field", {
+        capNW = { 1, 4 },
+        capN = { 2, 4 },
+        capNE = { 3, 4 },
+        capW = { 1, 5 },
+        capX = { 2, 5 },
+        capE = { 3, 5 },
+        capSW = { 1, 6 },
+        capS = { 2, 6 },
+        capSE = { 3, 6 },
+        -- Fallback 1-wide / 1-tall slots until dedicated grass strip art is authored
+        capVN = { 2, 4 },
+        capVX = { 2, 5 },
+        capVS = { 2, 6 },
+        capHW = { 1, 4 },
+        capHX = { 2, 4 },
+        capHE = { 3, 4 },
+        capSolo = { 2, 4 },
+    }, { wallTuck = 1 })
+
+    registerTileset("cap.sodDark", "tiles-field", {
+        capNW = { 1, 7 },
+        capN = { 2, 7 },
+        capNE = { 3, 7 },
+        capW = { 1, 8 },
+        capX = { 2, 8 },
+        capE = { 3, 8 },
+        capSW = { 1, 9 },
+        capS = { 2, 9 },
+        capSE = { 3, 9 },
+        capVN = { 2, 7 },
+        capVX = { 2, 8 },
+        capVS = { 2, 9 },
+        capHW = { 1, 7 },
+        capHX = { 2, 7 },
+        capHE = { 3, 7 },
+        capSolo = { 2, 7 },
+    }, { wallTuck = 1 })
+
+    -- Clay/tan plateau caps and cliff walls from art/tiles/relief.png (rows 6..8)
+    registerTileset("cap.clay", "tiles-relief", {
+        capNW = { 2, 6 },
+        capN = { 3, 6 },
+        capNE = { 4, 6 },
+        capW = { 2, 7 },
+        capX = { 3, 7 },
+        capE = { 4, 7 },
+        capSW = { 2, 7 },
+        capS = { 3, 7 },
+        capSE = { 4, 7 },
+        capVN = { 1, 6 },
+        capVX = { 1, 7 },
+        capVS = { 1, 7 },
+        capHW = { 2, 6 },
+        capHX = { 3, 6 },
+        capHE = { 4, 6 },
+        capSolo = { 1, 6 },
+    })
+
+    registerTileset("wall.clay", "tiles-relief", {
+        -- relief.png has no dedicated 1-wide tall wall with both outlines; col 10 is the closest placeholder.
+        wallV = { 10, 7 },
+        wallW = { 5, 7 },
+        wallX = { 6, 7 },
+        wallE = { 7, 7 },
+        wallVB = { 10, 8 },
+        wallBW = { 5, 8 },
+        wallBX = { 6, 8 },
+        wallBE = { 7, 8 },
+    })
+
+    -- Snow/stone plateau caps and cliff walls from art/tiles/relief.png (rows 1..3)
+    registerTileset("cap.stone", "tiles-relief", {
+        capNW = { 2, 1 },
+        capN = { 3, 1 },
+        capNE = { 4, 1 },
+        capW = { 2, 2 },
+        capX = { 3, 2 },
+        capE = { 4, 2 },
+        capSW = { 2, 2 },
+        capS = { 3, 2 },
+        capSE = { 4, 2 },
+        capVN = { 1, 1 },
+        capVX = { 1, 2 },
+        capVS = { 1, 2 },
+        capHW = { 2, 1 },
+        capHX = { 3, 1 },
+        capHE = { 4, 1 },
+        capSolo = { 1, 1 },
+    })
+
+    registerTileset("wall.stone", "tiles-relief", {
+        wallV = { 10, 2 },
+        wallW = { 5, 2 },
+        wallX = { 6, 2 },
+        wallE = { 7, 2 },
+        wallVB = { 10, 3 },
+        wallBW = { 5, 3 },
+        wallBX = { 6, 3 },
+        wallBE = { 7, 3 },
+    })
+
+    -- Transparent surface detail decals from art/tiles/floor-detail.png
+    registerTileset("sticker.detail", "tiles-floor-detail", {
+        twigs = { 1, 1 },
+        chips = { 2, 1 },
+        daisy = { 3, 1 },
+        specks = { 4, 1 },
+        stones = { 5, 1 },
+        sticks = { 8, 1 },
+        dirtPatch = { 10, 1 },
+        bone = { 15, 1 },
+        pebbles = { 1, 2 },
+        tuft1 = { 1, 3 },
+        tuft2 = { 2, 3 },
+        tuft3 = { 3, 3 },
+        grassPatch = { 4, 3 },
+        leaves = { 5, 3 },
+        flowers = { 6, 3 },
+        sprout = { 7, 3 },
+        clover = { 8, 3 },
+    })
+
+    local detailStickers = {
+        "twigs",
+        "chips",
+        "daisy",
+        "specks",
+        "stones",
+        "sticks",
+        "dirtPatch",
+        "bone",
+        "pebbles",
+        "tuft1",
+        "tuft2",
+        "tuft3",
+        "grassPatch",
+        "leaves",
+        "flowers",
+        "sprout",
+        "clover",
+    }
+    for i = 1, #detailStickers do
+        local name = detailStickers[i]
+        registerSticker(name, "sticker.detail", name)
+    end
+
+    -- Block materials: (type, variant) -> cap & wall tilesets
+    materials["sod"] = {
+        [1] = { capTileset = "cap.sod", wallTileset = "wall.clay" },
+        [2] = { capTileset = "cap.sodDark", wallTileset = "wall.clay" },
+    }
+    materials["clay"] = {
+        [1] = { capTileset = "cap.clay", wallTileset = "wall.clay" },
+    }
+    materials["stone"] = {
+        [1] = { capTileset = "cap.stone", wallTileset = "wall.stone" },
+    }
+end
+
+---Return the registered `TileAtlasSet` for `tilesetId`.
+---@param tilesetId string
+---@return TileAtlasSet
+function tileAtlas.getTileset(tilesetId)
+    ensureInitialized()
+    return assert(tilesets[tilesetId], "Unknown tileset: " .. tostring(tilesetId))
+end
+
+---Return the `Quad` and `Image` for `(tilesetId, tileName)`.
+---@param tilesetId string
+---@param tileName string
+---@return love.Quad quad
+---@return love.Image image
+function tileAtlas.getQuad(tilesetId, tileName)
+    local set = tileAtlas.getTileset(tilesetId)
+    local quad = assert(
+        set.quads[tileName],
+        string.format("Unknown tile '%s' in tileset '%s'", tostring(tileName), tostring(tilesetId))
+    )
+    return quad, set.image
+end
+
+---Return the `BlockMaterial` for `(blockType, variant)` (falling back to variant 1).
+---@param blockType string
+---@param variant? integer
+---@return BlockMaterial
+function tileAtlas.getMaterial(blockType, variant)
+    ensureInitialized()
+    local variants = assert(materials[blockType], "Unknown block material: " .. tostring(blockType))
+    return variants[variant or 1] or variants[1]
+end
+
+---Return the `StickerDef` for `spriteId`.
+---@param spriteId string
+---@return StickerDef
+function tileAtlas.getSticker(spriteId)
+    ensureInitialized()
+    return assert(stickers[spriteId], "Unknown sticker sprite: " .. tostring(spriteId))
+end
+
+return tileAtlas

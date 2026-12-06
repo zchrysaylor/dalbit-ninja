@@ -90,6 +90,8 @@
 ---@field drawId integer Monotonic creation ID for deterministic depth tie-breaking.
 ---@field elevation number Height in pixels of the supporting surface.
 ---@field z number Height in pixels above `elevation`.
+---@field vz number Vertical velocity in pixels/sec while airborne.
+---@field isAirborne boolean True while gravity controls `z` (jumping or falling off a ledge).
 ---@field zHeight number Physical vertical height in pixels.
 ---@field supportId? integer Supporting surface or cluster ID, or nil on ground.
 ---@field shadow? VesselShadow Optional normalized ground shadow.
@@ -384,6 +386,8 @@ function Vessel:init(def)
     self.drawId = nextDrawId
     self.elevation = def.elevation or 0
     self.z = def.z or 0
+    self.vz = 0
+    self.isAirborne = false
     self.zHeight = def.zHeight or def.height
     self.supportId = def.supportId
     if def.shadow then

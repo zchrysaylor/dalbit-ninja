@@ -260,7 +260,9 @@ end
 function Player:getAimVector()
     local mouseX, mouseY = Lens.getMouseWorldPosition()
     local px, py = self:getPosition()
-    local dx, dy = mouseX - px, mouseY - (py + Player.CHEST_OFFSET_Y)
+    -- Unproject cursor onto the player's current height plane.
+    local aimY = mouseY + Height.getWorldZ(self)
+    local dx, dy = mouseX - px, aimY - (py + Player.CHEST_OFFSET_Y)
     local length = math.sqrt(dx * dx + dy * dy)
     if length == 0 then
         local facing = FACING_OFFSETS[self.direction or "down"] or FACING_OFFSETS.down
@@ -342,6 +344,16 @@ function Player:isAiming()
     return self.aim ~= nil and self.aim.heldTime >= AIM_HOLD_THRESHOLD
 end
 
+---Launch the player into a jump when grounded and able to act.
+---@return boolean jumped
+function Player:jump()
+    if not self:canAct() then
+        return false
+    end
+
+    return Height.jump(self)
+end
+
 ---Query nearby interactables in front of the player's persisted facing direction.
 ---@return nil
 function Player:interact()
@@ -356,7 +368,10 @@ function Player:interact()
     local x = px + offX
     local y = py + offY
     local interactables = Collision.queryCircleArea(world, x, y, INTERACT_RADIUS, function(collider)
-        return collider:hasTag("interactable")
+        if not collider:hasTag("interactable") then
+            return false
+        end
+        return not collider.owner or Height.vesselsOverlapZ(self, collider.owner)
     end)
 
     for _, c in ipairs(interactables) do
@@ -445,7 +460,8 @@ function Player:fireRangedWeapon(weaponName, dirX, dirY)
         weaponName = weaponName,
         x = px,
         y = py,
-        z = -Player.CHEST_OFFSET_Y,
+        elevation = self.elevation,
+        z = self.z - Player.CHEST_OFFSET_Y,
         dirX = dirX,
         dirY = dirY,
         owner = self,

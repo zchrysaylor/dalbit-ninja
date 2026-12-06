@@ -3,14 +3,18 @@
 ---@field world love.World Box2D physics world (zero gravity, top-down)
 ---@field physics physics Physics instance wrapping self.world
 ---@field combat Combat Hitbox/hurtbox resolver; owns self.world's contact callbacks
----@field map table STI map instance (or empty table before first load)
----@field walls collider[] Static wall colliders for the current map
+---@field map table Active map (`MapData` for custom maps, STI table for legacy Tiled maps, or empty before load)
+---@field mapData MapData? Authoritative custom tilemap store when a custom map is loaded
+---@field compiledMap CompiledMap? Latest output of `MapCompiler.compile(self.mapData)`
+---@field walls collider[] Static wall/barrier colliders for the current map
+---@field blockColliders collider[] Static z-ranged block colliders compiled from `self.mapData`
 ---@field warps collider[] Warp-trigger colliders for the current map
 ---@field souls Soul[] Souls spawned from the current map's soul layer
 ---@field husks Husk[] Husks spawned from the current map's husk layer
 ---@field projectiles Projectile[] Active projectiles in the current realm
 ---@field player Player The player entity (persists across map loads)
----@field depthSort depthSort Reusable Y-depth sorter for world Vessels
+---@field depthSort depthSort Reusable Y-depth sorter for world Vessels on legacy STI maps
+---@field tileRenderer TileRenderer Height-aware tile and Vessel renderer for custom maps
 ---@field heraldGroup HeraldMuster Realm-scoped event subscriptions.
 ---@field hitstopTimer number Seconds left of the post-hit freeze; the world does not advance meanwhile.
 local Realm = {}
@@ -21,18 +25,115 @@ local IMPACT_SHAKE_DURATION = 0.1
 local IMPACT_SHAKE_INTENSITY = 1
 local IMPACT_SHAKE_SPEED = 0.02
 
----Load a Tiled map by name, destroying all existing map entities first.
----Spawns walls, warps, and soul entities from the map's object layers.
+---Refresh a single Vessel's `supportId` against the currently compiled custom map.
+---@param vessel? Vessel
+---@return nil
+function Realm:refreshVesselSupport(vessel)
+    if not vessel or vessel:isRemoved() then
+        return
+    end
+    if not self.mapData or vessel.elevation <= 0 then
+        vessel.supportId = nil
+        return
+    end
+
+    local col, row = self.mapData:worldToCell(vessel.x, vessel.y)
+    local maxApex = math.floor((vessel.elevation + vessel.z) / TILE_Z)
+    local apex, clusterId = self.mapData:surfaceAt(col, row, maxApex)
+    if apex * TILE_Z == vessel.elevation then
+        vessel.supportId = clusterId
+    else
+        vessel.supportId = nil
+    end
+end
+
+---Compile `self.mapData`, rebuild z-ranged block colliders and static render batches,
+---and refresh every live Vessel's `supportId`.
+---@return nil
+function Realm:rebuildMap()
+    assert(self.mapData, "Realm:rebuildMap requires a loaded MapData")
+
+    local compiled = MapCompiler.compile(self.mapData)
+    self.compiledMap = compiled
+    self.mapData:setSurfaceClusterIds(compiled.surfaceClusterIds)
+    self.mapData.topOverhangPx = compiled.topOverhangPx
+
+    WallSpawner.destroyAll(self.blockColliders)
+    self.blockColliders = {}
+    for i = 1, #compiled.colliders do
+        self.blockColliders[i] = WallSpawner.spawnBlock(self.physics, compiled.colliders[i])
+    end
+
+    self.tileRenderer:build(compiled)
+
+    self:refreshVesselSupport(self.player)
+    for i = 1, #self.husks do
+        self:refreshVesselSupport(self.husks[i])
+    end
+    for i = 1, #self.souls do
+        self:refreshVesselSupport(self.souls[i])
+    end
+    for i = 1, #self.projectiles do
+        self:refreshVesselSupport(self.projectiles[i])
+    end
+end
+
+---Load a map by name (custom `MapData` format or legacy Tiled/STI format), destroying existing map entities first.
+---Spawns walls/barriers, warps, souls, and husks from the map definition.
 ---If destination coordinates are provided, teleports the player's physics body to that position.
----@param mapName string Filename stem under maps/ (e.g. "map-start")
+---@param mapName string Filename stem under maps/ (e.g. "map-start", "test-plateau")
 ---@param destX? number Player spawn X in pixels (optional)
 ---@param destY? number Player spawn Y in pixels (optional)
+---@param destApex? integer Player spawn surface height in `TILE_Z` steps (optional, custom maps)
 ---@return nil
-function Realm:loadMap(mapName, destX, destY)
+function Realm:loadMap(mapName, destX, destY, destApex)
     self:destroyAll()
 
     -- TODO: capture loaded map for save state
     -- loadedMap = mapName
+
+    local raw = MapData.loadRaw(mapName)
+    if MapData.isCustomMapTable(raw) then
+        self.mapData = MapData.new(raw, mapName)
+        self.map = self.mapData
+
+        local spawns = self.mapData.spawns
+        for i = 1, #spawns.barriers do
+            self.walls[#self.walls + 1] = WallSpawner.spawn(self.physics, spawns.barriers[i])
+        end
+        for i = 1, #spawns.warps do
+            self.warps[#self.warps + 1] = WarpSpawner.spawn(self.physics, spawns.warps[i])
+        end
+        for i = 1, #spawns.souls do
+            local soul = SoulSpawner.spawn(self.physics, self.player, spawns.souls[i])
+            if soul then
+                self.souls[#self.souls + 1] = soul
+            end
+        end
+        for i = 1, #spawns.husks do
+            local husk = HuskSpawner.spawn(self.physics, spawns.husks[i])
+            if husk then
+                self.husks[#self.husks + 1] = husk
+            end
+        end
+
+        local spawnX = destX or self.mapData.defaultSpawn.x
+        local spawnY = destY or self.mapData.defaultSpawn.y
+        local spawnApex = destApex or ((destX and destY) and 0 or (self.mapData.defaultSpawn.apex or 0))
+        self.player:setPosition(spawnX, spawnY)
+        self.player:syncPosition()
+        self.player.elevation = spawnApex * TILE_Z
+        self.player.z = 0
+        self.player.vz = 0
+        self.player.isAirborne = false
+        self.player.supportId = nil
+        self.player:setLinearVelocity(0, 0)
+        self.player:changeState(PlayerIdleState.STATE_NAME)
+
+        self:rebuildMap()
+        Lens.snapTo(self.player, self.map)
+        return
+    end
 
     self.map = Tiled("maps/" .. mapName .. ".lua")
 
@@ -67,6 +168,12 @@ function Realm:loadMap(mapName, destX, destY)
             end
         end
     end
+
+    self.player.elevation = 0
+    self.player.z = 0
+    self.player.vz = 0
+    self.player.isAirborne = false
+    self.player.supportId = nil
 
     -- spawn the player in idle state with zero velocity
     if destX and destY then
@@ -148,10 +255,12 @@ function Realm:update(dt)
 
     self.player:update(dt)
     self.player:updateDamageTimers(dt)
+    Height.updateVertical(self.player, dt, self.mapData)
 
     for _, soul in pairs(self.souls) do
         soul:capturePreviousPosition()
         soul:update(dt)
+        Height.updateVertical(soul, dt, self.mapData)
     end
 
     for _, husk in pairs(self.husks) do
@@ -165,13 +274,17 @@ function Realm:update(dt)
     self.world:update(dt)
 
     self.player:syncPosition()
+    Height.updateFooting(self.player, self.mapData)
+
     for _, soul in pairs(self.souls) do
         soul:syncPosition()
+        Height.updateFooting(soul, self.mapData)
         soul:postPhysicsUpdate(dt)
     end
 
     for _, projectile in pairs(self.projectiles) do
         projectile:syncPosition()
+        Height.updateProjectileSurface(projectile, self.mapData)
     end
 
     -- Apply hitbox/hurtbox overlaps recorded during the physics step, after positions are synced
@@ -183,7 +296,7 @@ function Realm:update(dt)
         projectile:postPhysicsUpdate(dt)
     end
 
-    Lens.follow(self.player, self.map)
+    Lens.follow(self.player, self.map, dt)
     Lens.update(dt)
 
     self:checkWarps()
@@ -221,21 +334,32 @@ function Realm:draw()
     love.graphics.clear(self.bgColor)
     Lens.attach(0, 0, View.getWidth(), View.getHeight(), true)
 
-    -- Ground tile layers (always below entities)
-    self:drawTileLayer("base")
-    self:drawTileLayer("ground")
-    self:drawTileLayer("building")
+    if self.mapData then
+        local minX, minY, maxX, maxY = Lens.getVisibleBounds()
+        self.tileRenderer:draw(self, minX, minY, maxX, maxY)
 
-    -- Main Y-sorted gameplay pass (player, husks, souls, projectiles)
-    self:drawVessels()
+        if Debug.showColliders then
+            Debug.drawAll(self.world, 0.7)
+            local entries, count = self.tileRenderer:getMergedEntries()
+            Debug.drawSortInspector(entries, count, 0.9)
+        end
+    else
+        -- Ground tile layers (always below entities)
+        self:drawTileLayer("base")
+        self:drawTileLayer("ground")
+        self:drawTileLayer("building")
 
-    -- Overhead tile layer (always above walking entities)
-    self:drawTileLayer("overhead")
+        -- Main Y-sorted gameplay pass (player, husks, souls, projectiles)
+        self:drawVessels()
 
-    -- Draw collision borders and Y-sort baselines for debugging
-    if Debug.showColliders then
-        Debug.drawAll(self.world, 0.7)
-        Debug.drawSortBaselines(self.depthSort:getEntries(), 0.9)
+        -- Overhead tile layer (always above walking entities)
+        self:drawTileLayer("overhead")
+
+        -- Draw collision borders and Y-sort baselines for debugging
+        if Debug.showColliders then
+            Debug.drawAll(self.world, 0.7)
+            Debug.drawSortBaselines(self.depthSort:getEntries(), 0.9)
+        end
     end
 
     Lens.detach()
@@ -246,6 +370,9 @@ end
 function Realm:destroyAll()
     WallSpawner.destroyAll(self.walls)
     self.walls = {}
+
+    WallSpawner.destroyAll(self.blockColliders)
+    self.blockColliders = {}
 
     WarpSpawner.destroyAll(self.warps)
     self.warps = {}
@@ -260,6 +387,9 @@ function Realm:destroyAll()
     self.projectiles = {}
 
     self.depthSort:clear()
+    self.tileRenderer:clear()
+    self.mapData = nil
+    self.compiledMap = nil
     self.map = {}
 end
 
@@ -287,12 +417,16 @@ function Realm.new()
     self.combat = Combat.new(self.world)
 
     self.map = {}
+    self.mapData = nil
+    self.compiledMap = nil
     self.walls = {}
+    self.blockColliders = {}
     self.warps = {}
     self.souls = {}
     self.husks = {}
     self.projectiles = {}
     self.depthSort = DepthSort.new()
+    self.tileRenderer = TileRenderer.new()
     self.hitstopTimer = 0
 
     self.heraldGroup = Herald.muster()

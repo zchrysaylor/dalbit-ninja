@@ -3,7 +3,7 @@
 ---in `HuskScantlingSpec` (`sortOffsetY`, `shadow.offsetY`, `overhang.sortOffsetY`, `extraColliders`)
 ---are measured relative to `(obj.x, obj.y)`, and `getSortY() == obj.y` unless `sortOffsetY` overrides it.
 
----@alias HuskMapObject {name: string, x: number, y: number}
+---@alias HuskMapObject {name?: string, id?: string, x: number, y: number, apex?: integer, elevation?: number}
 
 ---@class HuskSpawnContext
 ---@field physics physics Physics instance used to create Husk colliders.
@@ -149,6 +149,7 @@ function huskFactory.define(spec)
                 originX = originX,
                 originY = originY,
                 sortOffsetY = (spec.sortOffsetY or 0) - bodyOffsetY,
+                elevation = obj.elevation or ((obj.apex or 0) * TILE_Z),
                 spriteSheet = sprite,
                 animOpts = spec.animOpts,
                 tags = tags,

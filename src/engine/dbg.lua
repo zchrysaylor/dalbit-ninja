@@ -60,6 +60,73 @@ function dbg.drawSortBaselines(entries, alpha)
     end)
 end
 
+---Draw height-aware sort diagnostics for dynamic entries in a custom tilemap's merged render stream:
+---baseline tick, draw index, `sortY`, `effectiveSortY`, `depthSortY`, `supportId`, and cliff run.
+---@param entries RenderEntry[] Merged entries in drawn order.
+---@param count integer Number of active entries in `entries`.
+---@param alpha? number Opacity of the overlay (default 1).
+---@return nil
+function dbg.drawSortInspector(entries, count, alpha)
+    Util.safeDraw(function()
+        alpha = alpha or 1
+        local font = GFonts["ninjaSmall"]
+        love.graphics.setFont(font)
+
+        ---@type {x: number, y: number, w: number, h: number}[]
+        local placedBoxes = {}
+        local labelH = 18
+
+        for i = 1, count do
+            local entry = entries[i]
+            if entry.kind == "vessel" or entry.kind == "overhang" then
+                local vessel = entry.vessel
+                local sortY = entry.sortY
+                local visualY = sortY - vessel.elevation
+                local halfW = vessel.colliderWidth / 2
+                local line1 = string.format("#%d y=%.0f e=%.2f", i, sortY, entry.effectiveSortY)
+                local meta = { string.format("d=%.0f", entry.depthSortY) }
+                if entry.clusterId then
+                    meta[#meta + 1] = "sup=" .. tostring(entry.clusterId)
+                end
+                if entry.columnRun then
+                    meta[#meta + 1] = string.format("run=c%d:%d", entry.columnRun.clusterId, entry.columnRun.col)
+                end
+                local line2 = table.concat(meta, " | ")
+                local labelW = math.max(font:getWidth(line1), font:getWidth(line2))
+                local labelX = math.floor(vessel.x + halfW + 2)
+                local labelY = math.floor(visualY - 8)
+
+                -- Nudge vertically when another actor's debug label occupies the same box.
+                for bi = 1, #placedBoxes do
+                    local box = placedBoxes[bi]
+                    if labelX < box.x + box.w + 2
+                        and labelX + labelW + 2 > box.x
+                        and labelY < box.y + box.h
+                        and labelY + labelH > box.y
+                    then
+                        labelY = box.y + box.h + 1
+                    end
+                end
+                placedBoxes[#placedBoxes + 1] = { x = labelX, y = labelY, w = labelW, h = labelH }
+
+                if vessel.elevation > 0 then
+                    love.graphics.setColor(love.math.colorFromBytes(232, 193, 112, alpha * 110))
+                    love.graphics.line(vessel.x, visualY, vessel.x, sortY)
+                end
+
+                love.graphics.setColor(0, 0, 0, alpha * 0.85)
+                love.graphics.print(line1, labelX + 1, labelY + 1)
+                love.graphics.print(line2, labelX + 1, labelY + 10)
+
+                love.graphics.setColor(love.math.colorFromBytes(232, 193, 112, alpha * 255))
+                love.graphics.line(vessel.x - halfW, visualY, vessel.x + halfW, visualY)
+                love.graphics.print(line1, labelX, labelY)
+                love.graphics.print(line2, labelX, labelY + 9)
+            end
+        end
+    end)
+end
+
 ---Draw the current FPS counter in the top-left corner of the screen.
 ---@return nil
 function dbg.drawFPS()

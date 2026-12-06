@@ -8,7 +8,8 @@ local SoulSpawner = {}
 ---@param obj SoulMapObject Tiled map object with at minimum `name`, `x`, and `y` fields
 ---@return Soul|nil soul The spawned Soul, or nil if the object type is unrecognized
 function SoulSpawner.spawn(physics, player, obj)
-    local scantling = SoulRegistry[obj.name]
+    local key = type(obj.id) == "string" and obj.id or obj.name
+    local scantling = SoulRegistry[key]
     if not scantling then
         return nil
     end
