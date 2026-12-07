@@ -280,19 +280,24 @@ function Vessel:getDrawPosition()
     return self.x + self.drawOffsetX, self.y + self.drawOffsetY - self.elevation - self.z
 end
 
----Draw this Vessel's ground shadow at `(x, y - elevation)`, ignoring `z` and visual draw offsets
----so airborne motion or shake keeps the shadow anchored on the ground.
+---Draw this Vessel's ground shadow at `(x, y - drawElev)`, ignoring `z` and visual draw offsets
+---so airborne motion or shake keeps the shadow anchored on the supporting surface.
+---Pass optional `targetElev` and `extraDrop` to draw a projected overhang drop-shadow onto a lower surface.
 ---Callers (such as `depthSort:drawShadows`) should wrap the pass in `Util.safeDraw` to restore graphics color.
+---@param targetElev? number Surface elevation in pixels (defaults to `self.elevation`).
+---@param extraDrop? number Additional drop distance in pixels used for alpha attenuation (defaults to 0).
 ---@return nil
-function Vessel:drawShadow()
+function Vessel:drawShadow(targetElev, extraDrop)
     local shadow = self.shadow
     if not shadow or self:isRemoved() then
         return
     end
 
+    local drawElev = targetElev ~= nil and targetElev or self.elevation
+    local heightAbove = math.max(0, self.z) + math.max(0, extraDrop or 0)
     local drawX = self.x + shadow.offsetX
-    local drawY = self.y + shadow.offsetY - self.elevation
-    local zAlpha = 1 / (1 + math.max(0, self.z) * SHADOW_Z_ALPHA_FALLOFF)
+    local drawY = self.y + shadow.offsetY - drawElev
+    local zAlpha = 1 / (1 + heightAbove * SHADOW_Z_ALPHA_FALLOFF)
 
     love.graphics.setColor(1, 1, 1, shadow.alpha * zAlpha)
     love.graphics.draw(

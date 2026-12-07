@@ -94,6 +94,17 @@
 ---@field xSpan integer
 ---@field ySpan integer
 
+---@class PlatformRecord
+---@field left number Ground-plane left X in pixels.
+---@field right number Ground-plane right X in pixels.
+---@field top number Ground-plane top Y in pixels.
+---@field bottom number Ground-plane bottom Y in pixels.
+---@field elevation number Walkable deck height in pixels.
+---@field underside number Underside ceiling height in pixels (`elevation - thickness`).
+---@field thickness number Deck thickness in pixels.
+---@field surfaceOnly boolean True when actors underneath do not snap up through the deck.
+---@field owner Husk Owning Husk entity (used for sprite masking & draw sorting).
+
 ---@class MapData
 ---@field version integer
 ---@field name string
@@ -105,6 +116,7 @@
 ---@field groundBlock string
 ---@field matrix MapCell[][] Dense 1-based `[row][col]` grid of vertical block intervals.
 ---@field surfaceClusterIds table<integer, table<integer, table<integer, integer>>> Populated after compile.
+---@field platforms PlatformRecord[] Transient runtime platform decks populated from live platform Husks.
 ---@field maxApex integer Maximum `top` height across all cells (in `TILE_Z` steps).
 ---@field topOverhangPx number Pixels that north-edge elevated tiles project above `y = 0` (set on compile).
 ---@field terrain table<integer, table<string, table<integer, table<integer, string>>>> Sparse `[z][layer][vy][vx] = terrainType` vertex paint store.
@@ -536,6 +548,57 @@ end
 ---@return nil
 function MapData:setSurfaceClusterIds(surfaceClusterIds)
     self.surfaceClusterIds = surfaceClusterIds or {}
+end
+
+---Register active runtime platform decks (e.g. wooden bridges) checked alongside the cell matrix.
+---@param platforms PlatformRecord[]?
+---@return nil
+function MapData:setPlatforms(platforms)
+    self.platforms = platforms or {}
+end
+
+---Return the active runtime platform decks.
+---@return PlatformRecord[]
+function MapData:getPlatforms()
+    return self.platforms
+end
+
+---Return the highest walkable surface at ground-plane pixel `(worldX, worldY)` reachable from `currentZ` up to `maxZ`.
+---Checks both the compiled cell matrix and runtime `surfaceOnly` platform decks (bridges).
+---@param worldX number
+---@param worldY number
+---@param maxZ number Maximum surface elevation in pixels (e.g. `worldZ + stepUp`).
+---@param currentZ? number Actor's current `worldZ` in pixels; defaults to `maxZ`.
+---@return number elevationPx Highest reachable surface elevation in pixels (0 for ground).
+---@return integer? clusterId Supporting block cluster ID, or nil for ground/platform.
+---@return PlatformRecord? platform Supporting platform deck when standing on a bridge, or nil.
+function MapData:surfaceAtPoint(worldX, worldY, maxZ, currentZ)
+    local curZ = currentZ ~= nil and currentZ or maxZ
+    local col, row = self:worldToCell(worldX, worldY)
+    local cellApex, cellClusterId = self:surfaceAt(col, row, math.floor(maxZ / TILE_Z))
+    local bestElev = cellApex * TILE_Z
+    local bestClusterId = cellClusterId
+    local bestPlatform = nil
+
+    local platforms = self.platforms
+    for i = 1, #platforms do
+        local plat = platforms[i]
+        if worldX >= plat.left
+            and worldX < plat.right
+            and worldY >= plat.top
+            and worldY < plat.bottom
+            and plat.elevation <= maxZ
+            and (not plat.surfaceOnly or curZ >= plat.elevation - STEP_UP)
+        then
+            if plat.elevation > bestElev then
+                bestElev = plat.elevation
+                bestClusterId = nil
+                bestPlatform = plat
+            end
+        end
+    end
+
+    return bestElev, bestClusterId, bestPlatform
 end
 
 ---Return the highest walkable surface at `(col, row)` whose top is at or below `maxApex`.
@@ -1166,6 +1229,7 @@ function MapData.new(def, name)
     self.maxApex = 0
     self.topOverhangPx = 0
     self.surfaceClusterIds = {}
+    self.platforms = {}
 
     local defaultSpawn = def.defaultSpawn or {
         x = (self.width * self.tileWidth) / 2,

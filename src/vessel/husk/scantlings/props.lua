@@ -177,4 +177,30 @@ props.boots = huskFactory.define({
     },
 })
 
+props.woodBridgeH = huskFactory.define({
+    spriteKey = "bridge-wood-h",
+    colliderWidth = 48,
+    colliderHeight = 32,
+    baseY = 32,
+    platform = {
+        width = 48,
+        height = 32,
+        thickness = 4,
+        surfaceOnly = true,
+    },
+})
+
+props.woodBridgeV = huskFactory.define({
+    spriteKey = "bridge-wood-v",
+    colliderWidth = 32,
+    colliderHeight = 48,
+    baseY = 48,
+    platform = {
+        width = 32,
+        height = 48,
+        thickness = 4,
+        surfaceOnly = true,
+    },
+})
+
 return props

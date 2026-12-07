@@ -51,6 +51,7 @@
 ---@field onInteract? fun(husk: Husk, interactor?: Vessel): nil Optional interaction callback attached as `husk.interact`.
 ---@field shadow? HuskShadowSpec Optional ground shadow specification.
 ---@field overhang? HuskOverhangSpec Optional foreground overhang specification.
+---@field platform? HuskPlatformDef Optional surface-only platform deck descriptor (forces `sensor = true`).
 
 local huskFactory = {}
 
@@ -144,7 +145,7 @@ function huskFactory.define(spec)
                 colliderWidth = spec.colliderWidth,
                 colliderHeight = spec.colliderHeight,
                 shape = spec.shape,
-                sensor = spec.sensor,
+                sensor = spec.sensor or (spec.platform ~= nil),
                 extraColliders = extraColliders,
                 originX = originX,
                 originY = originY,
@@ -152,6 +153,7 @@ function huskFactory.define(spec)
                 elevation = obj.elevation or ((obj.apex or 0) * TILE_Z),
                 spriteSheet = sprite,
                 animOpts = spec.animOpts,
+                platform = spec.platform,
                 tags = tags,
                 shadow = shadow,
                 overhang = overhang,

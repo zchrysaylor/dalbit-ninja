@@ -21,9 +21,10 @@ end
 ---@param dt number Delta time in seconds
 ---@return nil
 function NpcChaseState:update(dt)
-    if self.npc:canDetectChaseTarget() then
+    if self.npc:canDetectChaseTarget(true) then
         self.npc:aimAtChaseTarget()
     else
+        self.npc:clearNavPath()
         self.npc:changeState(NpcReturnState.STATE_NAME)
         return
     end

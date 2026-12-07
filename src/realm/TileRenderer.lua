@@ -6,7 +6,7 @@
 ---  3. Flat overhead layer (static SpriteBatches).
 
 ---@class RenderEntry
----@field kind "tile"|"vessel"|"shadow"|"overhang"
+---@field kind "tile"|"vessel"|"shadow"|"proxyShadow"|"overhang"
 ---@field drawId integer Stable deterministic tie-breaker ID.
 ---@field sortY number Ground-plane baseline anchor Y.
 ---@field effectiveSortY number Final primary sort key (after support bump & cliff rules).
@@ -18,15 +18,27 @@
 ---@field batchSlot? integer 1-based slot inside the tileset's sorted `SpriteBatch`.
 ---@field x? number Projected draw X (for `kind == "tile"`).
 ---@field y? number Projected draw Y (for `kind == "tile"`).
----@field width? integer Drawn width (for `kind == "tile"`).
----@field height? integer Drawn height (for `kind == "tile"`).
+---@field width? integer Drawn width in pixels (for `kind == "tile"`).
+---@field height? integer Drawn height in pixels (for `kind == "tile"`).
 ---@field clusterId? integer Supporting or owning cluster ID.
 ---@field columnRun? ColumnRun Owning column run (for tiles) or occluding cliff run (for dynamic entries).
 ---@field maskRole? "cap"|"wall" Surface-mask rasterization role (`nil` for decals/terrain/seams).
 ---@field maskElevation? number Surface height in pixels written into the surface mask.
 ---@field maskGroupId? integer Cap-group / cluster ID written into the surface mask.
----@field vessel? Vessel Owning Vessel (for `vessel`/`shadow`/`overhang`).
+---@field vessel? Vessel Owning Vessel (for `vessel`/`shadow`/`proxyShadow`/`overhang`).
 ---@field overhang? VesselOverhang Owning VesselOverhang (for `overhang`).
+---@field ownerEntry? RenderEntry Owning body entry (for primary `shadow` clamping).
+---@field isPlatform? boolean True for surface-only platform deck Husks (e.g. bridges).
+---@field spriteLeft? number Projected screen left X (dynamic entries).
+---@field spriteRight? number Projected screen right X (dynamic entries).
+---@field spriteTop? number Projected screen top Y (dynamic entries).
+---@field spriteBottom? number Projected screen bottom Y (dynamic entries).
+---@field coverEffY? number Cliff-occlusion ceiling (`effectiveSortY`) enforced by the `coverTile` veto.
+---@field coverDepthY? number Cliff-occlusion ceiling (`depthSortY`) enforced by the `coverTile` veto.
+---@field shadowTargetElev? number Lower target surface elevation in px (for `proxyShadow`).
+---@field shadowTargetCluster? integer Lower target cap-group ID (for `proxyShadow`).
+---@field shadowProjectionDrop? number Drop distance `casterElev - lowerElev` in px (for `proxyShadow`).
+---@field shadowCasterHeight? number Caster surface elevation in px (for `proxyShadow`).
 ---@field previewAlpha? number Optional opacity override for translucent editor ghosts.
 
 ---@class TileRenderer
@@ -64,7 +76,9 @@ local CULL_PADDING = 32
 local SUPPORT_BUMP_EPS = 0.001
 local CLIFF_RULE_EPS = 0.0005
 
+local PRIORITY_PROXY_SHADOW = 0.49
 local PRIORITY_SHADOW = 0.5
+local PRIORITY_PLATFORM = 1.5
 local PRIORITY_HUSK = 2.0
 local PRIORITY_OVERHANG = 2.0
 local PRIORITY_VESSEL = 3.0
@@ -244,9 +258,11 @@ end
 ---and the GPU surface mask used for shadow clipping.
 ---@param compiled CompiledMap
 ---@param groundBlock? string
+---@param platforms? PlatformRecord[]
 ---@return nil
-function TileRenderer:build(compiled, groundBlock)
+function TileRenderer:build(compiled, groundBlock, platforms)
     self.compiled = compiled
+    self.groundBlock = groundBlock
     self.flatGroundBatches = buildFlatBatches(compiled.flatGroundTiles)
     self.flatTerrainBatches = buildFlatTerrainBatches(compiled.flatGroundTerrain)
     self.flatStickerBatches = buildFlatBatches(compiled.flatGroundStickers)
@@ -445,7 +461,17 @@ function TileRenderer:build(compiled, groundBlock)
     end
 
     self.sortedBatches = sortedBatches
-    self.surfaceMask:build(compiled, staticPool, count, groundBlock)
+    self.surfaceMask:build(compiled, staticPool, count, groundBlock, platforms)
+end
+
+---Rebuild only the GPU surface mask (e.g. when a platform Husk is spawned/removed without changing block tiles).
+---@param platforms? PlatformRecord[]
+---@return nil
+function TileRenderer:rebuildSurfaceMask(platforms)
+    if not self.compiled then
+        return
+    end
+    self.surfaceMask:build(self.compiled, self.staticPool, self.staticCount, self.groundBlock, platforms)
 end
 
 ---Acquire a reusable `RenderEntry` slot from `self.dynamicPool`.
@@ -549,6 +575,8 @@ function TileRenderer:resolveDynamicSortKeys(sortY, spriteLeft, spriteRight, ele
     end
 
     local chosenRun = nil
+    local coverEffY = nil
+    local coverDepthY = nil
     if frontEff and frontEff > effectiveSortY then
         effectiveSortY = frontEff
         chosenRun = frontRun
@@ -559,31 +587,41 @@ function TileRenderer:resolveDynamicSortKeys(sortY, spriteLeft, spriteRight, ele
     if behindEff and behindEff < effectiveSortY then
         effectiveSortY = behindEff
         chosenRun = behindRun
+        coverEffY = behindEff
+        coverDepthY = depthSortY
     elseif behindDepth and behindDepth < depthSortY then
         depthSortY = behindDepth
         chosenRun = behindRun
+        coverEffY = effectiveSortY
+        coverDepthY = behindDepth
     end
 
-    return effectiveSortY, depthSortY, chosenRun
+    return effectiveSortY, depthSortY, chosenRun, coverEffY, coverDepthY
 end
 
----Add a single Vessel (plus its optional shadow and foreground overhang) to the dynamic pool.
+---Add a single Vessel (plus its optional shadow, overhang proxy shadows, and foreground overhang) to the dynamic pool.
 ---@param vessel? Vessel
 ---@param bodyPriority number
 ---@param previewAlpha? number Optional opacity override for translucent editor ghost previews.
+---@param mapData? MapData Optional map data for overhang drop-shadow projection survey.
 ---@return nil
-function TileRenderer:addVessel(vessel, bodyPriority, previewAlpha)
+function TileRenderer:addVessel(vessel, bodyPriority, previewAlpha, mapData)
     if not vessel or vessel:isRemoved() then
         return
     end
 
+    local isPlatform = vessel.platform ~= nil
+    local effectivePriority = (isPlatform and not previewAlpha) and PRIORITY_PLATFORM or bodyPriority
     local sortY = vessel:getSortY()
     local originX = vessel.originX or (vessel.width / 2)
-    local drawX = vessel.x + vessel.drawOffsetX
+    local originY = vessel.originY or (vessel.height / 2)
+    local drawX, drawY = vessel:getDrawPosition()
     local spriteLeft = drawX - originX * vessel.scale
     local spriteRight = spriteLeft + vessel.width * vessel.scale
+    local spriteTop = drawY - originY * vessel.scale
+    local spriteBottom = spriteTop + vessel.height * vessel.scale
 
-    local effectiveSortY, depthSortY, cliffRun = self:resolveDynamicSortKeys(
+    local effectiveSortY, depthSortY, cliffRun, coverEffY, coverDepthY = self:resolveDynamicSortKeys(
         sortY,
         spriteLeft,
         spriteRight,
@@ -599,7 +637,7 @@ function TileRenderer:addVessel(vessel, bodyPriority, previewAlpha)
     bodyEntry.sortY = sortY
     bodyEntry.effectiveSortY = effectiveSortY
     bodyEntry.depthSortY = depthSortY
-    bodyEntry.typePriority = bodyPriority
+    bodyEntry.typePriority = effectivePriority
     bodyEntry.tilesetOrder = 0
     bodyEntry.tileset = nil
     bodyEntry.tileId = nil
@@ -608,16 +646,31 @@ function TileRenderer:addVessel(vessel, bodyPriority, previewAlpha)
     bodyEntry.columnRun = cliffRun
     bodyEntry.vessel = vessel
     bodyEntry.overhang = nil
+    bodyEntry.ownerEntry = nil
+    bodyEntry.isPlatform = isPlatform
+    bodyEntry.spriteLeft = spriteLeft
+    bodyEntry.spriteRight = spriteRight
+    bodyEntry.spriteTop = spriteTop
+    bodyEntry.spriteBottom = spriteBottom
+    bodyEntry.coverEffY = coverEffY
+    bodyEntry.coverDepthY = coverDepthY
+    bodyEntry.shadowTargetElev = nil
+    bodyEntry.shadowTargetCluster = nil
+    bodyEntry.shadowProjectionDrop = nil
+    bodyEntry.shadowCasterHeight = nil
     bodyEntry.previewAlpha = previewAlpha
 
     if vessel.shadow and not previewAlpha then
+        local shadow = vessel.shadow
+        local shadowW = shadow.sprite:getWidth() * shadow.scale
+        local shadowH = shadow.sprite:getHeight() * shadow.scale
+        local sx = vessel.x + shadow.offsetX
+        local sy = vessel.y + shadow.offsetY
         local shadowSortY = sortY
         local shadowEffY = effectiveSortY
         local shadowDepthY = depthSortY
         -- Airborne vessels keep their shadow on the supporting surface (`z = 0`).
         if vessel.z > 0 then
-            local shadowW = vessel.shadow.sprite:getWidth() * vessel.shadow.scale
-            local sx = vessel.x + vessel.shadow.offsetX
             shadowEffY, shadowDepthY = self:resolveDynamicSortKeys(
                 shadowSortY,
                 sx - shadowW / 2,
@@ -644,18 +697,101 @@ function TileRenderer:addVessel(vessel, bodyPriority, previewAlpha)
         shadowEntry.columnRun = nil
         shadowEntry.vessel = vessel
         shadowEntry.overhang = nil
+        shadowEntry.ownerEntry = bodyEntry
+        shadowEntry.isPlatform = false
+        shadowEntry.spriteLeft = sx - shadowW / 2
+        shadowEntry.spriteRight = sx + shadowW / 2
+        shadowEntry.spriteTop = sy - vessel.elevation - shadowH / 2
+        shadowEntry.spriteBottom = sy - vessel.elevation + shadowH / 2
+        shadowEntry.coverEffY = nil
+        shadowEntry.coverDepthY = nil
+        shadowEntry.shadowTargetElev = nil
+        shadowEntry.shadowTargetCluster = nil
+        shadowEntry.shadowProjectionDrop = nil
+        shadowEntry.shadowCasterHeight = nil
         shadowEntry.previewAlpha = nil
+
+        -- Overhang drop-shadow projection: when an elevated Vessel's shadow hangs over a lower surface,
+        -- emit a pooled proxyShadow projected down onto each distinct lower receiver.
+        if self.shadowMaskEnabled and vessel.elevation > 0 and mapData then
+            local hw = shadowW / 2
+            local hh = shadowH / 2
+            local samples = {
+                { sx - hw, sy - hh },
+                { sx + hw, sy - hh },
+                { sx - hw, sy + hh },
+                { sx + hw, sy + hh },
+                { sx, sy - hh },
+                { sx, sy + hh },
+                { sx - hw, sy },
+                { sx + hw, sy },
+            }
+            local clusterCapGroup = self.compiled and self.compiled.clusterCapGroup or nil
+            local seen = nil
+            for si = 1, 8 do
+                local px, py = samples[si][1], samples[si][2]
+                local lowerElev, lowerCid = mapData:surfaceAtPoint(px, py, vessel.elevation, vessel.elevation)
+                if lowerElev < vessel.elevation then
+                    local lowerGroup = (lowerElev > 0 and lowerCid and clusterCapGroup)
+                        and (clusterCapGroup[lowerCid] or lowerCid)
+                        or 0
+                    local key = lowerElev * 65536 + lowerGroup
+                    if not seen then
+                        seen = {}
+                    end
+                    if not seen[key] then
+                        seen[key] = true
+                        local proxyEffY = shadowSortY
+                        if lowerCid and self.clusterMax[lowerCid] then
+                            proxyEffY = self.clusterMax[lowerCid] + SUPPORT_BUMP_EPS
+                        end
+                        local proxyEntry = self:acquireDynamicEntry()
+                        proxyEntry.kind = "proxyShadow"
+                        proxyEntry.drawId = vessel.drawId
+                        proxyEntry.sortY = shadowSortY
+                        proxyEntry.effectiveSortY = proxyEffY
+                        proxyEntry.depthSortY = shadowSortY
+                        proxyEntry.typePriority = PRIORITY_PROXY_SHADOW
+                        proxyEntry.tilesetOrder = 0
+                        proxyEntry.tileset = nil
+                        proxyEntry.tileId = nil
+                        proxyEntry.batchSlot = nil
+                        proxyEntry.clusterId = lowerCid
+                        proxyEntry.columnRun = nil
+                        proxyEntry.vessel = vessel
+                        proxyEntry.overhang = nil
+                        proxyEntry.ownerEntry = nil
+                        proxyEntry.isPlatform = false
+                        proxyEntry.spriteLeft = sx - hw
+                        proxyEntry.spriteRight = sx + hw
+                        proxyEntry.spriteTop = sy - lowerElev - hh
+                        proxyEntry.spriteBottom = sy - lowerElev + hh
+                        proxyEntry.coverEffY = nil
+                        proxyEntry.coverDepthY = nil
+                        proxyEntry.shadowTargetElev = lowerElev
+                        proxyEntry.shadowTargetCluster = lowerGroup
+                        proxyEntry.shadowProjectionDrop = vessel.elevation - lowerElev
+                        proxyEntry.shadowCasterHeight = vessel.elevation
+                        proxyEntry.previewAlpha = nil
+                    end
+                end
+            end
+        end
     end
 
     local overhang = vessel.overhang
     if overhang then
         local overhangSortY = overhang:getSortY()
         local imgW = overhang.sprite:getWidth()
+        local imgH = overhang.sprite:getHeight()
         local ohOriginX = vessel.originX or (imgW / 2)
+        local ohOriginY = vessel.originY or (imgH / 2)
         local ohLeft = drawX - ohOriginX * vessel.scale
         local ohRight = ohLeft + imgW * vessel.scale
+        local ohTop = drawY - ohOriginY * vessel.scale
+        local ohBottom = ohTop + imgH * vessel.scale
 
-        local ohEffY, ohDepthY, ohRun = self:resolveDynamicSortKeys(
+        local ohEffY, ohDepthY, ohRun, ohCoverEffY, ohCoverDepthY = self:resolveDynamicSortKeys(
             overhangSortY,
             ohLeft,
             ohRight,
@@ -680,6 +816,18 @@ function TileRenderer:addVessel(vessel, bodyPriority, previewAlpha)
         ohEntry.columnRun = ohRun
         ohEntry.vessel = vessel
         ohEntry.overhang = overhang
+        ohEntry.ownerEntry = nil
+        ohEntry.isPlatform = false
+        ohEntry.spriteLeft = ohLeft
+        ohEntry.spriteRight = ohRight
+        ohEntry.spriteTop = ohTop
+        ohEntry.spriteBottom = ohBottom
+        ohEntry.coverEffY = ohCoverEffY
+        ohEntry.coverDepthY = ohCoverDepthY
+        ohEntry.shadowTargetElev = nil
+        ohEntry.shadowTargetCluster = nil
+        ohEntry.shadowProjectionDrop = nil
+        ohEntry.shadowCasterHeight = nil
         ohEntry.previewAlpha = previewAlpha
     end
 end
@@ -687,10 +835,182 @@ end
 ---Add an array of Vessels to the dynamic pool.
 ---@param vessels Vessel[]
 ---@param bodyPriority number
+---@param mapData? MapData
 ---@return nil
-function TileRenderer:addVessels(vessels, bodyPriority)
+function TileRenderer:addVessels(vessels, bodyPriority, mapData)
     for i = 1, #vessels do
-        self:addVessel(vessels[i], bodyPriority)
+        self:addVessel(vessels[i], bodyPriority, nil, mapData)
+    end
+end
+
+---Return true when two dynamic RenderEntries have overlapping projected screen bounding boxes.
+---@param a RenderEntry
+---@param b RenderEntry
+---@return boolean
+local function screenBoxesOverlap(a, b)
+    return a.spriteRight > b.spriteLeft
+        and a.spriteLeft < b.spriteRight
+        and a.spriteBottom > b.spriteTop
+        and a.spriteTop < b.spriteBottom
+end
+
+---Run Milestone-6 dynamic occlusion passes on `dynamicPool[1..dynamicCount]`:
+---  1. Platform decks (ascending elevation): force underneath actors behind the deck and on/above actors after it.
+---  2. Pairwise overlap pass ordered by `(sortY, typePriority)` with `coverTile` veto against cliff columns.
+---  3. Clamp primary Vessel shadows so they never draw in front of their owner.
+---@return nil
+function TileRenderer:resolveDynamicOcclusion()
+    local dPool = self.dynamicPool
+    local dCount = self.dynamicCount
+    if dCount <= 1 then
+        return
+    end
+
+    -- 1. Platform ordering pass (ascending deck elevation)
+    local platforms = {}
+    for i = 1, dCount do
+        if dPool[i].isPlatform then
+            platforms[#platforms + 1] = dPool[i]
+        end
+    end
+
+    if #platforms > 0 then
+        table.sort(platforms, function(a, b)
+            if a.vessel.elevation ~= b.vessel.elevation then
+                return a.vessel.elevation < b.vessel.elevation
+            end
+            return a.drawId < b.drawId
+        end)
+
+        for pi = 1, #platforms do
+            local platEntry = platforms[pi]
+            local platVessel = platEntry.vessel
+            local plat = platVessel.platform
+            local deckZ = platVessel.elevation
+            local pLeft = platVessel.x - plat.width / 2
+            local pRight = platVessel.x + plat.width / 2
+            local pTop = platVessel.y - plat.height / 2
+            local pBottom = platVessel.y + plat.height / 2
+
+            -- Sub-pass A: ensure platform draws AFTER actors strictly underneath its footprint.
+            for i = 1, dCount do
+                local e = dPool[i]
+                if not e.isPlatform then
+                    local eZ
+                    if e.kind == "shadow" then
+                        eZ = e.vessel.elevation
+                    elseif e.kind == "proxyShadow" then
+                        eZ = e.shadowTargetElev or 0
+                    else
+                        eZ = e.vessel.elevation + e.vessel.z
+                    end
+
+                    if eZ < deckZ then
+                        local inDeck = e.vessel.x >= pLeft
+                            and e.vessel.x < pRight
+                            and e.vessel.y >= pTop
+                            and e.vessel.y < pBottom
+                        local overlapsNorth = e.sortY <= pBottom and screenBoxesOverlap(e, platEntry)
+                        if (inDeck or overlapsNorth) and platEntry.effectiveSortY <= e.effectiveSortY then
+                            platEntry.effectiveSortY = e.effectiveSortY + CLIFF_RULE_EPS
+                        end
+                    end
+                end
+            end
+
+            -- Sub-pass B: ensure actors (and their shadows) on or above the deck draw AFTER the platform.
+            for i = 1, dCount do
+                local e = dPool[i]
+                if not e.isPlatform then
+                    local eZ
+                    if e.kind == "shadow" then
+                        eZ = e.vessel.elevation
+                    elseif e.kind == "proxyShadow" then
+                        eZ = e.shadowTargetElev or 0
+                    else
+                        eZ = e.vessel.elevation + e.vessel.z
+                    end
+
+                    if eZ >= deckZ then
+                        local onDeck = e.vessel.x >= pLeft - 6
+                            and e.vessel.x <= pRight + 6
+                            and e.vessel.y >= pTop - 6
+                            and e.vessel.y <= pBottom + 6
+                        if (onDeck or screenBoxesOverlap(e, platEntry)) and e.effectiveSortY <= platEntry.effectiveSortY then
+                            local proposedEff = platEntry.effectiveSortY + SUPPORT_BUMP_EPS
+                            local vetoed = e.coverEffY ~= nil
+                                and (
+                                    proposedEff > e.coverEffY
+                                    or (proposedEff == e.coverEffY and e.sortY > e.coverDepthY)
+                                )
+                            if not vetoed then
+                                e.effectiveSortY = proposedEff
+                                e.depthSortY = e.sortY
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    -- 2. Pairwise dynamic overlap resolution with `coverTile` veto
+    local bodies = {}
+    for i = 1, dCount do
+        local e = dPool[i]
+        if (e.kind == "vessel" or e.kind == "overhang") and not e.isPlatform then
+            bodies[#bodies + 1] = e
+        end
+    end
+
+    if #bodies > 1 then
+        table.sort(bodies, function(a, b)
+            if a.sortY ~= b.sortY then
+                return a.sortY < b.sortY
+            end
+            if a.typePriority ~= b.typePriority then
+                return a.typePriority < b.typePriority
+            end
+            return a.drawId < b.drawId
+        end)
+
+        for i = 1, #bodies - 1 do
+            local back = bodies[i]
+            local backZ = back.vessel.elevation + back.vessel.z
+            for j = i + 1, #bodies do
+                local front = bodies[j]
+                local frontZ = front.vessel.elevation + front.vessel.z
+                if front.vessel ~= back.vessel
+                    and screenBoxesOverlap(back, front)
+                    and frontZ >= backZ
+                    and compareEntries(front, back)
+                then
+                    local proposedEff = back.effectiveSortY
+                    local proposedDepth = math.max(front.depthSortY, back.depthSortY + CLIFF_RULE_EPS)
+                    local vetoed = front.coverEffY ~= nil
+                        and (
+                            proposedEff > front.coverEffY
+                            or (proposedEff == front.coverEffY and proposedDepth > front.coverDepthY)
+                        )
+                    if not vetoed then
+                        front.effectiveSortY = proposedEff
+                        front.depthSortY = proposedDepth
+                    end
+                end
+            end
+        end
+    end
+
+    -- 3. Primary shadow clamp: a Vessel's own shadow never draws in front of its owner.
+    for i = 1, dCount do
+        local e = dPool[i]
+        if e.kind == "shadow" and e.ownerEntry then
+            local owner = e.ownerEntry
+            if compareEntries(owner, e) then
+                e.effectiveSortY = owner.effectiveSortY
+                e.depthSortY = owner.depthSortY
+            end
+        end
     end
 end
 
@@ -817,16 +1137,18 @@ function TileRenderer:draw(realm, camMinX, camMinY, camMaxX, camMaxY)
             love.graphics.draw(self.flatStickerBatches[i].batch, 0, 0)
         end
 
-        -- Pass 2: gather live Vessels, merge with static elevated pool, cull, and submit runs.
+        -- Pass 2: gather live Vessels, resolve platform/pairwise occlusion, merge with static elevated pool, cull, and submit runs.
         self.dynamicCount = 0
-        self:addVessel(realm.player, PRIORITY_VESSEL)
-        self:addVessels(realm.husks, PRIORITY_HUSK)
-        self:addVessels(realm.souls, PRIORITY_VESSEL)
-        self:addVessels(realm.projectiles, PRIORITY_VESSEL)
+        local mapData = realm.mapData
+        self:addVessel(realm.player, PRIORITY_VESSEL, nil, mapData)
+        self:addVessels(realm.husks, PRIORITY_HUSK, mapData)
+        self:addVessels(realm.souls, PRIORITY_VESSEL, mapData)
+        self:addVessels(realm.projectiles, PRIORITY_VESSEL, mapData)
         if self.editorGhost then
             self:addVessel(self.editorGhost, PRIORITY_PREVIEW, self.editorGhostAlpha)
         end
 
+        self:resolveDynamicOcclusion()
         self:sortDynamic()
         self:mergePools()
         self:buildVisiblePool(camMinX, camMinY, camMaxX, camMaxY)
@@ -841,12 +1163,15 @@ function TileRenderer:draw(realm, camMinX, camMinY, camMaxX, camMaxY)
         local shadowShaderActive = false
         local lastTargetHeight = nil
         local lastTargetCluster = nil
+        local lastProjectionDrop = nil
+        local lastCasterHeight = nil
         local clusterCapGroup = self.compiled and self.compiled.clusterCapGroup or nil
 
         local i = 1
         while i <= vCount do
             local entry = vPool[i]
-            if entry.kind ~= "shadow" and shadowShaderActive then
+            local isShadow = entry.kind == "shadow" or entry.kind == "proxyShadow"
+            if not isShadow and shadowShaderActive then
                 love.graphics.setShader()
                 shadowShaderActive = false
             end
@@ -874,7 +1199,7 @@ function TileRenderer:draw(realm, camMinX, camMinY, camMaxX, camMaxY)
                     love.graphics.draw(image, quad, entry.x, entry.y)
                     i = i + 1
                 end
-            elseif entry.kind == "shadow" then
+            elseif isShadow then
                 if shadowShader then
                     if not shadowShaderPrimed then
                         local originX, originY, maskW, maskH = self.surfaceMask:getBounds()
@@ -891,11 +1216,23 @@ function TileRenderer:draw(realm, camMinX, camMinY, camMaxX, camMaxY)
                         love.graphics.setShader(shadowShader)
                         shadowShaderActive = true
                     end
-                    local targetHeight = entry.vessel.elevation or 0
-                    local supportId = entry.vessel.supportId
-                    local targetCluster = (targetHeight > 0 and supportId and clusterCapGroup)
-                        and (clusterCapGroup[supportId] or supportId)
-                        or 0
+
+                    local targetHeight, targetCluster, projectionDrop, casterHeight
+                    if entry.kind == "proxyShadow" then
+                        targetHeight = entry.shadowTargetElev or 0
+                        targetCluster = entry.shadowTargetCluster or 0
+                        projectionDrop = entry.shadowProjectionDrop or 0
+                        casterHeight = entry.shadowCasterHeight or 0
+                    else
+                        targetHeight = entry.vessel.elevation or 0
+                        local supportId = entry.vessel.supportId
+                        targetCluster = (targetHeight > 0 and supportId and clusterCapGroup)
+                            and (clusterCapGroup[supportId] or supportId)
+                            or 0
+                        projectionDrop = 0
+                        casterHeight = targetHeight
+                    end
+
                     if targetHeight ~= lastTargetHeight then
                         shadowShader:send("uTargetHeight", targetHeight)
                         lastTargetHeight = targetHeight
@@ -904,8 +1241,20 @@ function TileRenderer:draw(realm, camMinX, camMinY, camMaxX, camMaxY)
                         shadowShader:send("uTargetCluster", targetCluster)
                         lastTargetCluster = targetCluster
                     end
+                    if projectionDrop ~= lastProjectionDrop then
+                        shadowShader:send("uProjectionDrop", projectionDrop)
+                        lastProjectionDrop = projectionDrop
+                    end
+                    if casterHeight ~= lastCasterHeight then
+                        shadowShader:send("uCasterHeight", casterHeight)
+                        lastCasterHeight = casterHeight
+                    end
                 end
-                entry.vessel:drawShadow()
+                if entry.kind == "proxyShadow" then
+                    entry.vessel:drawShadow(entry.shadowTargetElev, entry.shadowProjectionDrop)
+                else
+                    entry.vessel:drawShadow()
+                end
                 love.graphics.setColor(1, 1, 1, 1)
                 i = i + 1
             elseif entry.kind == "overhang" then

@@ -16,6 +16,7 @@
 ---@field player Player The player entity (persists across map loads)
 ---@field depthSort depthSort Reusable Y-depth sorter for world Vessels on legacy STI maps
 ---@field tileRenderer TileRenderer Height-aware tile and Vessel renderer for custom maps
+---@field navGraph NavGraph Lazy height-aware navigation graph for NPC pathfinding on custom maps
 ---@field heraldGroup HeraldMuster Realm-scoped event subscriptions.
 ---@field hitstopTimer number Seconds left of the post-hit freeze; the world does not advance meanwhile.
 local Realm = {}
@@ -69,6 +70,47 @@ function Realm:saveMap()
     return ok, pathOrErr
 end
 
+---Collect active runtime platform decks from live platform Husks (e.g. bridges).
+---@return PlatformRecord[]
+function Realm:collectPlatforms()
+    local platforms = {}
+    for i = 1, #self.husks do
+        local husk = self.husks[i]
+        if husk and not husk:isRemoved() and husk.platform then
+            local p = husk.platform
+            local elev = husk.elevation or 0
+            platforms[#platforms + 1] = {
+                left = husk.x - p.width / 2,
+                right = husk.x + p.width / 2,
+                top = husk.y - p.height / 2,
+                bottom = husk.y + p.height / 2,
+                elevation = elev,
+                underside = elev - p.thickness,
+                thickness = p.thickness,
+                surfaceOnly = p.surfaceOnly,
+                owner = husk,
+            }
+        end
+    end
+    return platforms
+end
+
+---Register active platform decks on `self.mapData`, invalidate `self.navGraph`,
+---and optionally refresh `SurfaceMask` without recompiling static map tiles.
+---@param rebuildMask boolean
+---@return PlatformRecord[] platforms
+function Realm:syncPlatforms(rebuildMask)
+    local platforms = self:collectPlatforms()
+    if self.mapData then
+        self.mapData:setPlatforms(platforms)
+    end
+    self.navGraph:invalidate()
+    if rebuildMask and self.tileRenderer then
+        self.tileRenderer:rebuildSurfaceMask(platforms)
+    end
+    return platforms
+end
+
 ---Rebuild live husks and souls from `self.mapData.spawns` so live entities stay in sync with authored records.
 ---@return nil
 function Realm:syncSpawnsFromMapData()
@@ -81,7 +123,7 @@ function Realm:syncSpawnsFromMapData()
 
     local spawns = self.mapData.spawns
     for i = 1, #spawns.souls do
-        local soul = SoulSpawner.spawn(self.physics, self.player, spawns.souls[i])
+        local soul = SoulSpawner.spawn(self.physics, self.player, spawns.souls[i], self)
         if soul then
             self.souls[#self.souls + 1] = soul
         end
@@ -92,6 +134,8 @@ function Realm:syncSpawnsFromMapData()
             self.husks[#self.husks + 1] = husk
         end
     end
+
+    self:syncPlatforms(true)
 
     for i = 1, #self.husks do
         self:refreshVesselSupport(self.husks[i])
@@ -128,7 +172,8 @@ function Realm:rebuildMap()
         self.blockColliders[i] = WallSpawner.spawnBlock(self.physics, compiled.colliders[i])
     end
 
-    self.tileRenderer:build(compiled, self.mapData.groundBlock)
+    local platforms = self:syncPlatforms(false)
+    self.tileRenderer:build(compiled, self.mapData.groundBlock, platforms)
 
     Height.liftEnclosedVessel(self.player, self.mapData)
     Height.updateFooting(self.player, self.mapData)
@@ -171,7 +216,7 @@ function Realm:loadMap(mapName, destX, destY, destApex)
             self.warps[#self.warps + 1] = WarpSpawner.spawn(self.physics, spawns.warps[i])
         end
         for i = 1, #spawns.souls do
-            local soul = SoulSpawner.spawn(self.physics, self.player, spawns.souls[i])
+            local soul = SoulSpawner.spawn(self.physics, self.player, spawns.souls[i], self)
             if soul then
                 self.souls[#self.souls + 1] = soul
             end
@@ -455,6 +500,7 @@ function Realm:destroyAll()
 
     self.depthSort:clear()
     self.tileRenderer:clear()
+    self.navGraph:invalidate()
     self.mapData = nil
     self.compiledMap = nil
     self.savedMapSerialized = nil
@@ -496,6 +542,7 @@ function Realm.new()
     self.projectiles = {}
     self.depthSort = DepthSort.new()
     self.tileRenderer = TileRenderer.new()
+    self.navGraph = NavGraph.new()
     self.hitstopTimer = 0
 
     self.heraldGroup = Herald.muster()

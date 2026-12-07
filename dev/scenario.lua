@@ -347,7 +347,7 @@ end
 ---@return Soul
 function scenario.spawn(name, opts)
     local obj = { name = name, x = opts.x, y = opts.y }
-    local soul = SoulSpawner.spawn(run.realm.physics, run.realm.player, obj)
+    local soul = SoulSpawner.spawn(run.realm.physics, run.realm.player, obj, run.realm)
     assert(soul, "Unknown soul scantling: " .. name)
     table.insert(run.realm.souls, soul)
 

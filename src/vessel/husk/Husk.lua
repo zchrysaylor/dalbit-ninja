@@ -1,12 +1,20 @@
 local Vessel = require("src.vessel.Vessel")
 
+---@class HuskPlatformDef
+---@field width number Walkable deck width in ground-plane pixels.
+---@field height number Walkable deck height in ground-plane pixels.
+---@field thickness? number Deck underside thickness in pixels (defaults to 4).
+---@field surfaceOnly? boolean When true (default), actors walking underneath do not snap up onto the deck.
+
 ---@class HuskDef : VesselDef
 ---@field animOpts? {frames: string, row: integer, interval: number, paused?: boolean} Optional animation config.
+---@field platform? HuskPlatformDef Optional surface-only platform deck descriptor (e.g. bridges).
 
 ---Static or lightly animated world object (Challacade's "Prop").
 ---Concrete (`Husk.new`) and subclassable (`Projectile`).
 ---@class Husk : Vessel
 ---@field animOpts? {frames: string, row: integer, interval: number, paused?: boolean}
+---@field platform? {width: number, height: number, thickness: number, surfaceOnly: boolean}
 ---@field grid? any Only set when animOpts is provided
 local Husk = {}
 Husk.__index = Husk
@@ -54,6 +62,14 @@ function Husk:init(def)
     Vessel.init(self, vesselDef)
 
     self.animOpts = def.animOpts
+    if def.platform then
+        self.platform = {
+            width = def.platform.width,
+            height = def.platform.height,
+            thickness = def.platform.thickness or 4,
+            surfaceOnly = def.platform.surfaceOnly ~= false,
+        }
+    end
 end
 
 ---Create a new Husk.

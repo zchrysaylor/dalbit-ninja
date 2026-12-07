@@ -6,18 +6,23 @@ local SoulSpawner = {}
 ---@param physics physics Physics instance
 ---@param player Player
 ---@param obj SoulMapObject Tiled map object with at minimum `name`, `x`, and `y` fields
+---@param realm? Realm Owning Realm (provides `mapData` and `navGraph` for height-aware NPC AI)
 ---@return Soul|nil soul The spawned Soul, or nil if the object type is unrecognized
-function SoulSpawner.spawn(physics, player, obj)
+function SoulSpawner.spawn(physics, player, obj, realm)
     local key = type(obj.id) == "string" and obj.id or obj.name
     local scantling = SoulRegistry[key]
     if not scantling then
         return nil
     end
 
-    return scantling.spawn({
+    local soul = scantling.spawn({
         physics = physics,
         player = player,
     }, obj)
+    if soul and realm then
+        soul.realm = realm
+    end
+    return soul
 end
 
 ---Destroy the physics bodies of all provided Soul entities.

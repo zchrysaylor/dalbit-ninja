@@ -18,4 +18,6 @@ return {
     pointChoppingStump = props.choppingStump,
     pointSupplySack = props.supplySack,
     pointBoots = props.boots,
+    pointWoodBridgeH = props.woodBridgeH,
+    pointWoodBridgeV = props.woodBridgeV,
 }

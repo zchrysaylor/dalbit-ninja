@@ -120,19 +120,23 @@ function height.preSolve(fixtureA, fixtureB, contact)
     end
 end
 
----Sample the highest surface under `vessel`'s foot diamond up to `maxApex`.
+---Sample the highest reachable surface under `vessel`'s foot diamond up to `maxZ`.
+---Checks both the cell matrix and `surfaceOnly` platform decks (bridges).
 ---@param vessel Vessel
 ---@param mapData MapData
----@param maxApex integer
----@return integer bestApex
+---@param maxZ number Maximum surface height in pixels (`worldZ + stepUp`).
+---@param currentZ number Vessel's current `worldZ` in pixels.
+---@return number bestElev
 ---@return integer? bestClusterId
-local function sampleFootSurface(vessel, mapData, maxApex)
+---@return PlatformRecord? bestPlatform
+local function sampleFootSurface(vessel, mapData, maxZ, currentZ)
     local x, y = vessel.x, vessel.y
     local rx = (vessel.colliderWidth or 8) * FOOT_SAMPLE_RATIO
     local ry = (vessel.colliderHeight or 8) * FOOT_SAMPLE_RATIO
 
-    local bestApex = 0
+    local bestElev = 0
     local bestClusterId = nil
+    local bestPlatform = nil
 
     local points = {
         { x, y },
@@ -143,18 +147,18 @@ local function sampleFootSurface(vessel, mapData, maxApex)
     }
 
     for i = 1, 5 do
-        local col, row = mapData:worldToCell(points[i][1], points[i][2])
-        local apex, clusterId = mapData:surfaceAt(col, row, maxApex)
-        if apex > bestApex then
-            bestApex = apex
+        local elev, clusterId, platform = mapData:surfaceAtPoint(points[i][1], points[i][2], maxZ, currentZ)
+        if elev > bestElev then
+            bestElev = elev
             bestClusterId = clusterId
+            bestPlatform = platform
         end
     end
 
-    return bestApex, bestClusterId
+    return bestElev, bestClusterId, bestPlatform
 end
 
----Find the lowest overhead block underside (`base > floorZ`) above `vessel`'s body footprint.
+---Find the lowest overhead block or platform underside (`base > floorZ`) above `vessel`'s body footprint.
 ---@param vessel Vessel
 ---@param mapData MapData
 ---@param floorZ number
@@ -173,8 +177,11 @@ local function sampleOverheadCeiling(vessel, mapData, floorZ)
         { x, y + ry },
     }
 
+    local platforms = mapData:getPlatforms()
+
     for i = 1, 5 do
-        local col, row = mapData:worldToCell(points[i][1], points[i][2])
+        local px, py = points[i][1], points[i][2]
+        local col, row = mapData:worldToCell(px, py)
         local cell = mapData:getCell(col, row)
         if cell then
             local layers = cell.layers
@@ -182,6 +189,15 @@ local function sampleOverheadCeiling(vessel, mapData, floorZ)
                 local basePx = layers[li].bottom * TILE_Z
                 if basePx > floorZ and (not ceiling or basePx < ceiling) then
                     ceiling = basePx
+                end
+            end
+        end
+
+        for pi = 1, #platforms do
+            local plat = platforms[pi]
+            if px >= plat.left and px < plat.right and py >= plat.top and py < plat.bottom then
+                if plat.underside > floorZ and (not ceiling or plat.underside < ceiling) then
+                    ceiling = plat.underside
                 end
             end
         end
@@ -257,15 +273,14 @@ function height.updateFooting(vessel, mapData)
 
     local worldZ = height.getWorldZ(vessel)
     local stepUp = getStepUp(vessel)
-    local maxApex = math.floor((worldZ + stepUp) / TILE_Z)
-    local apex, clusterId = sampleFootSurface(vessel, mapData, maxApex)
-    local newElev = apex * TILE_Z
+    local newElev, clusterId, platform = sampleFootSurface(vessel, mapData, worldZ + stepUp, worldZ)
 
     if newElev ~= vessel.elevation then
         local newZ = math.max(0, worldZ - newElev)
         vessel.elevation = newElev
         vessel.z = newZ
         vessel.supportId = clusterId
+        vessel.supportPlatform = platform
 
         if newZ > 0 then
             if not vessel.isAirborne then
@@ -280,6 +295,7 @@ function height.updateFooting(vessel, mapData)
         height.wake(vessel)
     else
         vessel.supportId = clusterId
+        vessel.supportPlatform = platform
     end
 end
 
@@ -357,14 +373,12 @@ function height.updateProjectileSurface(projectile, mapData)
     end
 
     local worldZ = height.getWorldZ(projectile)
-    local col, row = mapData:worldToCell(projectile.x, projectile.y)
-    local maxApex = math.floor(worldZ / TILE_Z)
-    local apex, clusterId = mapData:surfaceAt(col, row, maxApex)
-    local newElev = apex * TILE_Z
+    local newElev, clusterId, platform = mapData:surfaceAtPoint(projectile.x, projectile.y, worldZ, worldZ)
 
     projectile.elevation = newElev
     projectile.z = math.max(0, worldZ - newElev)
     projectile.supportId = clusterId
+    projectile.supportPlatform = platform
 end
 
 return height

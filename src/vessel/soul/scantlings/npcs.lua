@@ -21,6 +21,9 @@ npcs.camoRed = soulFactory.define({
         type = "chase",
         wanderRadius = 24,
         detectionRadius = 40,
+        -- Wider leash once aggroed so detouring around cliffs/stairs doesn't drop chase mid-route.
+        chaseRadius = 80,
+        maxChasePathLength = 140,
         idleDurationMin = 0.5,
         idleDurationMax = 2.5,
         chaseForce = 80,

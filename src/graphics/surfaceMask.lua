@@ -32,14 +32,17 @@ local function encodeSurface(heightPx, groupId)
     return r, g, b, a
 end
 
----Rebuild the surface mask from `compiled` and the already-sorted `staticPool[1..staticCount]`.
----Rasterizes elevated caps, cap-backing underlays, and opaque cliff wall faces in exact static draw order.
+---Rebuild the surface mask from `compiled`, the already-sorted `staticPool[1..staticCount]`,
+---and any active runtime platform decks (`platforms`).
+---Rasterizes elevated caps, cap-backing underlays, opaque cliff wall faces, and platform decks
+---(encoded with `groupId = 0` so shadows cross cliff-to-bridge seams seamlessly).
 ---@param compiled CompiledMap
 ---@param staticPool RenderEntry[]
 ---@param staticCount integer
 ---@param groundBlock? string
+---@param platforms? PlatformRecord[]
 ---@return nil
-function SurfaceMask:build(compiled, staticPool, staticCount, groundBlock)
+function SurfaceMask:build(compiled, staticPool, staticCount, groundBlock, platforms)
     local minX = 0
     local maxX = compiled.width * compiled.tileWidth
     local minY = -(compiled.topOverhangPx or 0)
@@ -59,6 +62,32 @@ function SurfaceMask:build(compiled, staticPool, staticCount, groundBlock)
             end
             if entry.y + entry.height > maxY then
                 maxY = entry.y + entry.height
+            end
+        end
+    end
+
+    if platforms then
+        for i = 1, #platforms do
+            local plat = platforms[i]
+            local owner = plat.owner
+            if owner and not owner:isRemoved() then
+                local dx, dy = owner:getDrawPosition()
+                local ox = owner.originX or (owner.width / 2)
+                local oy = owner.originY or (owner.height / 2)
+                local x0, y0 = dx - ox * owner.scale, dy - oy * owner.scale
+                local x1, y1 = x0 + owner.width * owner.scale, y0 + owner.height * owner.scale
+                if x0 < minX then
+                    minX = x0
+                end
+                if x1 > maxX then
+                    maxX = x1
+                end
+                if y0 < minY then
+                    minY = y0
+                end
+                if y1 > maxY then
+                    maxY = y1
+                end
             end
         end
     end
@@ -124,6 +153,33 @@ function SurfaceMask:build(compiled, staticPool, staticCount, groundBlock)
 
             local quad, image = TileAtlas.getQuad(entry.tileset, entry.tileId)
             love.graphics.draw(image, quad, entry.x, entry.y)
+        end
+    end
+
+    -- Rasterize active platform decks (e.g. bridges) ascending by elevation with groupId = 0
+    -- so shadows cross cliff-to-bridge seams cleanly and clip off bridge sides.
+    if platforms and #platforms > 0 then
+        local sortedPlats = {}
+        for i = 1, #platforms do
+            sortedPlats[i] = platforms[i]
+        end
+        table.sort(sortedPlats, function(a, b)
+            return a.elevation < b.elevation
+        end)
+
+        for i = 1, #sortedPlats do
+            local plat = sortedPlats[i]
+            local owner = plat.owner
+            if owner and not owner:isRemoved() and plat.elevation > 0 then
+                local encHeight = plat.elevation
+                local key = encHeight * 65536
+                if key ~= lastKey then
+                    lastKey = key
+                    encoded[1], encoded[2], encoded[3], encoded[4] = encodeSurface(encHeight, 0)
+                    shader:send("uEncoded", encoded)
+                end
+                owner:draw()
+            end
         end
     end
 

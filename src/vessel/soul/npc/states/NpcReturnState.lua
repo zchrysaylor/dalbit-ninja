@@ -57,6 +57,7 @@ function NpcReturnState:update(dt)
     local x, y = self.npc:getPosition()
 
     if not self.npc:isOutsideWanderRadius(x, y) then
+        self.npc:clearNavPath()
         self.npc:changeState(NpcWanderState.STATE_NAME)
         return
     end
@@ -68,9 +69,10 @@ function NpcReturnState:update(dt)
             self.isRecovering = false
         end
     else
-        local dx = self.npc.ai.homeX - x
-        local dy = self.npc.ai.homeY - y
-        self.npc:setMoveVector(dx, dy)
+        if not self.npc:aimAtReturnHome() then
+            self.npc:changeState(NpcWanderState.STATE_NAME)
+            return
+        end
     end
 
     local speed = self.npc.speed

@@ -27,6 +27,8 @@ shaders.surfaceMaskEncode = love.graphics.newShader([[
 ]])
 
 -- Samples the 1-texel-per-world-pixel surface mask and discards shadow fragments off the target surface.
+-- Supports seamless cliff-to-bridge seams (`maskCluster == 0` on platforms) and overhang drop-shadow
+-- projection onto lower terraces (`uProjectionDrop > 0` discards pixels covered by the caster's ledge/bridge).
 shaders.shadowMask = love.graphics.newShader([[
     extern Image uSurfaceMask;
     extern vec2 uMaskOrigin;
@@ -36,6 +38,8 @@ shaders.shadowMask = love.graphics.newShader([[
     extern number uTargetHeight;
     extern number uTargetCluster;
     extern number uGroundVoid;
+    extern number uProjectionDrop;
+    extern number uCasterHeight;
 
     vec4 effect(vec4 color, Image tex, vec2 textureCoords, vec2 screenCoords) {
         vec4 texel = Texel(tex, textureCoords) * color;
@@ -59,9 +63,25 @@ shaders.shadowMask = love.graphics.newShader([[
         if (abs(maskHeight - uTargetHeight) > 0.5) {
             discard;
         }
-        if (uTargetCluster > 0.5 && abs(maskCluster - uTargetCluster) > 0.5) {
+        // Platform decks encode maskCluster == 0 at their deck height so shadows cross cliff-to-bridge seams cleanly.
+        if (uTargetCluster > 0.5 && maskCluster > 0.5 && abs(maskCluster - uTargetCluster) > 0.5) {
             discard;
         }
+
+        // Overhang projection: discard pixels whose corresponding point on the caster's plane is still covered
+        // by a surface at or above the caster's height (prevents leaking underneath bridges and overhangs).
+        if (uProjectionDrop > 0.5) {
+            vec2 casterPos = worldPos - vec2(0.0, uProjectionDrop);
+            vec2 casterUV = (casterPos - uMaskOrigin) * uMaskInvSize;
+            if (casterUV.x >= 0.0 && casterUV.x < 1.0 && casterUV.y >= 0.0 && casterUV.y < 1.0) {
+                vec4 casterEnc = Texel(uSurfaceMask, casterUV);
+                number casterMaskH = floor(casterEnc.r * 255.0 + 0.5) + floor(casterEnc.g * 255.0 + 0.5) * 256.0;
+                if (casterMaskH >= uCasterHeight - 0.5 && casterMaskH < 65534.5) {
+                    discard;
+                }
+            }
+        }
+
         return texel;
     }
 ]])
