@@ -7,7 +7,7 @@ Draw and edit art in Aseprite through the aseprite MCP.
 Art is grouped by type under `art/`:
 
 - `art/sprites/`: anything a `Vessel` or weapon draws (characters, props, projectiles).
-- `art/tiles/`: tilesets used by Tiled maps.
+- `art/tiles/`: tileset sheets registered in `src/realm/TileAtlas.lua` for custom `MapData` rooms.
 - `art/ui/<theme>/`: UI theme pieces, one folder per theme (`UI_ART_DIR` in `src/deps.lua` picks the active theme, so a reskin is a new folder with identical filenames plus a one-line change).
 
 Use lowercase kebab-case filenames and drop anything the folder already implies (`ui/wood/button-hover.png`, not `ninja-theme-wood-button-hover.png`). State variants use suffixes: `-hover`, `-pressed`, `-disabled`.
@@ -32,5 +32,5 @@ All new and edited art uses only the Apollo palette (`art/apollo.gpl`):
 ## Wiring & Verification
 
 - Load new images into `GArt` in `src/deps.lua` (UI pieces via `UI_ART_DIR`).
-- Maps reference tilesets by relative path; moving or renaming a tileset requires updating both the `.tmx` and exported `.lua` map files.
+- Custom maps reference semantic tileset/tile IDs registered in `src/realm/TileAtlas.lua` (backed by `GArt` entries in `src/deps.lua`).
 - After changing a game-loaded asset (something wired into `GArt` or a map), run the matching scenario (`menu` for UI, `combat` for player/enemies) and inspect the screenshots in `dev/out/<scenario>/`. For drafts, reference canvases, or other unloaded art files, verify the canvas/export directly and do not launch the game.

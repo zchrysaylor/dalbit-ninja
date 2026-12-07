@@ -7,7 +7,7 @@ src/vessel/husk/
   Husk.lua              -- concrete Vessel subclass (static body, optional anim, StateMachine, interact())
   Projectile.lua        -- dynamic Husk subclass (lifetime, z-height hitbox, wall stops)
   huskFactory.lua       -- HuskScantling factory: huskFactory.define(spec) + scantling types
-  huskRegistry.lua      -- explicit Tiled object name -> HuskScantling lookup
+  huskRegistry.lua      -- explicit map spawn ID -> HuskScantling lookup
   scantlings/           -- declarative prop data (anchor-relative specs)
     props.lua           -- shared prop definitions (split into themed files like camp.lua,
                         --   furniture.lua, containers.lua as the catalog grows)
@@ -29,4 +29,4 @@ src/vessel/husk/
 ## Extension Notes
 
 - **Hittable Husks**: `Combat` damages targets with a `HurtBox` and `hurt()`; move optional `HurtBox` setup down from `Soul` to `Vessel` (or opt-in on `Husk`) before adding breakable props or sword-rustling foliage.
-- **Per-placement map data**: Forward Tiled `obj.properties` into `HuskScantling.spawn(ctx, obj)` when placements need distinct loot, dialogue, or variants instead of adding near-duplicate registry entries.
+- **Per-placement map data**: Forward per-spawn fields (e.g. `obj.properties`) into `HuskScantling.spawn(ctx, obj)` when placements need distinct loot, dialogue, or variants instead of adding near-duplicate registry entries.

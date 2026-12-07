@@ -3,8 +3,8 @@
 ---@field world love.World Box2D physics world (zero gravity, top-down)
 ---@field physics physics Physics instance wrapping self.world
 ---@field combat Combat Hitbox/hurtbox resolver; owns self.world's contact callbacks
----@field map table Active map (`MapData` for custom maps, STI table for legacy Tiled maps, or empty before load)
----@field mapData MapData? Authoritative custom tilemap store when a custom map is loaded
+---@field map MapData? Active custom tilemap (alias of `mapData` for camera clamping)
+---@field mapData MapData? Authoritative custom tilemap store
 ---@field compiledMap CompiledMap? Latest output of `MapCompiler.compile(self.mapData)`
 ---@field savedMapSerialized string? Serialized `MapData` snapshot from last load or save (for dirty tracking)
 ---@field walls collider[] Static wall/barrier colliders for the current map
@@ -14,9 +14,8 @@
 ---@field husks Husk[] Husks spawned from the current map's husk layer
 ---@field projectiles Projectile[] Active projectiles in the current realm
 ---@field player Player The player entity (persists across map loads)
----@field depthSort depthSort Reusable Y-depth sorter for world Vessels on legacy STI maps
----@field tileRenderer TileRenderer Height-aware tile and Vessel renderer for custom maps
----@field navGraph NavGraph Lazy height-aware navigation graph for NPC pathfinding on custom maps
+---@field tileRenderer TileRenderer Height-aware tile and Vessel renderer
+---@field navGraph NavGraph Lazy height-aware navigation graph for NPC pathfinding
 ---@field heraldGroup HeraldMuster Realm-scoped event subscriptions.
 ---@field hitstopTimer number Seconds left of the post-hit freeze; the world does not advance meanwhile.
 local Realm = {}
@@ -189,13 +188,13 @@ function Realm:rebuildMap()
     end
 end
 
----Load a map by name (custom `MapData` format or legacy Tiled/STI format), destroying existing map entities first.
----Spawns walls/barriers, warps, souls, and husks from the map definition.
----If destination coordinates are provided, teleports the player's physics body to that position.
----@param mapName string Filename stem under maps/ (e.g. "map-start", "test-plateau")
+---Load a custom `MapData` room by name, destroying existing map entities first.
+---Spawns barriers, warps, souls, and husks from the map definition, compiles geometry/colliders,
+---and positions the player at `(destX, destY, destApex)` or `mapData.defaultSpawn`.
+---@param mapName string Filename stem under maps/ (e.g. "map-start", "map-tent", "test-plateau")
 ---@param destX? number Player spawn X in pixels (optional)
 ---@param destY? number Player spawn Y in pixels (optional)
----@param destApex? integer Player spawn surface height in `TILE_Z` steps (optional, custom maps)
+---@param destApex? integer Player spawn surface height in `TILE_Z` steps (optional)
 ---@return nil
 function Realm:loadMap(mapName, destX, destY, destApex)
     self:destroyAll()
@@ -203,98 +202,45 @@ function Realm:loadMap(mapName, destX, destY, destApex)
     -- TODO: capture loaded map for save state
     -- loadedMap = mapName
 
-    local raw = MapData.loadRaw(mapName)
-    if MapData.isCustomMapTable(raw) then
-        self.mapData = MapData.new(raw, mapName)
-        self.map = self.mapData
+    self.mapData = MapData.load(mapName)
+    self.map = self.mapData
 
-        local spawns = self.mapData.spawns
-        for i = 1, #spawns.barriers do
-            self.walls[#self.walls + 1] = WallSpawner.spawn(self.physics, spawns.barriers[i])
-        end
-        for i = 1, #spawns.warps do
-            self.warps[#self.warps + 1] = WarpSpawner.spawn(self.physics, spawns.warps[i])
-        end
-        for i = 1, #spawns.souls do
-            local soul = SoulSpawner.spawn(self.physics, self.player, spawns.souls[i], self)
-            if soul then
-                self.souls[#self.souls + 1] = soul
-            end
-        end
-        for i = 1, #spawns.husks do
-            local husk = HuskSpawner.spawn(self.physics, spawns.husks[i])
-            if husk then
-                self.husks[#self.husks + 1] = husk
-            end
-        end
-
-        local spawnX = destX or self.mapData.defaultSpawn.x
-        local spawnY = destY or self.mapData.defaultSpawn.y
-        local spawnApex = destApex or ((destX and destY) and 0 or (self.mapData.defaultSpawn.apex or 0))
-        self.player:setPosition(spawnX, spawnY)
-        self.player:syncPosition()
-        self.player.elevation = spawnApex * TILE_Z
-        self.player.z = 0
-        self.player.vz = 0
-        self.player.isAirborne = false
-        self.player.supportId = nil
-        self.player:setLinearVelocity(0, 0)
-        self.player:changeState(PlayerIdleState.STATE_NAME)
-
-        self:rebuildMap()
-        self.savedMapSerialized = self.mapData:serialize()
-        Lens.snapTo(self.player, self.map)
-        return
+    local spawns = self.mapData.spawns
+    for i = 1, #spawns.barriers do
+        self.walls[#self.walls + 1] = WallSpawner.spawn(self.physics, spawns.barriers[i])
     end
-
-    self.map = Tiled("maps/" .. mapName .. ".lua")
-
-    if self.map.layers["wall"] then
-        for _, obj in pairs(self.map.layers["wall"].objects) do
-            local wall = WallSpawner.spawn(self.physics, obj)
-            table.insert(self.walls, wall)
+    for i = 1, #spawns.warps do
+        self.warps[#self.warps + 1] = WarpSpawner.spawn(self.physics, spawns.warps[i])
+    end
+    for i = 1, #spawns.souls do
+        local soul = SoulSpawner.spawn(self.physics, self.player, spawns.souls[i], self)
+        if soul then
+            self.souls[#self.souls + 1] = soul
+        end
+    end
+    for i = 1, #spawns.husks do
+        local husk = HuskSpawner.spawn(self.physics, spawns.husks[i])
+        if husk then
+            self.husks[#self.husks + 1] = husk
         end
     end
 
-    if self.map.layers["warp"] then
-        for _, obj in pairs(self.map.layers["warp"].objects) do
-            local warp = WarpSpawner.spawn(self.physics, obj)
-            table.insert(self.warps, warp)
-        end
-    end
-
-    if self.map.layers["soul"] then
-        for _, obj in pairs(self.map.layers["soul"].objects) do
-            local soul = SoulSpawner.spawn(self.physics, self.player, obj)
-            if soul then
-                table.insert(self.souls, soul)
-            end
-        end
-    end
-
-    if self.map.layers["husk"] then
-        for _, obj in pairs(self.map.layers["husk"].objects) do
-            local husk = HuskSpawner.spawn(self.physics, obj)
-            if husk then
-                table.insert(self.husks, husk)
-            end
-        end
-    end
-
-    self.player.elevation = 0
+    local spawnX = destX or self.mapData.defaultSpawn.x
+    local spawnY = destY or self.mapData.defaultSpawn.y
+    local spawnApex = destApex or ((destX and destY) and 0 or (self.mapData.defaultSpawn.apex or 0))
+    self.player:setPosition(spawnX, spawnY)
+    self.player:syncPosition()
+    self.player.elevation = spawnApex * TILE_Z
     self.player.z = 0
     self.player.vz = 0
     self.player.isAirborne = false
     self.player.supportId = nil
+    self.player.supportPlatform = nil
+    self.player:setLinearVelocity(0, 0)
+    self.player:changeState(PlayerIdleState.STATE_NAME)
 
-    -- spawn the player in idle state with zero velocity
-    if destX and destY then
-        self.player:setPosition(destX, destY)
-        self.player:syncPosition()
-        self.player:setLinearVelocity(0, 0)
-        self.player:changeState(PlayerIdleState.STATE_NAME)
-    end
-
+    self:rebuildMap()
+    self.savedMapSerialized = self.mapData:serialize()
     Lens.snapTo(self.player, self.map)
 end
 
@@ -417,28 +363,6 @@ function Realm:update(dt)
     self:flushRemovedProjectiles()
 end
 
----Draw a named tile layer if the current map defines it.
----@param layerName string Tiled layer name.
----@return nil
-function Realm:drawTileLayer(layerName)
-    if self.map.layers and self.map.layers[layerName] then
-        self.map:drawLayer(self.map.layers[layerName])
-    end
-end
-
----Collect active world Vessels, sort back-to-front by `(getSortY(), drawId)`, and draw their shadows then bodies.
----@return nil
-function Realm:drawVessels()
-    self.depthSort:begin()
-    self.depthSort:add(self.player)
-    self.depthSort:addAll(self.husks)
-    self.depthSort:addAll(self.souls)
-    self.depthSort:addAll(self.projectiles)
-    self.depthSort:sort()
-    self.depthSort:drawShadows()
-    self.depthSort:draw()
-end
-
 ---Render the current map layers, Y-sorted vessels, and optional debug overlays.
 ---Wrapped inside Lens:attach/detach to clip to the virtual viewport.
 ---@return nil
@@ -454,23 +378,6 @@ function Realm:draw()
             Debug.drawAll(self.world, 0.7)
             local entries, count = self.tileRenderer:getMergedEntries()
             Debug.drawSortInspector(entries, count, 0.9)
-        end
-    else
-        -- Ground tile layers (always below entities)
-        self:drawTileLayer("base")
-        self:drawTileLayer("ground")
-        self:drawTileLayer("building")
-
-        -- Main Y-sorted gameplay pass (player, husks, souls, projectiles)
-        self:drawVessels()
-
-        -- Overhead tile layer (always above walking entities)
-        self:drawTileLayer("overhead")
-
-        -- Draw collision borders and Y-sort baselines for debugging
-        if Debug.showColliders then
-            Debug.drawAll(self.world, 0.7)
-            Debug.drawSortBaselines(self.depthSort:getEntries(), 0.9)
         end
     end
 
@@ -498,13 +405,12 @@ function Realm:destroyAll()
     ProjectileSpawner.destroyAll(self.projectiles)
     self.projectiles = {}
 
-    self.depthSort:clear()
     self.tileRenderer:clear()
     self.navGraph:invalidate()
     self.mapData = nil
     self.compiledMap = nil
     self.savedMapSerialized = nil
-    self.map = {}
+    self.map = nil
 end
 
 ---Destroy realm-owned entities and event subscriptions.
@@ -530,7 +436,7 @@ function Realm.new()
     self.physics = Physics.new(self.world)
     self.combat = Combat.new(self.world)
 
-    self.map = {}
+    self.map = nil
     self.mapData = nil
     self.compiledMap = nil
     self.savedMapSerialized = nil
@@ -540,7 +446,6 @@ function Realm.new()
     self.souls = {}
     self.husks = {}
     self.projectiles = {}
-    self.depthSort = DepthSort.new()
     self.tileRenderer = TileRenderer.new()
     self.navGraph = NavGraph.new()
     self.hitstopTimer = 0

@@ -2,9 +2,9 @@
 
 ## Realm, Maps & Scantlings
 
-- `Realm` owns the current map, physics world, map-scoped entities, and persistent player. `Realm:loadMap(mapName, destX, destY)` tears down existing objects, loads an STI map, spawns from object layers, and re-snaps the camera.
+- `Realm` owns the current `MapData`, compiled geometry (`MapCompiler`), lazy `NavGraph`, physics world, map-scoped entities, and persistent player. `Realm:loadMap(mapName, destX, destY, destApex)` tears down existing objects, loads a custom `MapData` Lua room under `maps/`, spawns barriers/warps/souls/husks, builds z-ranged block colliders and `TileRenderer` batches via `Realm:rebuildMap()`, and re-snaps the camera.
 - Warp destinations live in `src/realm/mapTransitions.lua`.
-- `SoulSpawner` and `HuskSpawner` resolve Tiled object names through `SoulRegistry` / `HuskRegistry` and delegate creation to scantlings (`{ spawn(ctx, obj) }` presets under `src/vessel/<kind>/scantlings/`). Both `soul/` and `husk/` bundle declarative presets via factory helpers (`src/vessel/soul/soulFactory.lua` -> `scantlings/npcs.lua`, `src/vessel/husk/huskFactory.lua` -> `scantlings/props.lua`). Add new variants by registering another scantling rather than subclassing or growing conditionals in a spawner.
+- `SoulSpawner` and `HuskSpawner` resolve authored spawn IDs through `SoulRegistry` / `HuskRegistry` and delegate creation to scantlings (`{ spawn(ctx, obj) }` presets under `src/vessel/<kind>/scantlings/`). Both `soul/` and `husk/` bundle declarative presets via factory helpers (`src/vessel/soul/soulFactory.lua` -> `scantlings/npcs.lua`, `src/vessel/husk/huskFactory.lua` -> `scantlings/props.lua`). Add new variants by registering another scantling rather than subclassing or growing conditionals in a spawner. Platform props (e.g. `pointWoodBridgeH`, `pointWoodBridgeV`) declare a `platform = { width, height, thickness, surfaceOnly }` descriptor.
 - Both `Soul` and `Husk` scantlings treat `(obj.x, obj.y)` as the ground-contact anchor (`y = obj.y - colliderHeight / 2`, so `getSortY() == obj.y` by default; presets like `props.tent` may override `colliderOffsetY` or `sortOffsetY`). All offsets in `soulFactory.define` and `huskFactory.define` (`sortOffsetY`, `shadow.offsetY`, `hurtbox.offsetY`, `hitbox.offsetY`, `overhang.sortOffsetY`, `extraColliders`) are relative to `(obj.x, obj.y)`. Escalate complexity progressively: pure data → `onInteract` / reusable `behaviors/` → `states/` → subclass (`HurtBox` setup must move down from `Soul` before Husks can be damaged by `Combat`). See `src/vessel/soul/README.md` and `src/vessel/husk/README.md` for directory guides.
 
 ## Entity Hierarchy
@@ -28,9 +28,10 @@ Vessel        collider, position sync, removal lifecycle, state delegation, Y-so
 - Each `Realm` creates its own zero-gravity Box2D world.
 - `Vessel` owns `self.collider`; colliders are tagged (`"soul"`, `"husk"`, `"projectile"`, `"interactable"`, `"pushable"`).
 - Player and NPCs move via physics velocity; NPC AI validates motion in `postPhysicsUpdate`.
-- `Realm:update` order: step physics -> sync positions -> soul `postPhysicsUpdate` -> `Combat:resolve()` -> projectile `postPhysicsUpdate` (wall stops).
+- `Realm:update` order: entity updates + `Height.updateVertical` -> step physics -> sync positions + `Height.updateFooting` -> soul `postPhysicsUpdate` -> `Combat:resolve()` -> projectile `postPhysicsUpdate` (wall stops).
+- Height filtering (`src/engine/height.lua`): Box2D runs in ground-plane `(x, y)` while `Combat.new` forwards `preSolve` to `Height.preSolve` for z-range overlap checks against compiled block colliders and Vessels. Footing checks `MapData:surfaceAtPoint` (cell matrix + `surfaceOnly` platform decks) with auto-climb up to `STEP_UP` (`8px`).
 - Fixture categories (`COLLISION_CATEGORY_*` in `src/constants.lua`): body fixtures use the default category; hitbox and hurtbox sensors only overlap each other. `Collision.queryCircleArea` skips sensors.
-- `Combat` owns each Realm world's contact callbacks — do not call `world:setCallbacks` elsewhere.
+- `Combat` owns each Realm world's contact callbacks (including `preSolve` forwarding to `Height.preSolve`) — do not call `world:setCallbacks` elsewhere.
 
 ## Combat & Weapons
 

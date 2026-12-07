@@ -4,7 +4,7 @@ local WarpSpawner = {}
 
 ---Create a static rectangle collider for a warp zone and tag its body with metadata.
 ---@param physics physics Physics instance
----@param obj table Tiled map object with `name`, `x`, `y`, `width`, and `height` fields
+---@param obj table Map warp object with `name`, `x`, `y`, `width`, and `height` fields
 ---@return collider warp The resulting static collider tagged as a warp
 function WarpSpawner.spawn(physics, obj)
     local centerX = obj.x + obj.width / 2

@@ -1,6 +1,6 @@
 local props = require("src.vessel.husk.scantlings.props")
 
----Tiled object name -> Husk scantling (see `huskFactory.lua` for type definitions and anchor conventions).
+---Map spawn ID -> Husk scantling (see `huskFactory.lua` for type definitions and anchor conventions).
 ---@type table<string, HuskScantling>
 return {
     pointChest = props.littleChest,

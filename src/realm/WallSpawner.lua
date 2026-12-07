@@ -1,4 +1,4 @@
---- Factory module that creates static wall colliders from Tiled object-layer definitions.
+--- Factory module that creates static wall colliders from map barrier definitions.
 ---@class WallSpawner
 local WallSpawner = {}
 

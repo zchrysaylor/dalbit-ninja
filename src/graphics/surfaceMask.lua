@@ -132,6 +132,20 @@ function SurfaceMask:build(compiled, staticPool, staticCount, groundBlock, platf
     local lastKey = nil
     local encoded = { 0, 0, 0, 0 }
 
+    -- When `groundBlock == "none"` (e.g. indoor rooms like `map-tent`), rasterize explicit height-0
+    -- flat ground tiles with `(0, 0)` so shadows land on interior floors while clipping off black void.
+    if self.groundVoid and compiled.flatGroundTiles and #compiled.flatGroundTiles > 0 then
+        lastKey = 0
+        encoded[1], encoded[2], encoded[3], encoded[4] = encodeSurface(0, 0)
+        shader:send("uEncoded", encoded)
+        local flatTiles = compiled.flatGroundTiles
+        for i = 1, #flatTiles do
+            local tile = flatTiles[i]
+            local quad, image = TileAtlas.getQuad(tile.tileset, tile.tileId)
+            love.graphics.draw(image, quad, tile.x, tile.y)
+        end
+    end
+
     for i = 1, staticCount do
         local entry = staticPool[i]
         if entry.kind == "tile" and (entry.maskRole == "cap" or entry.maskRole == "wall") then

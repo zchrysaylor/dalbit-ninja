@@ -111,34 +111,80 @@ local function compareEntries(a, b)
     return a.drawId < b.drawId
 end
 
----Build static `SpriteBatch`es grouped by tileset in deterministic `tileset.order` order.
+local FLAT_BATCH_CELL_SIZE = 16
+
+---Build static `SpriteBatch`es preserving exact input list order for overlapping records while
+---coalescing non-overlapping records from the same tileset into minimal batches.
 ---@param records CompiledTileRecord[]
 ---@return {tileset: string, batch: love.SpriteBatch}[]
 local function buildFlatBatches(records)
-    ---@type table<string, CompiledTileRecord[]>
-    local byTileset = {}
-    local tilesetIds = {}
+    ---@type {tileset: string, records: CompiledTileRecord[]}[]
+    local groups = {}
+    ---@type table<integer, table<integer, integer>>
+    local cellMaxGroup = {}
 
     for i = 1, #records do
         local rec = records[i]
-        local list = byTileset[rec.tileset]
-        if not list then
-            list = {}
-            byTileset[rec.tileset] = list
-            tilesetIds[#tilesetIds + 1] = rec.tileset
+        local w = math.max(1, rec.width or FLAT_BATCH_CELL_SIZE)
+        local h = math.max(1, rec.height or FLAT_BATCH_CELL_SIZE)
+        local c0 = math.floor(rec.x / FLAT_BATCH_CELL_SIZE)
+        local c1 = math.floor((rec.x + w - 1) / FLAT_BATCH_CELL_SIZE)
+        local r0 = math.floor(rec.y / FLAT_BATCH_CELL_SIZE)
+        local r1 = math.floor((rec.y + h - 1) / FLAT_BATCH_CELL_SIZE)
+
+        local minGroup = 0
+        for r = r0, r1 do
+            local rowMap = cellMaxGroup[r]
+            if rowMap then
+                for c = c0, c1 do
+                    local g = rowMap[c]
+                    if g and g > minGroup then
+                        minGroup = g
+                    end
+                end
+            end
         end
+
+        local startIdx = 1
+        if minGroup > 0 then
+            startIdx = groups[minGroup].tileset == rec.tileset and minGroup or (minGroup + 1)
+        end
+
+        local targetIdx = nil
+        for g = startIdx, #groups do
+            if groups[g].tileset == rec.tileset then
+                targetIdx = g
+                break
+            end
+        end
+
+        if not targetIdx then
+            targetIdx = #groups + 1
+            groups[targetIdx] = { tileset = rec.tileset, records = {} }
+        end
+
+        local list = groups[targetIdx].records
         list[#list + 1] = rec
+
+        for r = r0, r1 do
+            local rowMap = cellMaxGroup[r]
+            if not rowMap then
+                rowMap = {}
+                cellMaxGroup[r] = rowMap
+            end
+            for c = c0, c1 do
+                if targetIdx > (rowMap[c] or 0) then
+                    rowMap[c] = targetIdx
+                end
+            end
+        end
     end
 
-    table.sort(tilesetIds, function(a, b)
-        return TileAtlas.getTileset(a).order < TileAtlas.getTileset(b).order
-    end)
-
     local batches = {}
-    for i = 1, #tilesetIds do
-        local id = tilesetIds[i]
+    for i = 1, #groups do
+        local id = groups[i].tileset
         local set = TileAtlas.getTileset(id)
-        local list = byTileset[id]
+        local list = groups[i].records
         local batch = love.graphics.newSpriteBatch(set.image, math.max(1, #list), "static")
         for j = 1, #list do
             local rec = list[j]

@@ -9,7 +9,7 @@
 ---@field physics physics Physics instance used to create Soul colliders.
 ---@field player Player Player target available to hostile Soul scantlings.
 
----Preset pattern for a Soul spawned from a Tiled object (Early Modern English "scantling": a pattern or sample).
+---Preset pattern for a Soul spawned from a map object (Early Modern English "scantling": a pattern or sample).
 ---Coordinate convention: Soul scantlings treat `(obj.x, obj.y)` as the ground-contact anchor
 ---(`y = obj.y - colliderHeight / 2`, so `getSortY() == obj.y` by default).
 ---@class SoulScantling

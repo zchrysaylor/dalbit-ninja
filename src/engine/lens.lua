@@ -52,14 +52,12 @@ end
 ---Clamp a camera center point so the viewport never exceeds map bounds.
 ---@param x number Camera center X in world pixels
 ---@param y number Camera center Y in world pixels
----@param map {width: number, height: number, tileWidth?: number, tileHeight?: number, tilewidth?: number, tileheight?: number, topOverhangPx?: number} Map bounds (MapData or STI)
+---@param map MapData Map bounds
 ---@return number clampedX
 ---@return number clampedY
 local function clampToMap(x, y, map)
-    local tileW = map.tileWidth or map.tilewidth
-    local tileH = map.tileHeight or map.tileheight
-    local mapWidth = map.width * tileW
-    local mapHeight = map.height * tileH
+    local mapWidth = map.width * map.tileWidth
+    local mapHeight = map.height * map.tileHeight
     local topOverhang = map.topOverhangPx or 0
     local halfViewW = View.getWidth() / (2 * cam.scale)
     local halfViewH = View.getHeight() / (2 * cam.scale)
@@ -113,7 +111,7 @@ end
 ---Accounts for the current zoom level when computing clamp boundaries.
 ---Should be called every frame before drawing, including during fades.
 ---@param player Soul Entity with x and y fields representing its center position
----@param map {width: number, height: number, tileWidth?: number, tileHeight?: number, tilewidth?: number, tileheight?: number, topOverhangPx?: number} Map bounds (MapData or STI)
+---@param map {width: number, height: number, tileWidth?: number, tileHeight?: number, topOverhangPx?: number} Map bounds (`MapData`)
 ---@param dt? number Delta time in seconds for elevation smoothing (defaults to `love.timer.getDelta()`).
 ---@return nil
 function lens.follow(player, map, dt)
@@ -142,7 +140,7 @@ end
 
 ---Snap the camera immediately to the clamped target position.
 ---@param player Soul Entity with x and y fields representing its center position
----@param map {width: number, height: number, tileWidth?: number, tileHeight?: number, tilewidth?: number, tileheight?: number, topOverhangPx?: number} Map bounds (MapData or STI)
+---@param map {width: number, height: number, tileWidth?: number, tileHeight?: number, topOverhangPx?: number} Map bounds (`MapData`)
 ---@return nil
 function lens.snapTo(player, map)
     smoothedElevation = player.elevation or 0
@@ -246,17 +244,15 @@ end
 ---Move the camera directly to `(x, y)` clamped within map bounds plus optional margin (used by free-pan editor).
 ---@param x number
 ---@param y number
----@param map? {width: number, height: number, tileWidth?: number, tileHeight?: number, tilewidth?: number, tileheight?: number, topOverhangPx?: number}
+---@param map? {width: number, height: number, tileWidth?: number, tileHeight?: number, topOverhangPx?: number}
 ---@param margin? number Extra border margin in world pixels (default 48).
 ---@return number clampedX
 ---@return number clampedY
 function lens.panTo(x, y, map, margin)
     local cx, cy = x, y
     if map then
-        local tileW = map.tileWidth or map.tilewidth
-        local tileH = map.tileHeight or map.tileheight
-        local mapW = map.width * tileW
-        local mapH = map.height * tileH
+        local mapW = map.width * map.tileWidth
+        local mapH = map.height * map.tileHeight
         local topOverhang = map.topOverhangPx or 0
         local pad = margin or 48
         cx = math.max(-pad, math.min(mapW + pad, cx))

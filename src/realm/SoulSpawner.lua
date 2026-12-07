@@ -1,11 +1,11 @@
---- Factory module that creates Soul NPC entities from Tiled object-layer definitions.
+--- Factory module that creates Soul NPC entities from map spawn definitions.
 ---@class SoulSpawner
 local SoulSpawner = {}
 
----Spawn an NPC Soul from a Tiled map object.
+---Spawn an NPC Soul from a map spawn definition.
 ---@param physics physics Physics instance
 ---@param player Player
----@param obj SoulMapObject Tiled map object with at minimum `name`, `x`, and `y` fields
+---@param obj SoulMapObject Map spawn object with at minimum `id` (or `name`), `x`, and `y` fields
 ---@param realm? Realm Owning Realm (provides `mapData` and `navGraph` for height-aware NPC AI)
 ---@return Soul|nil soul The spawned Soul, or nil if the object type is unrecognized
 function SoulSpawner.spawn(physics, player, obj, realm)

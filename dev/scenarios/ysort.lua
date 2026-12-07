@@ -8,10 +8,13 @@ return function(s)
     -- non-integer X to verify off-grid Husk placement independent of the 16px tile grid
     local OFF_GRID_OFFSET_X = 2.5
 
-    local function drawIndexOf(vessel)
-        local entries = realm.depthSort:getEntries()
-        for i = 1, #entries do
-            if entries[i] == vessel then
+    local function drawIndexOf(target)
+        local entries, count = realm.tileRenderer:getMergedEntries()
+        for i = 1, count do
+            local entry = entries[i]
+            if (entry.kind == "vessel" and entry.vessel == target)
+                or (entry.kind == "overhang" and entry.overhang == target)
+            then
                 return i
             end
         end
@@ -74,18 +77,18 @@ return function(s)
         string.format("moving player tie matches sort baselines (%.1f == %.1f)", player:getSortY(), plant:getSortY())
     )
 
-    local expectedPlayerFirst = player.drawId < plant.drawId
+    -- On an exact-Y tie, TileRenderer breaks ties by typePriority (Husk < Vessel), so plant draws behind player.
     local stableMovingOrder = true
     s.press(KEY_LEFT)
     for _ = 1, 10 do
         s.wait()
-        if player:getSortY() ~= plant:getSortY() or isDrawnBefore(player, plant) ~= expectedPlayerFirst then
+        if player:getSortY() ~= plant:getSortY() or not isDrawnBefore(plant, player) then
             stableMovingOrder = false
             break
         end
     end
     s.release(KEY_LEFT)
-    s.expect(stableMovingOrder, "moving player on exact-Y tie keeps deterministic drawId order across 10 frames")
+    s.expect(stableMovingOrder, "moving player on exact-Y tie keeps deterministic Husk-before-Vessel order across 10 frames")
 
     -- 4. Exact-Y visual overlap between two Husks stays deterministic across frames
     local plantB = s.spawnHusk("pointPottedPlant", { x = anchorX + 8, y = anchorY })

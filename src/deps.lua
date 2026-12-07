@@ -14,10 +14,6 @@ HumpCamera = require("lib.hump.camera")
 -- https://github.com/rxi/flux
 Flux = require("lib.flux.flux")
 
--- Simple Tiled Implementation map library
--- https://github.com/karai17/Simple-Tiled-Implementation
-Tiled = require("lib.sti.init")
-
 require("src.constants")
 Util = require("src.util")
 
@@ -34,7 +30,6 @@ Debug = require("src.engine.dbg") -- depends on Herald & Events; must be loaded 
 Transition = require("src.engine.transition")
 
 -- graphics and user interface-related requires
-DepthSort = require("src.graphics.depthSort")
 NineSlice = require("src.graphics.nineSlice")
 SurfaceMask = require("src.graphics.surfaceMask")
 MenuView = require("src.ui.MenuView")
@@ -133,6 +128,9 @@ GArt = {
     ["shuriken"] = love.graphics.newImage("art/sprites/shuriken.png"),
     ["tiles-field"] = love.graphics.newImage("art/tiles/field.png"),
     ["tiles-relief"] = love.graphics.newImage("art/tiles/relief.png"),
+    ["tiles-floor"] = love.graphics.newImage("art/tiles/floor.png"),
+    ["tiles-nature"] = love.graphics.newImage("art/tiles/nature.png"),
+    ["tiles-camp"] = love.graphics.newImage("art/tiles/camp.png"),
     ["tiles-floor-detail"] = love.graphics.newImage("art/tiles/floor-detail.png"),
     ["ui-panel"] = love.graphics.newImage(UI_ART_DIR .. "panel.png"),
     ["ui-panel-interior"] = love.graphics.newImage(UI_ART_DIR .. "panel-interior.png"),

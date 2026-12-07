@@ -8,7 +8,7 @@
 ---@class HuskSpawnContext
 ---@field physics physics Physics instance used to create Husk colliders.
 
----Preset pattern for a Husk spawned from a Tiled object (Early Modern English "scantling": a pattern or sample).
+---Preset pattern for a Husk spawned from a map object (Early Modern English "scantling": a pattern or sample).
 ---Coordinate convention: Husk scantlings treat `(obj.x, obj.y)` as the ground-contact anchor
 ---(`y = obj.y - colliderHeight / 2`, so `getSortY() == obj.y` by default; presets like
 ---`props.tent` may override `colliderOffsetY` or `sortOffsetY`).

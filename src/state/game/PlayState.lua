@@ -101,8 +101,7 @@ function PlayState.new()
     self.inputContext = Input.CONTEXT.GAMEPLAY
 
     self.realm = Realm.new()
-    -- Temporarily spawn into the custom tilemap test room while developing Milestone 2/3.
-    self.realm:loadMap("test-plateau")
+    self.realm:loadMap("map-start")
 
     return self
 end

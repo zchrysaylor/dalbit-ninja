@@ -3,10 +3,10 @@
 ## Directory Roles
 
 - `src/deps.lua`, `src/constants.lua`, `src/util.lua` — global dependency loader, shared constants, utility helpers
-- `src/engine/` — core systems (`collision`, `input`, `lens`, `view`, `herald`, `events`, `physics`, `shapes`, `dbg`, `transition`)
+- `src/engine/` — core systems (`collision`, `input`, `lens`, `view`, `herald`, `events`, `physics`, `height`, `shapes`, `dbg`, `transition`)
 - `src/combat/` — per-Realm `Combat` resolver, `Hitbox`/`HurtBox`, `damage`, `melee`, `weaponRegistry`, `weapons/`
-- `src/graphics/` — `depthSort` (reusable Y-depth sorter & shadow pass), `nineSlice`, `shaders` (`GShaders` whiteout hit flash), `theme` (`GTheme`)
-- `src/realm/` — `Realm`, map spawners (`SoulSpawner`, `HuskSpawner`, `WallSpawner`, `WarpSpawner`, `ProjectileSpawner`), `mapTransitions`
+- `src/graphics/` — `surfaceMask` (GPU 1px surface-height/cluster mask), `nineSlice`, `shaders` (`GShaders`: whiteout hit flash, surface-mask encoder, shadow mask with overhang projection), `theme` (`GTheme`)
+- `src/realm/` — `Realm`, custom tilemap pipeline (`MapData`, `TileAtlas`, `MapCompiler`, `TileRenderer`, `NavGraph`), map spawners (`SoulSpawner`, `HuskSpawner`, `WallSpawner`, `WarpSpawner`, `ProjectileSpawner`), `mapTransitions`
 - `src/state/` — generic state machinery (`BaseState`, `StateMachine`, `StateStack`) and screen states (`src/state/game/`) only
 - `src/ui/` — reusable menu controller (`MenuView`) and widget handlers (`widgets`)
 - `src/vessel/` — `Vessel`, `soul/` (`Soul`, `soulFactory`, `soulRegistry`, `scantlings/`, `player/`, `npc/`), `husk/` (`Husk`, `Projectile`, `huskFactory`, `huskRegistry`, `scantlings/`, `states/`)
@@ -27,7 +27,7 @@ All globals are registered in `src/deps.lua`; read it to see the current set.
 
 ## Input & Menus
 
-- Centralized in `src/engine/input.lua`. Stacked game states declare `inputContext` (`Input.CONTEXT.GAMEPLAY` or `Input.CONTEXT.UI`) and override `handleInput(action, phase)`.
+- Centralized in `src/engine/input.lua`. Stacked game states declare `inputContext` (`Input.CONTEXT.GAMEPLAY`, `Input.CONTEXT.UI`, or `Input.CONTEXT.EDITOR`) and override `handleInput(action, phase)`.
 - `Input` resolves physical keys and mouse buttons through the top state's context bindings and dispatches directly via `GStateStack:handleInput(action, phase)`.
 - Every bound input sends both `Input.PHASE.PRESSED` and `Input.PHASE.RELEASED`, so press-only handlers must ignore `RELEASED`. Use `Input.isActionDown(action, context?)` to recover from a release routed to another state.
 - `KEY_MENU` (Escape) opens `MenuState` from play and the title screen. UI states use `Input.CONTEXT.UI` (`NAVIGATE_*` via WASD/arrows, `CONFIRM` via Enter, `BACK` via Escape, `CLICK` via left mouse button).
@@ -49,17 +49,19 @@ love.draw()
   GStateStack:draw()          -- all states bottom-to-top
     StartState / PlayState
       PlayState -> Realm:draw() -> Lens.attach / detach
-        tile layers ("base", "ground", "building")
-        DepthSort: drawShadows() -> draw() (sorted by getSortY(), drawId)
-        tile layer ("overhead", optional)
-        Debug.drawAll() + Debug.drawSortBaselines() -- when Debug.showColliders
+        TileRenderer:
+          Pass 1: flat height-0 ground fill, flat ground layer, ground dual-grid terrain, ground stickers
+          Pass 2: merged Y-sorted stream (elevated caps/walls/terrain/stickers, platforms, Vessels, masked & projected shadows, overhangs)
+          Pass 3: flat overhead layer
+        Debug.drawAll() + Debug.drawSortInspector() -- when Debug.showColliders
       Transition.draw()       -- fade overlay drawn after state content
+    EditorState:draw()        -- if stacked (Tab in DEV_MODE)
     MenuState:draw()          -- if stacked
   Debug.drawFPS() / Debug.drawMenu()  -- when enabled
 ```
 
 - Scope temporary graphics state changes with `Util.safeDraw(fn)`.
-- **Depth Sorting & Shadows (`DepthSort`)**: `Realm` owns one reusable `DepthSort` instance (`src/graphics/depthSort.lua`), collected during `Realm:draw()` (so hitstop and paused menus stay synced) and cleared on map unload. Vessels (and their optional foreground `overhang` proxies, e.g. walk-under doorway arches) sort ascending by `(getSortY(), drawId)`. All shadows draw in a single direct-alpha pass (`drawShadows()`) before world sprites so shadows never paint over characters standing north of an object.
+- **Height-Aware Tile & Vessel Rendering (`TileRenderer` + `SurfaceMask`)**: `Realm` owns a `TileRenderer` (`src/realm/TileRenderer.lua`) that pre-sorts compiled static tiles into `SpriteBatch`es (submitted via `setDrawRange` runs) and merges them each frame with live Vessels, shadows, overhangs, and platform decks using support bumps, cliff column rules, platform ordering, and pairwise occlusion with `coverTile` veto. Dynamic shadows bind `GShaders.shadowMask` against `SurfaceMask` so shadows clip cleanly at cliff ledges, cross cliff-to-bridge seams, and project overhang drop-shadows onto lower surfaces.
 - **Camera (`Lens`)**: Owns the single shared HUMP camera instance (do not create others) and zooms by `View.getScale()`. `Realm:update()` follows `(player.x, player.y - player.elevation)` after physics/state updates (ignoring `z`), `Realm:loadMap()` calls `Lens.snapTo(...)` to avoid map-load easing, and `Realm:draw()` wraps world rendering in `Lens.attach/detach`.
 - **Window scaling (`View`)**: `main.lua` opens a resizable window. Size screen-space UI and overlays from `View.getWidth()`, `View.getHeight()`, and `View.getScale()`.
 - **UI Theme (`GTheme`)**: Built in `src/graphics/theme.lua` from `GArt` and `GFonts`. Extend `GTheme` instead of hardcoding panel, font, or color choices in individual states. Theme colors come from the Apollo palette (see [art-assets.md](art-assets.md)).

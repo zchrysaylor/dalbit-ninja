@@ -27,7 +27,7 @@ flowchart TD
 	R[GTheme + NineSlice UI] --> F
 
 	E --> I[Realm]
-	I --> J[Tiled map]
+	I --> J[MapData + TileRenderer]
 	I --> K[Box2D world]
 	I --> CB[Combat<br/>hit resolver]
 	K -.contact callbacks.-> CB

@@ -139,13 +139,6 @@ local TERRAIN_LAYER_ORDER = {
     accent = 4,
 }
 
----Return true when a raw map table uses the custom `MapData` format rather than Tiled/STI.
----@param raw any
----@return boolean
-function MapData.isCustomMapTable(raw)
-    return type(raw) == "table" and raw.version ~= nil and raw.tiledversion == nil
-end
-
 ---Return whether two half-open height intervals `[b1, t1)` and `[b2, t2)` overlap.
 ---@param b1 integer
 ---@param t1 integer

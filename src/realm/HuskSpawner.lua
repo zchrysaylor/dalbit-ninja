@@ -1,10 +1,10 @@
---- Factory module that creates Husk entities from Tiled object-layer definitions.
+--- Factory module that creates Husk entities from map spawn definitions.
 ---@class HuskSpawner
 local HuskSpawner = {}
 
----Spawn a Husk from a Tiled map object.
+---Spawn a Husk from a map spawn definition.
 ---@param physics physics Physics instance
----@param obj HuskMapObject Tiled map object with at minimum `name`, `x`, and `y` fields
+---@param obj HuskMapObject Map spawn object with at minimum `id` (or `name`), `x`, and `y` fields
 ---@return Husk|nil husk The spawned Husk, or nil if the object type is unrecognized
 function HuskSpawner.spawn(physics, obj)
     local key = type(obj.id) == "string" and obj.id or obj.name

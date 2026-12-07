@@ -283,7 +283,7 @@ end
 ---Draw this Vessel's ground shadow at `(x, y - drawElev)`, ignoring `z` and visual draw offsets
 ---so airborne motion or shake keeps the shadow anchored on the supporting surface.
 ---Pass optional `targetElev` and `extraDrop` to draw a projected overhang drop-shadow onto a lower surface.
----Callers (such as `depthSort:drawShadows`) should wrap the pass in `Util.safeDraw` to restore graphics color.
+---Callers (such as `TileRenderer`) should wrap the pass in `Util.safeDraw` to restore graphics color.
 ---@param targetElev? number Surface elevation in pixels (defaults to `self.elevation`).
 ---@param extraDrop? number Additional drop distance in pixels used for alpha attenuation (defaults to 0).
 ---@return nil

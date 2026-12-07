@@ -10,6 +10,7 @@
 ---@field tileHeight integer Tile quad height in pixels.
 ---@field hasSouthLip boolean True when `capSW/capS/capSE/capVS` are transparent overhanging lips placed at `row + 1`.
 ---@field wallTuck integer Extra pixels to tuck the top wall row behind the south cap edge (e.g. 1 for caps with a 1px transparent bottom margin).
+---@field isGrid? boolean When true, lazily resolves `"c<col>r<row>"` quads on demand against `image`.
 ---@field quads table<string, love.Quad> Semantic tile name -> quad.
 
 ---@class BlockMaterial
@@ -131,10 +132,19 @@ local function registerTileset(id, imageOrArtKey, slots, opts)
         tileHeight = tileH,
         hasSouthLip = opts.hasSouthLip == true,
         wallTuck = opts.wallTuck or 0,
+        isGrid = opts.isGrid == true,
         quads = quads,
     }
     tilesets[id] = set
     return set
+end
+
+---Register a grid-indexed flat tile sheet whose quads are resolved lazily as `"c<col>r<row>"` (1-based).
+---@param id string
+---@param artKey string Key in `GArt`.
+---@return TileAtlasSet
+local function registerGridTileset(id, artKey)
+    return registerTileset(id, artKey, {}, { isGrid = true })
 end
 
 ---Register a dual-grid terrain tileset using a cropped 10x3 band image.
@@ -375,6 +385,11 @@ local function ensureInitialized()
     registerDualGridTerrain("dirtDark", buildColorKeyedTerrainImage(floorData, 11, 7, "dirtDark"))
     registerDualGridTerrain("sand", buildColorKeyedTerrainImage(floorData, 0, 0, "sand"))
     floorData:release()
+
+    -- Grid-indexed flat layer sheets (registered after `cap.sod` in exact Pass-1 draw order: floor < nature < camp).
+    registerGridTileset("tiles.floor", "tiles-floor")
+    registerGridTileset("tiles.nature", "tiles-nature")
+    registerGridTileset("tiles.camp", "tiles-camp")
 end
 
 ---Return the registered `TileAtlasSet` for `tilesetId`.
@@ -385,13 +400,37 @@ function tileAtlas.getTileset(tilesetId)
     return assert(tilesets[tilesetId], "Unknown tileset: " .. tostring(tilesetId))
 end
 
+---Lazily resolve and cache a `"c<col>r<row>"` quad on a grid-indexed tileset.
+---@param set TileAtlasSet
+---@param tileName string
+---@return love.Quad?
+local function resolveGridQuad(set, tileName)
+    if not set.isGrid or type(tileName) ~= "string" then
+        return nil
+    end
+    local colStr, rowStr = tileName:match("^c(%d+)r(%d+)$")
+    if not colStr then
+        return nil
+    end
+    local col, row = tonumber(colStr), tonumber(rowStr)
+    local imgW, imgH = set.image:getDimensions()
+    local px = (col - 1) * set.tileWidth
+    local py = (row - 1) * set.tileHeight
+    if px < 0 or py < 0 or px + set.tileWidth > imgW or py + set.tileHeight > imgH then
+        return nil
+    end
+    local quad = love.graphics.newQuad(px, py, set.tileWidth, set.tileHeight, imgW, imgH)
+    set.quads[tileName] = quad
+    return quad
+end
+
 ---Return true if `tilesetId` defines a quad named `tileName`.
 ---@param tilesetId string
 ---@param tileName string
 ---@return boolean
 function tileAtlas.hasQuad(tilesetId, tileName)
     local set = tileAtlas.getTileset(tilesetId)
-    return set.quads[tileName] ~= nil
+    return (set.quads[tileName] or resolveGridQuad(set, tileName)) ~= nil
 end
 
 ---Return the `Quad` and `Image` for `(tilesetId, tileName)`.
@@ -401,10 +440,8 @@ end
 ---@return love.Image image
 function tileAtlas.getQuad(tilesetId, tileName)
     local set = tileAtlas.getTileset(tilesetId)
-    local quad = assert(
-        set.quads[tileName],
-        string.format("Unknown tile '%s' in tileset '%s'", tostring(tileName), tostring(tilesetId))
-    )
+    local quad = set.quads[tileName] or resolveGridQuad(set, tileName)
+    assert(quad, string.format("Unknown tile '%s' in tileset '%s'", tostring(tileName), tostring(tilesetId)))
     return quad, set.image
 end
 
