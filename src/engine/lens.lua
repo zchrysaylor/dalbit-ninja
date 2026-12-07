@@ -236,6 +236,36 @@ function lens.getVisibleBounds()
     return minX, minY, maxX, maxY
 end
 
+---Return the current camera center coordinates in world space.
+---@return number x
+---@return number y
+function lens.getPosition()
+    return cam.x, cam.y
+end
+
+---Move the camera directly to `(x, y)` clamped within map bounds plus optional margin (used by free-pan editor).
+---@param x number
+---@param y number
+---@param map? {width: number, height: number, tileWidth?: number, tileHeight?: number, tilewidth?: number, tileheight?: number, topOverhangPx?: number}
+---@param margin? number Extra border margin in world pixels (default 48).
+---@return number clampedX
+---@return number clampedY
+function lens.panTo(x, y, map, margin)
+    local cx, cy = x, y
+    if map then
+        local tileW = map.tileWidth or map.tilewidth
+        local tileH = map.tileHeight or map.tileheight
+        local mapW = map.width * tileW
+        local mapH = map.height * tileH
+        local topOverhang = map.topOverhangPx or 0
+        local pad = margin or 48
+        cx = math.max(-pad, math.min(mapW + pad, cx))
+        cy = math.max(-topOverhang - pad, math.min(mapH + pad, cy))
+    end
+    cam:lookAt(cx, cy)
+    return cx, cy
+end
+
 ---Set the camera zoom level. Values greater than 1 zoom in; less than 1 zoom out.
 ---Zoom is accounted for in lens.follow's map boundary clamping.
 ---@param zoom number Zoom scale factor (e.g. 1 = default, 2 = 2x zoom in)

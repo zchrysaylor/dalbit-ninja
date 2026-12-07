@@ -6,6 +6,7 @@
 ---@field map table Active map (`MapData` for custom maps, STI table for legacy Tiled maps, or empty before load)
 ---@field mapData MapData? Authoritative custom tilemap store when a custom map is loaded
 ---@field compiledMap CompiledMap? Latest output of `MapCompiler.compile(self.mapData)`
+---@field savedMapSerialized string? Serialized `MapData` snapshot from last load or save (for dirty tracking)
 ---@field walls collider[] Static wall/barrier colliders for the current map
 ---@field blockColliders collider[] Static z-ranged block colliders compiled from `self.mapData`
 ---@field warps collider[] Warp-trigger colliders for the current map
@@ -47,8 +48,71 @@ function Realm:refreshVesselSupport(vessel)
     end
 end
 
+---Return true when the active custom `MapData` differs from the last loaded/saved snapshot.
+---@return boolean
+function Realm:isMapDirty()
+    if not self.mapData or not self.savedMapSerialized then
+        return false
+    end
+    return self.mapData:serialize() ~= self.savedMapSerialized
+end
+
+---Save the active custom `MapData` to `maps/<name>.lua` and reset the dirty snapshot on success.
+---@return boolean ok
+---@return string pathOrErr
+function Realm:saveMap()
+    assert(self.mapData, "Realm:saveMap requires a loaded MapData")
+    local ok, pathOrErr = self.mapData:save()
+    if ok then
+        self.savedMapSerialized = self.mapData:serialize()
+    end
+    return ok, pathOrErr
+end
+
+---Rebuild live husks and souls from `self.mapData.spawns` so live entities stay in sync with authored records.
+---@return nil
+function Realm:syncSpawnsFromMapData()
+    assert(self.mapData, "Realm:syncSpawnsFromMapData requires a loaded MapData")
+
+    SoulSpawner.destroyAll(self.souls)
+    self.souls = {}
+    HuskSpawner.destroyAll(self.husks)
+    self.husks = {}
+
+    local spawns = self.mapData.spawns
+    for i = 1, #spawns.souls do
+        local soul = SoulSpawner.spawn(self.physics, self.player, spawns.souls[i])
+        if soul then
+            self.souls[#self.souls + 1] = soul
+        end
+    end
+    for i = 1, #spawns.husks do
+        local husk = HuskSpawner.spawn(self.physics, spawns.husks[i])
+        if husk then
+            self.husks[#self.husks + 1] = husk
+        end
+    end
+
+    for i = 1, #self.husks do
+        self:refreshVesselSupport(self.husks[i])
+    end
+    for i = 1, #self.souls do
+        self:refreshVesselSupport(self.souls[i])
+    end
+end
+
+---Replace `self.mapData` (e.g. from editor undo/redo), re-sync authored spawns, and rebuild geometry.
+---@param newMapData MapData
+---@return nil
+function Realm:replaceMapData(newMapData)
+    self.mapData = newMapData
+    self.map = newMapData
+    self:syncSpawnsFromMapData()
+    self:rebuildMap()
+end
+
 ---Compile `self.mapData`, rebuild z-ranged block colliders and static render batches,
----and refresh every live Vessel's `supportId`.
+---lift any enclosed actors onto new blocks, and refresh footing and `supportId` for every live Vessel.
 ---@return nil
 function Realm:rebuildMap()
     assert(self.mapData, "Realm:rebuildMap requires a loaded MapData")
@@ -66,15 +130,17 @@ function Realm:rebuildMap()
 
     self.tileRenderer:build(compiled)
 
-    self:refreshVesselSupport(self.player)
+    Height.liftEnclosedVessel(self.player, self.mapData)
+    Height.updateFooting(self.player, self.mapData)
+    for i = 1, #self.souls do
+        Height.liftEnclosedVessel(self.souls[i], self.mapData)
+        Height.updateFooting(self.souls[i], self.mapData)
+    end
     for i = 1, #self.husks do
         self:refreshVesselSupport(self.husks[i])
     end
-    for i = 1, #self.souls do
-        self:refreshVesselSupport(self.souls[i])
-    end
     for i = 1, #self.projectiles do
-        self:refreshVesselSupport(self.projectiles[i])
+        Height.updateProjectileSurface(self.projectiles[i], self.mapData)
     end
 end
 
@@ -131,6 +197,7 @@ function Realm:loadMap(mapName, destX, destY, destApex)
         self.player:changeState(PlayerIdleState.STATE_NAME)
 
         self:rebuildMap()
+        self.savedMapSerialized = self.mapData:serialize()
         Lens.snapTo(self.player, self.map)
         return
     end
@@ -390,6 +457,7 @@ function Realm:destroyAll()
     self.tileRenderer:clear()
     self.mapData = nil
     self.compiledMap = nil
+    self.savedMapSerialized = nil
     self.map = {}
 end
 
@@ -419,6 +487,7 @@ function Realm.new()
     self.map = {}
     self.mapData = nil
     self.compiledMap = nil
+    self.savedMapSerialized = nil
     self.walls = {}
     self.blockColliders = {}
     self.warps = {}

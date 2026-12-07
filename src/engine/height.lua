@@ -280,6 +280,69 @@ function height.updateFooting(vessel, mapData)
     end
 end
 
+---Lift `vessel` onto the top of any block layer enclosing its vertical extent at its foot diamond.
+---Called on `Realm:rebuildMap()` so placing a block onto a standing actor lifts it instead of trapping it.
+---@param vessel Vessel
+---@param mapData? MapData
+---@return boolean lifted
+function height.liftEnclosedVessel(vessel, mapData)
+    if not vessel or vessel:isRemoved() or not mapData then
+        return false
+    end
+
+    local worldZ = height.getWorldZ(vessel)
+    local zHeight = vessel.zHeight or vessel.height or 16
+    local x, y = vessel.x, vessel.y
+    local rx = (vessel.colliderWidth or 8) * FOOT_SAMPLE_RATIO
+    local ry = (vessel.colliderHeight or 8) * FOOT_SAMPLE_RATIO
+    local points = {
+        { x, y },
+        { x - rx, y },
+        { x + rx, y },
+        { x, y - ry },
+        { x, y + ry },
+    }
+
+    local lifted = false
+    for _ = 1, 16 do
+        local liftTop = nil
+        for i = 1, 5 do
+            local col, row = mapData:worldToCell(points[i][1], points[i][2])
+            local cell = mapData:getCell(col, row)
+            if cell then
+                local layers = cell.layers
+                for li = 1, #layers do
+                    local basePx = layers[li].bottom * TILE_Z
+                    local topPx = layers[li].top * TILE_Z
+                    if worldZ < topPx and (worldZ + zHeight) > basePx then
+                        if not liftTop or topPx > liftTop then
+                            liftTop = topPx
+                        end
+                    end
+                end
+            end
+        end
+
+        if not liftTop then
+            break
+        end
+
+        worldZ = liftTop
+        lifted = true
+    end
+
+    if not lifted then
+        return false
+    end
+
+    vessel.elevation = worldZ
+    vessel.z = 0
+    vessel.vz = 0
+    vessel.isAirborne = false
+    height.wake(vessel)
+    return true
+end
+
 ---Keep a flat-flying projectile's `worldZ` constant while updating `elevation`/`supportId`
 ---to the surface directly beneath it so its shadow drops onto lower ground naturally.
 ---@param projectile Projectile

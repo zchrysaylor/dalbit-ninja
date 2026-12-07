@@ -24,6 +24,7 @@
 ---@field columnRun? ColumnRun Owning column run (for tiles) or occluding cliff run (for dynamic entries).
 ---@field vessel? Vessel Owning Vessel (for `vessel`/`shadow`/`overhang`).
 ---@field overhang? VesselOverhang Owning VesselOverhang (for `overhang`).
+---@field previewAlpha? number Optional opacity override for translucent editor ghosts.
 
 ---@class TileRenderer
 ---@field compiled CompiledMap? Last compiled map data.
@@ -44,6 +45,8 @@
 ---@field visiblePool RenderEntry[] Camera-culled slice of `mergedPool`.
 ---@field visibleCount integer
 ---@field lastBatchRunCount integer Number of `SpriteBatch:setDrawRange` submissions in the last `draw()`.
+---@field editorGhost Vessel? Optional inactive Vessel rendered translucently inside the sorted stream as an editor preview.
+---@field editorGhostAlpha number Opacity used for `editorGhost`.
 ---@field cullingEnabled boolean Toggle camera culling (default true; disable to verify order parity).
 ---@field batchingEnabled boolean Toggle `setDrawRange` batching (default true; disable to verify order parity).
 local TileRenderer = {}
@@ -59,6 +62,7 @@ local PRIORITY_SHADOW = 0.5
 local PRIORITY_HUSK = 2.0
 local PRIORITY_OVERHANG = 2.0
 local PRIORITY_VESSEL = 3.0
+local PRIORITY_PREVIEW = 4.0
 
 -- Static tile drawIds live in a dedicated negative range so they never collide with Vessel drawIds (> 0).
 local nextStaticDrawId = 0
@@ -473,8 +477,9 @@ end
 ---Add a single Vessel (plus its optional shadow and foreground overhang) to the dynamic pool.
 ---@param vessel? Vessel
 ---@param bodyPriority number
+---@param previewAlpha? number Optional opacity override for translucent editor ghost previews.
 ---@return nil
-function TileRenderer:addVessel(vessel, bodyPriority)
+function TileRenderer:addVessel(vessel, bodyPriority, previewAlpha)
     if not vessel or vessel:isRemoved() then
         return
     end
@@ -510,8 +515,9 @@ function TileRenderer:addVessel(vessel, bodyPriority)
     bodyEntry.columnRun = cliffRun
     bodyEntry.vessel = vessel
     bodyEntry.overhang = nil
+    bodyEntry.previewAlpha = previewAlpha
 
-    if vessel.shadow then
+    if vessel.shadow and not previewAlpha then
         local shadowSortY = sortY
         local shadowEffY = effectiveSortY
         local shadowDepthY = depthSortY
@@ -545,6 +551,7 @@ function TileRenderer:addVessel(vessel, bodyPriority)
         shadowEntry.columnRun = nil
         shadowEntry.vessel = vessel
         shadowEntry.overhang = nil
+        shadowEntry.previewAlpha = nil
     end
 
     local overhang = vessel.overhang
@@ -571,7 +578,7 @@ function TileRenderer:addVessel(vessel, bodyPriority)
         ohEntry.sortY = overhangSortY
         ohEntry.effectiveSortY = ohEffY
         ohEntry.depthSortY = ohDepthY
-        ohEntry.typePriority = PRIORITY_OVERHANG
+        ohEntry.typePriority = previewAlpha and PRIORITY_PREVIEW or PRIORITY_OVERHANG
         ohEntry.tilesetOrder = 0
         ohEntry.tileset = nil
         ohEntry.tileId = nil
@@ -580,6 +587,7 @@ function TileRenderer:addVessel(vessel, bodyPriority)
         ohEntry.columnRun = ohRun
         ohEntry.vessel = vessel
         ohEntry.overhang = overhang
+        ohEntry.previewAlpha = previewAlpha
     end
 end
 
@@ -719,6 +727,9 @@ function TileRenderer:draw(realm, camMinX, camMinY, camMaxX, camMaxY)
         self:addVessels(realm.husks, PRIORITY_HUSK)
         self:addVessels(realm.souls, PRIORITY_VESSEL)
         self:addVessels(realm.projectiles, PRIORITY_VESSEL)
+        if self.editorGhost then
+            self:addVessel(self.editorGhost, PRIORITY_PREVIEW, self.editorGhostAlpha)
+        end
 
         self:sortDynamic()
         self:mergePools()
@@ -759,10 +770,22 @@ function TileRenderer:draw(realm, camMinX, camMinY, camMaxX, camMaxY)
                 love.graphics.setColor(1, 1, 1, 1)
                 i = i + 1
             elseif entry.kind == "overhang" then
-                entry.overhang:draw()
+                if entry.previewAlpha then
+                    love.graphics.setColor(1, 1, 1, entry.previewAlpha)
+                    entry.overhang:draw()
+                    love.graphics.setColor(1, 1, 1, 1)
+                else
+                    entry.overhang:draw()
+                end
                 i = i + 1
             else
-                entry.vessel:draw()
+                if entry.previewAlpha then
+                    love.graphics.setColor(1, 1, 1, entry.previewAlpha)
+                    entry.vessel:draw()
+                    love.graphics.setColor(1, 1, 1, 1)
+                else
+                    entry.vessel:draw()
+                end
                 i = i + 1
             end
         end
@@ -774,6 +797,15 @@ function TileRenderer:draw(realm, camMinX, camMinY, camMaxX, camMaxY)
             love.graphics.draw(self.overheadBatches[k].batch, 0, 0)
         end
     end)
+end
+
+---Attach (or clear with `nil`) a translucent editor ghost Vessel rendered inside the Y-sorted stream.
+---@param vessel? Vessel
+---@param alpha? number Opacity in [0, 1] (defaults to 0.5).
+---@return nil
+function TileRenderer:setEditorGhost(vessel, alpha)
+    self.editorGhost = vessel
+    self.editorGhostAlpha = alpha or 0.5
 end
 
 ---Toggle camera tile culling (useful for verifying draw-order parity).
@@ -827,6 +859,7 @@ function TileRenderer:clear()
     self.mergedCount = 0
     self.visibleCount = 0
     self.lastBatchRunCount = 0
+    self.editorGhost = nil
     for i = 1, #self.mergedPool do
         self.mergedPool[i] = nil
     end
@@ -857,6 +890,8 @@ function TileRenderer.new()
     self.visiblePool = {}
     self.visibleCount = 0
     self.lastBatchRunCount = 0
+    self.editorGhost = nil
+    self.editorGhostAlpha = 0.5
     self.cullingEnabled = true
     self.batchingEnabled = true
     return self

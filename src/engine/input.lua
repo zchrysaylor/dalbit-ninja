@@ -17,6 +17,7 @@ input.commandBuffer = ""
 input.CONTEXT = {
     GAMEPLAY = "gameplay",
     UI = "ui",
+    EDITOR = "editor",
 }
 
 ---Semantic input actions delivered to the top stacked state.
@@ -25,6 +26,7 @@ input.ACTION = {
     -- gameplay
     INTERACT = "interact",
     JUMP = "jump",
+    TOGGLE_EDITOR = "toggle_editor",
     TOGGLE_MENU = "toggle_menu",
     PRIMARY_ATTACK = "primary_attack",
     SECONDARY_ATTACK = "secondary_attack",
@@ -36,6 +38,29 @@ input.ACTION = {
     NAVIGATE_DOWN = "navigate_down",
     NAVIGATE_LEFT = "navigate_left",
     NAVIGATE_RIGHT = "navigate_right",
+    -- editor
+    EDITOR_PRIMARY = "editor_primary",
+    EDITOR_SECONDARY = "editor_secondary",
+    EDITOR_TOGGLE_ERASE = "editor_toggle_erase",
+    EDITOR_PICK = "editor_pick",
+    EDITOR_APEX_DOWN = "editor_apex_down",
+    EDITOR_APEX_UP = "editor_apex_up",
+    EDITOR_TOOL_BLOCK = "editor_tool_block",
+    EDITOR_TOOL_STICKER = "editor_tool_sticker",
+    EDITOR_TOOL_HUSK = "editor_tool_husk",
+    EDITOR_TOOL_SOUL = "editor_tool_soul",
+    EDITOR_ITEM_PREV = "editor_item_prev",
+    EDITOR_ITEM_NEXT = "editor_item_next",
+    EDITOR_ZSPAN_DOWN = "editor_zspan_down",
+    EDITOR_ZSPAN_UP = "editor_zspan_up",
+    EDITOR_BRUSH_DOWN = "editor_brush_down",
+    EDITOR_BRUSH_UP = "editor_brush_up",
+    EDITOR_TOGGLE_FLOAT = "editor_toggle_float",
+    EDITOR_TOGGLE_GRID = "editor_toggle_grid",
+    EDITOR_UNDO = "editor_undo",
+    EDITOR_REDO = "editor_redo",
+    EDITOR_SAVE = "editor_save",
+    EDITOR_CLOSE = "editor_close",
 }
 
 ---Second payload sent with every input action. Every bound key and mouse button sends both, so
@@ -53,12 +78,43 @@ local CONTEXT_BINDINGS = {
         keys = {
             [KEY_INTERACT] = input.ACTION.INTERACT,
             [KEY_JUMP] = input.ACTION.JUMP,
+            [KEY_EDITOR] = input.ACTION.TOGGLE_EDITOR,
             [KEY_MENU] = input.ACTION.TOGGLE_MENU,
             [KEY_SECONDARY_ATTACK] = input.ACTION.SECONDARY_ATTACK,
             [KEY_SECONDARY_ATTACK_ALT] = input.ACTION.SECONDARY_ATTACK,
         },
         mouse = {
             [MOUSE_PRIMARY] = input.ACTION.PRIMARY_ATTACK,
+        },
+    },
+    [input.CONTEXT.EDITOR] = {
+        keys = {
+            [KEY_EDITOR] = input.ACTION.EDITOR_CLOSE,
+            [KEY_MENU] = input.ACTION.EDITOR_CLOSE,
+            ["x"] = input.ACTION.EDITOR_TOGGLE_ERASE,
+            ["p"] = input.ACTION.EDITOR_PICK,
+            ["q"] = input.ACTION.EDITOR_APEX_DOWN,
+            ["e"] = input.ACTION.EDITOR_APEX_UP,
+            ["1"] = input.ACTION.EDITOR_TOOL_BLOCK,
+            ["2"] = input.ACTION.EDITOR_TOOL_STICKER,
+            ["3"] = input.ACTION.EDITOR_TOOL_HUSK,
+            ["4"] = input.ACTION.EDITOR_TOOL_SOUL,
+            ["["] = input.ACTION.EDITOR_ITEM_PREV,
+            ["]"] = input.ACTION.EDITOR_ITEM_NEXT,
+            ["-"] = input.ACTION.EDITOR_ZSPAN_DOWN,
+            ["="] = input.ACTION.EDITOR_ZSPAN_UP,
+            ["9"] = input.ACTION.EDITOR_BRUSH_DOWN,
+            ["0"] = input.ACTION.EDITOR_BRUSH_UP,
+            ["f"] = input.ACTION.EDITOR_TOGGLE_FLOAT,
+            ["g"] = input.ACTION.EDITOR_TOGGLE_GRID,
+            ["z"] = input.ACTION.EDITOR_UNDO,
+            ["y"] = input.ACTION.EDITOR_REDO,
+            ["f5"] = input.ACTION.EDITOR_SAVE,
+        },
+        mouse = {
+            [MOUSE_PRIMARY] = input.ACTION.EDITOR_PRIMARY,
+            [MOUSE_SECONDARY] = input.ACTION.EDITOR_SECONDARY,
+            [MOUSE_MIDDLE] = input.ACTION.EDITOR_PICK,
         },
     },
     [input.CONTEXT.UI] = {
@@ -156,6 +212,16 @@ function input:keyPressed(key)
     if key == KEY_DEBUG_MENU then
         Herald.decree(Events.GAME_DEBUG_TOGGLED)
         return
+    end
+
+    -- Support Cmd+S / Ctrl+S saving inside the editor without conflicting with WASD `s` panning.
+    if key == "s" then
+        local topState = GStateStack:peek()
+        local modDown = isKeyDown("lgui") or isKeyDown("rgui") or isKeyDown("lctrl") or isKeyDown("rctrl")
+        if topState and topState.inputContext == input.CONTEXT.EDITOR and modDown then
+            GStateStack:handleInput(input.ACTION.EDITOR_SAVE, input.PHASE.PRESSED)
+            return
+        end
     end
 
     dispatchBoundAction("keys", key, input.PHASE.PRESSED)

@@ -309,4 +309,47 @@ function tileAtlas.getSticker(spriteId)
     return assert(stickers[spriteId], "Unknown sticker sprite: " .. tostring(spriteId))
 end
 
+---Return a deterministic list of all registered `(type, variant)` block materials for editor palettes.
+---@return {type: string, variant: integer, label: string}[]
+function tileAtlas.listMaterials()
+    ensureInitialized()
+    local typeNames = {}
+    for name in pairs(materials) do
+        typeNames[#typeNames + 1] = name
+    end
+    table.sort(typeNames)
+
+    local list = {}
+    for i = 1, #typeNames do
+        local name = typeNames[i]
+        local variants = materials[name]
+        local variantNums = {}
+        for v in pairs(variants) do
+            variantNums[#variantNums + 1] = v
+        end
+        table.sort(variantNums)
+        for vi = 1, #variantNums do
+            local v = variantNums[vi]
+            list[#list + 1] = {
+                type = name,
+                variant = v,
+                label = v == 1 and name or (name .. ":" .. tostring(v)),
+            }
+        end
+    end
+    return list
+end
+
+---Return a sorted list of all registered sticker IDs for editor palettes.
+---@return string[]
+function tileAtlas.listStickers()
+    ensureInitialized()
+    local list = {}
+    for id in pairs(stickers) do
+        list[#list + 1] = id
+    end
+    table.sort(list)
+    return list
+end
+
 return tileAtlas

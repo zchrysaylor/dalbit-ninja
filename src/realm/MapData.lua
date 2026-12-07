@@ -684,6 +684,168 @@ local function formatValue(value, indent)
     return table.concat(lines, "\n")
 end
 
+---Return true if a block interval `[bottom, top)` can be placed at `(col, row)`.
+---Requires bounds, non-overlap, and (unless `allowFloating`) either ground (`bottom == 0`) or a layer with `top == bottom`.
+---@param col integer
+---@param row integer
+---@param bottom integer
+---@param top integer
+---@param allowFloating? boolean
+---@return boolean
+function MapData:canPlaceBlock(col, row, bottom, top, allowFloating)
+    if not self:inBounds(col, row) or bottom < 0 or top <= bottom then
+        return false
+    end
+
+    local cell = self.matrix[row][col]
+    local layers = cell.layers
+    local hasSupport = (bottom == 0) or (allowFloating == true)
+
+    for i = 1, #layers do
+        local existing = layers[i]
+        if intervalsOverlap(bottom, top, existing.bottom, existing.top) then
+            return false
+        end
+        if existing.top == bottom then
+            hasSupport = true
+        end
+    end
+
+    return hasSupport
+end
+
+---Pick the highest visible top surface under screen/world point `(worldX, worldY)` by scanning
+---from `maxApex` down to `0` (higher surfaces at the same screen pixel lie farther south).
+---@param worldX number
+---@param worldY number
+---@return {col: integer, row: integer, apex: integer, clusterId: integer?}?
+function MapData:pickSurfaceAt(worldX, worldY)
+    for apex = self.maxApex, 0, -1 do
+        local col = math.floor(worldX / self.tileWidth) + 1
+        local row = math.floor((worldY + apex * TILE_Z) / self.tileHeight) + 1
+        if self:inBounds(col, row) then
+            if apex == 0 then
+                return { col = col, row = row, apex = 0, clusterId = nil }
+            end
+            local surfaceApex, clusterId = self:surfaceAt(col, row, apex)
+            if surfaceApex == apex then
+                return { col = col, row = row, apex = apex, clusterId = clusterId }
+            end
+        end
+    end
+
+    return nil
+end
+
+---Append an authored sticker record to `self.stickers`.
+---@param spec StickerSpec
+---@return nil
+function MapData:addSticker(spec)
+    self.stickers[#self.stickers + 1] = {
+        sprite = spec.sprite,
+        x = spec.x,
+        y = spec.y,
+        apex = spec.apex or 0,
+    }
+end
+
+---Remove the closest sticker at `apex` within `radius` pixels of `(x, y)`.
+---@param x number
+---@param y number
+---@param apex integer
+---@param radius number
+---@return boolean removed
+function MapData:removeStickerNear(x, y, apex, radius)
+    local bestIdx = nil
+    local bestDistSq = radius * radius
+    for i = 1, #self.stickers do
+        local s = self.stickers[i]
+        if (s.apex or 0) == apex then
+            local distSq = Util.distanceSquared(s.x, s.y, x, y)
+            if distSq <= bestDistSq then
+                bestDistSq = distSq
+                bestIdx = i
+            end
+        end
+    end
+    if not bestIdx then
+        return false
+    end
+    table.remove(self.stickers, bestIdx)
+    return true
+end
+
+---Append an authored spawn record (`"husks"` or `"souls"`) to `self.spawns`.
+---@param kind "husks"|"souls"
+---@param spec SpawnPointSpec
+---@return nil
+function MapData:addSpawn(kind, spec)
+    local list = assert(self.spawns[kind], "Unknown spawn kind: " .. tostring(kind))
+    list[#list + 1] = {
+        id = spec.id,
+        x = spec.x,
+        y = spec.y,
+        apex = spec.apex or 0,
+    }
+end
+
+---Remove the closest authored spawn record of `kind` at `apex` within `radius` pixels of `(x, y)`.
+---@param kind "husks"|"souls"
+---@param x number
+---@param y number
+---@param apex integer
+---@param radius number
+---@return boolean removed
+function MapData:removeSpawnNear(kind, x, y, apex, radius)
+    local list = assert(self.spawns[kind], "Unknown spawn kind: " .. tostring(kind))
+    local bestIdx = nil
+    local bestDistSq = radius * radius
+    for i = 1, #list do
+        local s = list[i]
+        if (s.apex or 0) == apex then
+            local distSq = Util.distanceSquared(s.x, s.y, x, y)
+            if distSq <= bestDistSq then
+                bestDistSq = distSq
+                bestIdx = i
+            end
+        end
+    end
+    if not bestIdx then
+        return false
+    end
+    table.remove(list, bestIdx)
+    return true
+end
+
+---Write deterministic Lua source to `maps/<mapName>.lua` (in the workspace in dev mode, or LÖVE save dir when fused).
+---@param mapName? string Defaults to `self.name`.
+---@return boolean ok
+---@return string pathOrErr
+function MapData:save(mapName)
+    local targetName = mapName or self.name
+    assert(targetName and targetName ~= "", "MapData:save requires a map name")
+    local content = self:serialize()
+    local relPath = "maps/" .. targetName .. ".lua"
+
+    if not love.filesystem.isFused() then
+        local absPath = love.filesystem.getSource() .. "/" .. relPath
+        local file, err = io.open(absPath, "w")
+        if not file then
+            return false, tostring(err)
+        end
+        file:write(content)
+        file:close()
+        return true, relPath
+    end
+
+    love.filesystem.createDirectory("maps")
+    local ok, err = love.filesystem.write(relPath, content)
+    if not ok then
+        return false, tostring(err)
+    end
+    return true, relPath
+end
+
 ---Serialize authoritative map data to deterministic Lua source (`return { ... }`).
 ---@return string
 function MapData:serialize()

@@ -455,6 +455,9 @@ end
 function Player:fireRangedWeapon(weaponName, dirX, dirY)
     local px, py = self:getPosition()
 
+    -- TODO(downhill-projectiles): currently launches flat at the thrower's worldZ; support
+    -- shooting downward from height (via cursor surface/target picking + vz slope or gravity arc)
+    -- once Milestone 4's visible-surface picker is in place.
     ---@type ProjectileSpawnDef
     local projectileDef = {
         weaponName = weaponName,

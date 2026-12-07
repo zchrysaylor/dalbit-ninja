@@ -16,6 +16,7 @@ KEY_DEBUG_COLLIDERS = "."
 KEY_DEBUG_MENU = ","
 KEY_INTERACT = "e"
 KEY_JUMP = "space"
+KEY_EDITOR = "tab"
 KEY_MENU = "escape"
 KEY_CONFIRM = "return"
 KEY_CONFIRM_ALT = "kpenter"
@@ -28,11 +29,16 @@ KEY_NAV_RIGHT = "right"
 KEY_SECONDARY_ATTACK = "lgui"
 KEY_SECONDARY_ATTACK_ALT = "rgui"
 
--- mouse button constants (LOVE numbering: 1 = left, 2 = right)
+-- mouse button constants (LOVE numbering: 1 = left, 2 = right, 3 = middle)
 MOUSE_PRIMARY = 1
+MOUSE_SECONDARY = 2
+MOUSE_MIDDLE = 3
 
 -- rate in seconds of the start screen fade duration
 FADE_RATE = 0.6
+
+-- true when running unpacked from the workspace; gates dev-only tools like the live map editor
+DEV_MODE = not love.filesystem.isFused()
 
 -- vertical pixel height of one elevation step (2 steps = one 16px wall tile)
 TILE_Z = 8

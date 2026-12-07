@@ -88,6 +88,7 @@ StateMachine = require("src.state.StateMachine")
 StartState = require("src.state.game.StartState")
 PlayState = require("src.state.game.PlayState")
 MenuState = require("src.state.game.MenuState")
+EditorState = require("src.state.game.EditorState")
 
 -- UI theme art; point at another folder under art/ui/ to reskin every menu
 local UI_ART_DIR = "art/ui/wood/"

@@ -58,6 +58,11 @@ function PlayState:handleInput(action, phase)
         return
     end
 
+    if action == Input.ACTION.TOGGLE_EDITOR and DEV_MODE and self.realm.mapData then
+        GStateStack:push(EditorState.new(self.realm))
+        return
+    end
+
     local player = self.realm.player
     if action == Input.ACTION.INTERACT then
         player:interact()
