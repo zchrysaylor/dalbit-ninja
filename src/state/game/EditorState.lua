@@ -1,6 +1,6 @@
 local BaseState = require("src.state.BaseState")
 
----@alias EditorTool "block"|"sticker"|"husk"|"soul"
+---@alias EditorTool "block"|"sticker"|"husk"|"soul"|"terrain"
 ---@alias EditorStrokeMode "place"|"remove"
 
 ---@class EditorStroke
@@ -21,15 +21,18 @@ local BaseState = require("src.state.BaseState")
 ---@field inputContext InputContext
 ---@field realm Realm Active realm being edited.
 ---@field workApex integer Current editing plane height in `TILE_Z` steps.
----@field tool EditorTool Active tool (`"block"`, `"sticker"`, `"husk"`, `"soul"`).
+---@field tool EditorTool Active tool (`"block"`, `"sticker"`, `"husk"`, `"soul"`, `"terrain"`).
 ---@field materials {type: string, variant: integer, label: string}[]
 ---@field stickers string[]
 ---@field huskIds string[]
 ---@field soulIds string[]
+---@field terrainTypes string[]
 ---@field materialIdx integer
 ---@field stickerIdx integer
 ---@field huskIdx integer
 ---@field soulIdx integer
+---@field terrainIdx integer
+---@field terrainLayerIdx integer Active index into `MapData.TERRAIN_LAYERS`.
 ---@field brushSpan integer Block footprint width & height in cells (`1..5`).
 ---@field zSpan integer Block thickness in `TILE_Z` steps (`1..8`).
 ---@field allowFloating boolean Whether blocks can be placed without support underneath.
@@ -134,6 +137,8 @@ function EditorState:getCurrentItemLabel()
         return self.stickers[self.stickerIdx] or "none"
     elseif self.tool == "husk" then
         return self.huskIds[self.huskIdx] or "none"
+    elseif self.tool == "terrain" then
+        return self.terrainTypes[self.terrainIdx] or "none"
     end
     return self.soulIds[self.soulIdx] or "none"
 end
@@ -287,6 +292,63 @@ function EditorState:resolveTarget(mode)
         return target
     end
 
+    if self.tool == "terrain" then
+        local anchorVx = math.floor(groundX / mapData.tileWidth + 0.5) + 1
+        local anchorVy = math.floor(groundY / mapData.tileHeight + 0.5) + 1
+        local half = math.floor((self.brushSpan - 1) / 2)
+        local minVx = anchorVx - half
+        local maxVx = minVx + self.brushSpan - 1
+        local minVy = anchorVy - half
+        local maxVy = minVy + self.brushSpan - 1
+        local terrainType = self.terrainTypes[self.terrainIdx]
+        local layer = MapData.TERRAIN_LAYERS[self.terrainLayerIdx] or "floor"
+
+        local compiled = self.realm.compiledMap
+        local vertices = {}
+        local blockedVertices = {}
+        for vy = minVy, maxVy do
+            for vx = minVx, maxVx do
+                if mapData:inVertexBounds(vx, vy) then
+                    if mode == "place" then
+                        if MapCompiler.canVertexReceiveTerrain(mapData, compiled, vx, vy, self.workApex) then
+                            vertices[#vertices + 1] = { vx = vx, vy = vy }
+                        else
+                            blockedVertices[#blockedVertices + 1] = { vx = vx, vy = vy }
+                        end
+                    elseif mapData:getTerrainVertex(vx, vy, self.workApex, layer) ~= nil then
+                        vertices[#vertices + 1] = { vx = vx, vy = vy }
+                    end
+                end
+            end
+        end
+
+        return {
+            tool = "terrain",
+            mode = mode,
+            anchorVx = anchorVx,
+            anchorVy = anchorVy,
+            minVx = minVx,
+            maxVx = maxVx,
+            minVy = minVy,
+            maxVy = maxVy,
+            workApex = self.workApex,
+            terrainType = terrainType,
+            layer = layer,
+            vertices = vertices,
+            blockedVertices = blockedVertices,
+            key = string.format(
+                "terrain:%s:%s:%s:%d:%d:%d:%d",
+                mode,
+                tostring(terrainType),
+                layer,
+                anchorVx,
+                anchorVy,
+                self.workApex,
+                self.brushSpan
+            ),
+        }
+    end
+
     if self.tool == "sticker" then
         local sx = snapValue(groundX, STICKER_SNAP)
         local sy = snapValue(groundY, STICKER_SNAP)
@@ -356,6 +418,23 @@ function EditorState:commitTarget(target)
             end
         end
 
+        if mutated then
+            self.realm:rebuildMap()
+        end
+        return mutated
+    end
+
+    if target.tool == "terrain" then
+        if #target.vertices == 0 or (target.mode == "place" and not target.terrainType) then
+            return false
+        end
+        local value = target.mode == "place" and target.terrainType or nil
+        for i = 1, #target.vertices do
+            local v = target.vertices[i]
+            if mapData:setTerrainVertex(v.vx, v.vy, target.workApex, target.layer, value) then
+                mutated = true
+            end
+        end
         if mutated then
             self.realm:rebuildMap()
         end
@@ -509,18 +588,20 @@ function EditorState:endStroke()
     end
 end
 
----Pick the visible surface under the cursor and set `self.workApex` to its height.
+---Pick the visible surface (top cap or exposed cliff wall face) under the cursor and set `self.workApex` to its height.
 ---@return boolean picked
 function EditorState:pickSurfaceUnderCursor()
     local worldX, worldY = Lens.getMouseWorldPosition()
-    local picked = self.realm.mapData:pickSurfaceAt(worldX, worldY)
+    local wallFaces = self.realm.compiledMap and self.realm.compiledMap.wallFaces or nil
+    local picked = self.realm.mapData:pickSurfaceAt(worldX, worldY, wallFaces)
     if not picked then
         self:setStatus("No surface under cursor")
         return false
     end
 
     self.workApex = picked.apex
-    self:setStatus(string.format("Picked apex %d (%dpx)", picked.apex, picked.apex * TILE_Z))
+    local kindTag = picked.wallFace and " (wall)" or ""
+    self:setStatus(string.format("Picked apex %d (%dpx)%s", picked.apex, picked.apex * TILE_Z, kindTag))
     return true
 end
 
@@ -631,6 +712,8 @@ function EditorState:handleInput(action, phase)
         self.tool = "husk"
     elseif action == Input.ACTION.EDITOR_TOOL_SOUL then
         self.tool = "soul"
+    elseif action == Input.ACTION.EDITOR_TOOL_TERRAIN then
+        self.tool = "terrain"
     elseif action == Input.ACTION.EDITOR_ITEM_PREV or action == Input.ACTION.EDITOR_ITEM_NEXT then
         local delta = action == Input.ACTION.EDITOR_ITEM_NEXT and 1 or -1
         if self.tool == "block" then
@@ -639,13 +722,23 @@ function EditorState:handleInput(action, phase)
             self.stickerIdx = wrapIndex(self.stickerIdx, delta, #self.stickers)
         elseif self.tool == "husk" then
             self.huskIdx = wrapIndex(self.huskIdx, delta, #self.huskIds)
+        elseif self.tool == "terrain" then
+            self.terrainIdx = wrapIndex(self.terrainIdx, delta, #self.terrainTypes)
         else
             self.soulIdx = wrapIndex(self.soulIdx, delta, #self.soulIds)
         end
     elseif action == Input.ACTION.EDITOR_ZSPAN_DOWN then
-        self.zSpan = math.max(1, self.zSpan - 1)
+        if self.tool == "terrain" then
+            self.terrainLayerIdx = wrapIndex(self.terrainLayerIdx, -1, #MapData.TERRAIN_LAYERS)
+        else
+            self.zSpan = math.max(1, self.zSpan - 1)
+        end
     elseif action == Input.ACTION.EDITOR_ZSPAN_UP then
-        self.zSpan = math.min(MAX_ZSPAN, self.zSpan + 1)
+        if self.tool == "terrain" then
+            self.terrainLayerIdx = wrapIndex(self.terrainLayerIdx, 1, #MapData.TERRAIN_LAYERS)
+        else
+            self.zSpan = math.min(MAX_ZSPAN, self.zSpan + 1)
+        end
     elseif action == Input.ACTION.EDITOR_BRUSH_DOWN then
         self.brushSpan = math.max(1, self.brushSpan - 1)
     elseif action == Input.ACTION.EDITOR_BRUSH_UP then
@@ -684,7 +777,7 @@ function EditorState:update(dt)
         local secondaryActive = Input.isActionDown(Input.ACTION.EDITOR_SECONDARY, Input.CONTEXT.EDITOR)
         if not primaryActive and not secondaryActive then
             self:endStroke()
-        elseif self.tool == "block" then
+        elseif self.tool == "block" or self.tool == "terrain" then
             self:applyActiveStroke()
         end
     end
@@ -836,6 +929,111 @@ function EditorState:drawBlockRemovePreview(target)
     end
 end
 
+---Draw real dual-grid ghost tiles for terrain placement, or a red vertex outline for terrain erasure.
+---@param target table
+---@return nil
+function EditorState:drawTerrainPreview(target)
+    local mapData = self.realm.mapData
+    local compiled = self.realm.compiledMap
+    local tileW = mapData.tileWidth
+    local tileH = mapData.tileHeight
+    local elev = target.workApex * TILE_Z
+
+    if target.mode == "place" and target.terrainType then
+        if #target.vertices > 0 then
+            local tilesetId = TileAtlas.getTerrainTileset(target.terrainType)
+            local set = TileAtlas.getTileset(tilesetId)
+            local brushVerts = {}
+            local affectedCells = {}
+
+            for i = 1, #target.vertices do
+                local vx, vy = target.vertices[i].vx, target.vertices[i].vy
+                brushVerts[vy] = brushVerts[vy] or {}
+                brushVerts[vy][vx] = true
+                local neighbors = {
+                    { vx - 1, vy - 1 },
+                    { vx, vy - 1 },
+                    { vx, vy },
+                    { vx - 1, vy },
+                }
+                for ni = 1, 4 do
+                    local c, r = neighbors[ni][1], neighbors[ni][2]
+                    if mapData:inBounds(c, r) then
+                        affectedCells[r] = affectedCells[r] or {}
+                        affectedCells[r][c] = true
+                    end
+                end
+            end
+
+            local function hasVertex(vx, vy)
+                if brushVerts[vy] and brushVerts[vy][vx] then
+                    return true
+                end
+                return mapData:getTerrainVertex(vx, vy, target.workApex, target.layer) == target.terrainType
+            end
+
+            love.graphics.setColor(1, 1, 1, 0.6)
+            for r, cols in pairs(affectedCells) do
+                for c in pairs(cols) do
+                    if MapCompiler.canCellReceiveTerrain(mapData, compiled, c, r, target.workApex) then
+                        local mask = 0
+                        if hasVertex(c + 1, r + 1) then
+                            mask = mask + 1 -- SE
+                        end
+                        if hasVertex(c, r + 1) then
+                            mask = mask + 2 -- SW
+                        end
+                        if hasVertex(c, r) then
+                            mask = mask + 4 -- NW
+                        end
+                        if hasVertex(c + 1, r) then
+                            mask = mask + 8 -- NE
+                        end
+                        local tileIds = MapCompiler.classifyTerrainMask(mask, tilesetId)
+                        for ki = 1, #tileIds do
+                            local quad = TileAtlas.getQuad(tilesetId, tileIds[ki])
+                            love.graphics.draw(set.image, quad, (c - 1) * tileW, (r - 1) * tileH - elev)
+                        end
+                    end
+                end
+            end
+
+            love.graphics.setColor(0.91, 0.76, 0.44, 0.9)
+            for i = 1, #target.vertices do
+                local vx, vy = target.vertices[i].vx, target.vertices[i].vy
+                local px = (vx - 1) * tileW
+                local py = (vy - 1) * tileH - elev
+                love.graphics.rectangle("fill", px - 2, py - 2, 4, 4)
+            end
+        end
+
+        if target.blockedVertices and #target.blockedVertices > 0 then
+            love.graphics.setColor(0.92, 0.42, 0.30, 0.85)
+            for i = 1, #target.blockedVertices do
+                local vx, vy = target.blockedVertices[i].vx, target.blockedVertices[i].vy
+                local px = (vx - 1) * tileW
+                local py = (vy - 1) * tileH - elev
+                love.graphics.rectangle("line", px - 3, py - 3, 6, 6)
+            end
+        end
+    elseif #target.vertices > 0 then
+        local x0 = (target.minVx - 1) * tileW - tileW / 2
+        local y0 = (target.minVy - 1) * tileH - elev - tileH / 2
+        local w = (target.maxVx - target.minVx + 1) * tileW
+        local h = (target.maxVy - target.minVy + 1) * tileH
+        love.graphics.setColor(0.81, 0.34, 0.24, 0.25)
+        love.graphics.rectangle("fill", x0, y0, w, h)
+        love.graphics.setColor(0.92, 0.42, 0.30, 0.95)
+        love.graphics.rectangle("line", x0, y0, w, h)
+        for i = 1, #target.vertices do
+            local vx, vy = target.vertices[i].vx, target.vertices[i].vy
+            local px = (vx - 1) * tileW
+            local py = (vy - 1) * tileH - elev
+            love.graphics.rectangle("fill", px - 2, py - 2, 4, 4)
+        end
+    end
+end
+
 ---Draw the world-space preview for the active tool.
 ---@return nil
 function EditorState:drawWorldPreview()
@@ -851,6 +1049,8 @@ function EditorState:drawWorldPreview()
         else
             self:drawBlockPlacePreview(target)
         end
+    elseif target.tool == "terrain" then
+        self:drawTerrainPreview(target)
     elseif target.tool == "sticker" and target.inBounds and target.sprite then
         local drawY = target.y - target.apex * TILE_Z
         if mode == "remove" then
@@ -902,6 +1102,14 @@ function EditorState:drawHud()
             self.zSpan,
             self.allowFloating and " FLOAT" or ""
         )
+    elseif self.tool == "terrain" then
+        toolInfo = string.format(
+            "TERRAIN: %s (%s) %dx%d",
+            self:getCurrentItemLabel(),
+            MapData.TERRAIN_LAYERS[self.terrainLayerIdx] or "floor",
+            self.brushSpan,
+            self.brushSpan
+        )
     else
         toolInfo = string.format("%s: %s", self.tool:upper(), self:getCurrentItemLabel())
     end
@@ -917,7 +1125,7 @@ function EditorState:drawHud()
         #self.undoStack,
         #self.redoStack
     )
-    local line2 = "1-4 Tool  [/] Item  Q/E Apex  P Pick  X Erase  -/= Z  9/0 Size  F Float  Z/Y Undo  F5 Save  Tab Play"
+    local line2 = "1-5 Tool  [/] Item  Q/E Apex  P Pick  X Erase  -/= Z/Lyr  9/0 Size  F Float  Z/Y Undo  F5 Save  Tab Play"
 
     love.graphics.setColor(GTheme.colors.backdrop)
     love.graphics.rectangle("fill", 0, 0, screenW, barH)
@@ -974,11 +1182,14 @@ function EditorState.new(realm)
     self.stickers = TileAtlas.listStickers()
     self.huskIds = sortedKeys(HuskRegistry)
     self.soulIds = sortedKeys(SoulRegistry)
+    self.terrainTypes = TileAtlas.listTerrainTypes()
 
     self.materialIdx = 1
     self.stickerIdx = 1
     self.huskIdx = 1
     self.soulIdx = 1
+    self.terrainIdx = 1
+    self.terrainLayerIdx = 1
 
     self.brushSpan = 1
     self.zSpan = 2

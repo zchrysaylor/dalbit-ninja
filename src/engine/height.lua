@@ -9,7 +9,10 @@ local height = {}
 local GRAVITY = 480
 -- Peak jump height: v^2 / (2g) = 144^2 / 960 = 21.6px (clears a 2-step 16px ledge, not a 3-step 24px cliff).
 local DEFAULT_JUMP_SPEED = 144
-local FOOT_SAMPLE_RATIO = 0.45
+-- Tight stance diamond for footing checks so actors cannot stand past a cliff edge with their feet in mid-air.
+local FOOT_SAMPLE_RATIO = 0.12
+-- Full collider-footprint diamond for overhead ceiling clamps and lifting actors out of newly placed blocks.
+local BODY_SAMPLE_RATIO = 0.45
 
 ---Return a Vessel's absolute height (`elevation + z`) in pixels.
 ---@param vessel Vessel
@@ -151,15 +154,15 @@ local function sampleFootSurface(vessel, mapData, maxApex)
     return bestApex, bestClusterId
 end
 
----Find the lowest overhead block underside (`base > floorZ`) above `vessel`'s foot diamond.
+---Find the lowest overhead block underside (`base > floorZ`) above `vessel`'s body footprint.
 ---@param vessel Vessel
 ---@param mapData MapData
 ---@param floorZ number
 ---@return number? ceilingPx
 local function sampleOverheadCeiling(vessel, mapData, floorZ)
     local x, y = vessel.x, vessel.y
-    local rx = (vessel.colliderWidth or 8) * FOOT_SAMPLE_RATIO
-    local ry = (vessel.colliderHeight or 8) * FOOT_SAMPLE_RATIO
+    local rx = (vessel.colliderWidth or 8) * BODY_SAMPLE_RATIO
+    local ry = (vessel.colliderHeight or 8) * BODY_SAMPLE_RATIO
     local ceiling = nil
 
     local points = {
@@ -280,7 +283,7 @@ function height.updateFooting(vessel, mapData)
     end
 end
 
----Lift `vessel` onto the top of any block layer enclosing its vertical extent at its foot diamond.
+---Lift `vessel` onto the top of any block layer enclosing its vertical extent at its body footprint.
 ---Called on `Realm:rebuildMap()` so placing a block onto a standing actor lifts it instead of trapping it.
 ---@param vessel Vessel
 ---@param mapData? MapData
@@ -293,8 +296,8 @@ function height.liftEnclosedVessel(vessel, mapData)
     local worldZ = height.getWorldZ(vessel)
     local zHeight = vessel.zHeight or vessel.height or 16
     local x, y = vessel.x, vessel.y
-    local rx = (vessel.colliderWidth or 8) * FOOT_SAMPLE_RATIO
-    local ry = (vessel.colliderHeight or 8) * FOOT_SAMPLE_RATIO
+    local rx = (vessel.colliderWidth or 8) * BODY_SAMPLE_RATIO
+    local ry = (vessel.colliderHeight or 8) * BODY_SAMPLE_RATIO
     local points = {
         { x, y },
         { x - rx, y },

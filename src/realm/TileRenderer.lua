@@ -22,6 +22,9 @@
 ---@field height? integer Drawn height (for `kind == "tile"`).
 ---@field clusterId? integer Supporting or owning cluster ID.
 ---@field columnRun? ColumnRun Owning column run (for tiles) or occluding cliff run (for dynamic entries).
+---@field maskRole? "cap"|"wall" Surface-mask rasterization role (`nil` for decals/terrain/seams).
+---@field maskElevation? number Surface height in pixels written into the surface mask.
+---@field maskGroupId? integer Cap-group / cluster ID written into the surface mask.
 ---@field vessel? Vessel Owning Vessel (for `vessel`/`shadow`/`overhang`).
 ---@field overhang? VesselOverhang Owning VesselOverhang (for `overhang`).
 ---@field previewAlpha? number Optional opacity override for translucent editor ghosts.
@@ -29,8 +32,11 @@
 ---@class TileRenderer
 ---@field compiled CompiledMap? Last compiled map data.
 ---@field flatGroundBatches {tileset: string, batch: love.SpriteBatch}[]
+---@field flatTerrainBatches {tileset: string, batch: love.SpriteBatch}[]
 ---@field flatStickerBatches {tileset: string, batch: love.SpriteBatch}[]
 ---@field overheadBatches {tileset: string, batch: love.SpriteBatch}[]
+---@field surfaceMask SurfaceMask GPU-rendered surface mask for shadow clipping at cliff ledges.
+---@field shadowMaskEnabled boolean Toggle GPU shadow mask clipping (default true).
 ---@field sortedBatches table<string, love.SpriteBatch> Static SpriteBatches for `staticPool` tiles.
 ---@field clusterMax table<integer, number> Propagated max sortY per cluster ID.
 ---@field supportAncestors table<integer, table<integer, boolean>> Transitive lower support clusters per cluster.
@@ -131,6 +137,35 @@ local function buildFlatBatches(records)
     return batches
 end
 
+---Build static `SpriteBatch`es grouped by `(layer, tileset)` in `MapData.TERRAIN_LAYERS` order so
+---higher height-0 paint layers always draw over lower layers even across different tilesets.
+---@param records CompiledTileRecord[]
+---@return {tileset: string, batch: love.SpriteBatch}[]
+local function buildFlatTerrainBatches(records)
+    local batches = {}
+    if not records or #records == 0 then
+        return batches
+    end
+
+    for li = 1, #MapData.TERRAIN_LAYERS do
+        local layerName = MapData.TERRAIN_LAYERS[li]
+        local layerRecords = {}
+        for i = 1, #records do
+            if records[i].layer == layerName then
+                layerRecords[#layerRecords + 1] = records[i]
+            end
+        end
+        if #layerRecords > 0 then
+            local sub = buildFlatBatches(layerRecords)
+            for si = 1, #sub do
+                batches[#batches + 1] = sub[si]
+            end
+        end
+    end
+
+    return batches
+end
+
 ---Collect transitive supporting cluster ancestors for every cluster.
 ---@param clusters CompiledCluster[]
 ---@return table<integer, table<integer, boolean>>
@@ -205,12 +240,15 @@ local function computeClusterMax(compiled)
     return rawMax
 end
 
----Rebuild all static batches, `clusterMax`, column-run sort ranges, and `SpriteBatch` slot indexes.
+---Rebuild all static batches, `clusterMax`, column-run sort ranges, `SpriteBatch` slot indexes,
+---and the GPU surface mask used for shadow clipping.
 ---@param compiled CompiledMap
+---@param groundBlock? string
 ---@return nil
-function TileRenderer:build(compiled)
+function TileRenderer:build(compiled, groundBlock)
     self.compiled = compiled
     self.flatGroundBatches = buildFlatBatches(compiled.flatGroundTiles)
+    self.flatTerrainBatches = buildFlatTerrainBatches(compiled.flatGroundTerrain)
     self.flatStickerBatches = buildFlatBatches(compiled.flatGroundStickers)
     self.overheadBatches = buildFlatBatches(compiled.overheadTiles)
 
@@ -256,6 +294,21 @@ function TileRenderer:build(compiled)
         local depthSortY = tile.sortY
         local set = TileAtlas.getTileset(tile.tileset)
 
+        local maskRole = nil
+        local maskElevation = nil
+        local maskGroupId = nil
+        if tile.layer == "top" and tile.apex > 0 then
+            maskRole = "cap"
+            maskElevation = tile.elevation
+            maskGroupId = tile.capGroupId or tile.clusterId or 0
+        elseif tile.layer == "capBacking" then
+            maskRole = "cap"
+            maskElevation = tile.elevation
+            maskGroupId = tile.receiverCapGroupId or tile.receiverClusterId or 0
+        elseif tile.layer == "side" then
+            maskRole = "wall"
+        end
+
         nextStaticDrawId = nextStaticDrawId - 1
         count = count + 1
         staticPool[count] = {
@@ -264,6 +317,45 @@ function TileRenderer:build(compiled)
             sortY = tile.sortY,
             effectiveSortY = effectiveSortY,
             depthSortY = depthSortY,
+            typePriority = tile.typePriority,
+            tilesetOrder = set.order,
+            tileset = tile.tileset,
+            tileId = tile.tileId,
+            x = tile.x,
+            y = tile.y,
+            width = tile.width,
+            height = tile.height,
+            clusterId = tile.clusterId,
+            columnRun = tile.columnRun,
+            maskRole = maskRole,
+            maskElevation = maskElevation,
+            maskGroupId = maskGroupId,
+        }
+    end
+
+    local elevatedTerrain = compiled.elevatedTerrain or {}
+    for i = 1, #elevatedTerrain do
+        local tile = elevatedTerrain[i]
+        local effectiveSortY = tile.sortY
+
+        if tile.base > 0 and tile.supportClusterIds then
+            for supportId in pairs(tile.supportClusterIds) do
+                local bumped = (self.clusterMax[supportId] or 0) + SUPPORT_BUMP_EPS
+                if bumped > effectiveSortY then
+                    effectiveSortY = bumped
+                end
+            end
+        end
+
+        local set = TileAtlas.getTileset(tile.tileset)
+        nextStaticDrawId = nextStaticDrawId - 1
+        count = count + 1
+        staticPool[count] = {
+            kind = "tile",
+            drawId = nextStaticDrawId,
+            sortY = tile.sortY,
+            effectiveSortY = effectiveSortY,
+            depthSortY = tile.sortY,
             typePriority = tile.typePriority,
             tilesetOrder = set.order,
             tileset = tile.tileset,
@@ -353,6 +445,7 @@ function TileRenderer:build(compiled)
     end
 
     self.sortedBatches = sortedBatches
+    self.surfaceMask:build(compiled, staticPool, count, groundBlock)
 end
 
 ---Acquire a reusable `RenderEntry` slot from `self.dynamicPool`.
@@ -713,9 +806,12 @@ function TileRenderer:draw(realm, camMinX, camMinY, camMaxX, camMaxY)
     Util.safeDraw(function()
         love.graphics.setColor(1, 1, 1, 1)
 
-        -- Pass 1: height-0 flat ground fill, flat ground tiles, and height-0 stickers.
+        -- Pass 1: height-0 flat ground fill, flat ground tiles, height-0 dual-grid terrain, and height-0 stickers.
         for i = 1, #self.flatGroundBatches do
             love.graphics.draw(self.flatGroundBatches[i].batch, 0, 0)
+        end
+        for i = 1, #self.flatTerrainBatches do
+            love.graphics.draw(self.flatTerrainBatches[i].batch, 0, 0)
         end
         for i = 1, #self.flatStickerBatches do
             love.graphics.draw(self.flatStickerBatches[i].batch, 0, 0)
@@ -739,9 +835,22 @@ function TileRenderer:draw(realm, camMinX, camMinY, camMaxX, camMaxY)
         local vCount = self.visibleCount
         local batchRunCount = 0
 
+        local maskTex = self.shadowMaskEnabled and self.surfaceMask:getTexture() or nil
+        local shadowShader = maskTex and GShaders.shadowMask or nil
+        local shadowShaderPrimed = false
+        local shadowShaderActive = false
+        local lastTargetHeight = nil
+        local lastTargetCluster = nil
+        local clusterCapGroup = self.compiled and self.compiled.clusterCapGroup or nil
+
         local i = 1
         while i <= vCount do
             local entry = vPool[i]
+            if entry.kind ~= "shadow" and shadowShaderActive then
+                love.graphics.setShader()
+                shadowShaderActive = false
+            end
+
             if entry.kind == "tile" then
                 if self.batchingEnabled then
                     local tileset = entry.tileset
@@ -766,6 +875,36 @@ function TileRenderer:draw(realm, camMinX, camMinY, camMaxX, camMaxY)
                     i = i + 1
                 end
             elseif entry.kind == "shadow" then
+                if shadowShader then
+                    if not shadowShaderPrimed then
+                        local originX, originY, maskW, maskH = self.surfaceMask:getBounds()
+                        local worldOffsetX, worldOffsetY, invScale = Lens.getShaderTransform()
+                        shadowShader:send("uSurfaceMask", maskTex)
+                        shadowShader:send("uMaskOrigin", { originX, originY })
+                        shadowShader:send("uMaskInvSize", { 1 / maskW, 1 / maskH })
+                        shadowShader:send("uCamWorldOffset", { worldOffsetX, worldOffsetY })
+                        shadowShader:send("uCamInvScale", invScale)
+                        shadowShader:send("uGroundVoid", self.surfaceMask.groundVoid and 1 or 0)
+                        shadowShaderPrimed = true
+                    end
+                    if not shadowShaderActive then
+                        love.graphics.setShader(shadowShader)
+                        shadowShaderActive = true
+                    end
+                    local targetHeight = entry.vessel.elevation or 0
+                    local supportId = entry.vessel.supportId
+                    local targetCluster = (targetHeight > 0 and supportId and clusterCapGroup)
+                        and (clusterCapGroup[supportId] or supportId)
+                        or 0
+                    if targetHeight ~= lastTargetHeight then
+                        shadowShader:send("uTargetHeight", targetHeight)
+                        lastTargetHeight = targetHeight
+                    end
+                    if targetCluster ~= lastTargetCluster then
+                        shadowShader:send("uTargetCluster", targetCluster)
+                        lastTargetCluster = targetCluster
+                    end
+                end
                 entry.vessel:drawShadow()
                 love.graphics.setColor(1, 1, 1, 1)
                 i = i + 1
@@ -788,6 +927,10 @@ function TileRenderer:draw(realm, camMinX, camMinY, camMaxX, camMaxY)
                 end
                 i = i + 1
             end
+        end
+
+        if shadowShaderActive then
+            love.graphics.setShader()
         end
 
         self.lastBatchRunCount = batchRunCount
@@ -822,6 +965,19 @@ function TileRenderer:setBatchingEnabled(enabled)
     self.batchingEnabled = enabled == true
 end
 
+---Toggle GPU surface-mask shadow clipping (enabled by default).
+---@param enabled boolean
+---@return nil
+function TileRenderer:setShadowMaskEnabled(enabled)
+    self.shadowMaskEnabled = enabled == true
+end
+
+---Return the GPU surface mask instance used for shadow clipping.
+---@return SurfaceMask
+function TileRenderer:getSurfaceMask()
+    return self.surfaceMask
+end
+
 ---Return the merged entries from the most recent frame (for debug overlays and scenario checks).
 ---@return RenderEntry[] entries
 ---@return integer count
@@ -847,9 +1003,11 @@ end
 function TileRenderer:clear()
     self.compiled = nil
     self.flatGroundBatches = {}
+    self.flatTerrainBatches = {}
     self.flatStickerBatches = {}
     self.overheadBatches = {}
     self.sortedBatches = {}
+    self.surfaceMask:clear()
     self.clusterMax = {}
     self.supportAncestors = {}
     self.columnRunsByCol = {}
@@ -874,9 +1032,12 @@ function TileRenderer.new()
     local self = setmetatable({}, TileRenderer)
     self.compiled = nil
     self.flatGroundBatches = {}
+    self.flatTerrainBatches = {}
     self.flatStickerBatches = {}
     self.overheadBatches = {}
     self.sortedBatches = {}
+    self.surfaceMask = SurfaceMask.new()
+    self.shadowMaskEnabled = true
     self.clusterMax = {}
     self.supportAncestors = {}
     self.columnRunsByCol = {}

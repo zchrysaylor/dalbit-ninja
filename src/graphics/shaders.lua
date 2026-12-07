@@ -1,6 +1,8 @@
 ---Shared pixel shaders, exposed globally as `GShaders`.
 ---@class shaders
 ---@field whiteout love.Shader Paints every visible pixel solid white, keeping sprite alpha.
+---@field surfaceMaskEncode love.Shader Writes encoded `(heightPx, clusterId)` RGBA8 bytes for opaque tile pixels.
+---@field shadowMask love.Shader Clips dynamic shadows to pixels matching the shadow's supporting surface in the mask.
 local shaders = {}
 
 -- Multiplying by color.a keeps setColor alpha (e.g. the player's i-frame flicker) working.
@@ -8,6 +10,59 @@ shaders.whiteout = love.graphics.newShader([[
     vec4 effect(vec4 color, Image tex, vec2 textureCoords, vec2 screenCoords) {
         float alpha = Texel(tex, textureCoords).a;
         return vec4(1.0, 1.0, 1.0, alpha * color.a);
+    }
+]])
+
+-- Rasterizes opaque surface pixels with a 16-bit height (R+256*G) and 16-bit cluster/group ID (B+256*A).
+-- Callers must draw with `love.graphics.setBlendMode("replace", "premultiplied")` so `uEncoded.a == 0` writes verbatim.
+shaders.surfaceMaskEncode = love.graphics.newShader([[
+    extern vec4 uEncoded;
+
+    vec4 effect(vec4 color, Image tex, vec2 textureCoords, vec2 screenCoords) {
+        if (Texel(tex, textureCoords).a < 0.5) {
+            discard;
+        }
+        return uEncoded;
+    }
+]])
+
+-- Samples the 1-texel-per-world-pixel surface mask and discards shadow fragments off the target surface.
+shaders.shadowMask = love.graphics.newShader([[
+    extern Image uSurfaceMask;
+    extern vec2 uMaskOrigin;
+    extern vec2 uMaskInvSize;
+    extern vec2 uCamWorldOffset;
+    extern number uCamInvScale;
+    extern number uTargetHeight;
+    extern number uTargetCluster;
+    extern number uGroundVoid;
+
+    vec4 effect(vec4 color, Image tex, vec2 textureCoords, vec2 screenCoords) {
+        vec4 texel = Texel(tex, textureCoords) * color;
+        if (texel.a <= 0.0) {
+            discard;
+        }
+
+        vec2 worldPos = screenCoords * uCamInvScale + uCamWorldOffset;
+        vec2 maskUV = (worldPos - uMaskOrigin) * uMaskInvSize;
+        if (maskUV.x < 0.0 || maskUV.x >= 1.0 || maskUV.y < 0.0 || maskUV.y >= 1.0) {
+            if (uTargetHeight > 0.5 || uTargetCluster > 0.5 || uGroundVoid > 0.5) {
+                discard;
+            }
+            return texel;
+        }
+
+        vec4 enc = Texel(uSurfaceMask, maskUV);
+        number maskHeight = floor(enc.r * 255.0 + 0.5) + floor(enc.g * 255.0 + 0.5) * 256.0;
+        number maskCluster = floor(enc.b * 255.0 + 0.5) + floor(enc.a * 255.0 + 0.5) * 256.0;
+
+        if (abs(maskHeight - uTargetHeight) > 0.5) {
+            discard;
+        }
+        if (uTargetCluster > 0.5 && abs(maskCluster - uTargetCluster) > 0.5) {
+            discard;
+        }
+        return texel;
     }
 ]])
 

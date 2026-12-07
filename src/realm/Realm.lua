@@ -128,7 +128,7 @@ function Realm:rebuildMap()
         self.blockColliders[i] = WallSpawner.spawnBlock(self.physics, compiled.colliders[i])
     end
 
-    self.tileRenderer:build(compiled)
+    self.tileRenderer:build(compiled, self.mapData.groundBlock)
 
     Height.liftEnclosedVessel(self.player, self.mapData)
     Height.updateFooting(self.player, self.mapData)

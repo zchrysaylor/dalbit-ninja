@@ -90,6 +90,31 @@ return function(s)
     end, 60)
     s.expect(landed and player.elevation == 0, string.format("falling actor lands cleanly on ground (z=%.2f)", player.z))
 
+    -- 3b. Walking off the east cliff edge (x=176) drops as soon as visual feet leave the rim (no floating past the edge)
+    placeAtHeight(player, 170, 104, 32)
+    Lens.snapTo(player, realm.map)
+    s.wait(2)
+    local eastDropX = nil
+    s.press(KEY_RIGHT)
+    for _ = 1, 30 do
+        s.wait()
+        if player.elevation == 0 then
+            eastDropX = player.x
+            s.release(KEY_RIGHT)
+            s.screenshot("east-edge-drop")
+            s.wait()
+            break
+        end
+    end
+    s.release(KEY_RIGHT)
+    s.expect(
+        eastDropX ~= nil and eastDropX <= 178.5,
+        string.format("walking east off plateau drops at the rim instead of hovering (dropX=%.1f, edge=176)", eastDropX or -1)
+    )
+    s.waitUntil(function()
+        return player.z == 0 and not player.isAirborne
+    end, 60)
+
     -- 4. 16px (2-step) ledge (cols 6..9, row 13 -> x=80..144, y=192..208) blocks walking, but Jump clears it
     placeAtHeight(player, 112, 220, 0)
     Lens.snapTo(player, realm.map)

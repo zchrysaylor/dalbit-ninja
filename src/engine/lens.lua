@@ -266,6 +266,26 @@ function lens.panTo(x, y, map, margin)
     return cx, cy
 end
 
+---Return the exact world-offset and inverse pixel scale matching `lens.attach` for screen-space shaders.
+---Accounts for camera pixel snapping, active horizontal shake, and active target DPI scale (window or canvas).
+---@param viewW? number Viewport width in logical pixels (defaults to `View.getWidth()`).
+---@param viewH? number Viewport height in logical pixels (defaults to `View.getHeight()`).
+---@return number worldOffsetX
+---@return number worldOffsetY
+---@return number invPixelScale
+function lens.getShaderTransform(viewW, viewH)
+    local w = viewW or View.getWidth()
+    local h = viewH or View.getHeight()
+    local scale = cam.scale
+    local snappedX = snapToScreenPixel(cam.x + shake.offsetX, scale)
+    local snappedY = snapToScreenPixel(cam.y, scale)
+    local canvas = love.graphics.getCanvas()
+    local dpiScale = canvas and canvas:getDPIScale() or love.graphics.getDPIScale()
+    local worldOffsetX = snappedX - (w / 2) / scale
+    local worldOffsetY = snappedY - (h / 2) / scale
+    return worldOffsetX, worldOffsetY, 1 / (scale * dpiScale)
+end
+
 ---Set the camera zoom level. Values greater than 1 zoom in; less than 1 zoom out.
 ---Zoom is accounted for in lens.follow's map boundary clamping.
 ---@param zoom number Zoom scale factor (e.g. 1 = default, 2 = 2x zoom in)

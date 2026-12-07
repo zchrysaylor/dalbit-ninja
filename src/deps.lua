@@ -36,6 +36,7 @@ Transition = require("src.engine.transition")
 -- graphics and user interface-related requires
 DepthSort = require("src.graphics.depthSort")
 NineSlice = require("src.graphics.nineSlice")
+SurfaceMask = require("src.graphics.surfaceMask")
 MenuView = require("src.ui.MenuView")
 
 -- combat-related requires

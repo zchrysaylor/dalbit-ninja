@@ -35,18 +35,63 @@ local tilesets = {}
 local materials = {}
 ---@type table<string, StickerDef>
 local stickers = {}
+---@type table<string, string>
+local terrainTypes = {}
 local nextTilesetOrder = 0
 local initialized = false
 
----Build a `TileAtlasSet` from a 1-based `(col, row)` coordinate map on a `GArt` image.
+---Build a `love.Image` for a 10x3 dual-grid band in `sourceData`, keying out its flat background color.
+---Samples the background color dynamically from the band's `groundSE` top-left pixel (verified against `groundSW`)
+---so recoloring `art/tiles/floor.png` never silently turns paint into opaque squares.
+---@param sourceData love.ImageData
+---@param colOffset integer 0-based column offset in tiles.
+---@param rowOffset integer 0-based row offset in tiles.
+---@param label string
+---@return love.Image
+local function buildColorKeyedTerrainImage(sourceData, colOffset, rowOffset, label)
+    local bandW = 10 * TILE_SIZE
+    local bandH = 3 * TILE_SIZE
+    local srcX = colOffset * TILE_SIZE
+    local srcY = rowOffset * TILE_SIZE
+    local kr, kg, kb, ka = sourceData:getPixel(srcX, srcY)
+    local kr2, kg2, kb2, ka2 = sourceData:getPixel(srcX + 2 * TILE_SIZE, srcY)
+    local eps = 0.5 / 255
+    assert(
+        ka > 0.5
+            and ka2 > 0.5
+            and math.abs(kr - kr2) <= eps
+            and math.abs(kg - kg2) <= eps
+            and math.abs(kb - kb2) <= eps,
+        string.format("Terrain band '%s' background key mismatch in art/tiles/floor.png", label)
+    )
+
+    local bandData = love.image.newImageData(bandW, bandH)
+    bandData:paste(sourceData, 0, 0, srcX, srcY, bandW, bandH)
+    bandData:mapPixel(function(_, _, r, g, b, a)
+        if a > 0 and math.abs(r - kr) <= eps and math.abs(g - kg) <= eps and math.abs(b - kb) <= eps then
+            return 0, 0, 0, 0
+        end
+        return r, g, b, a
+    end)
+    local img = love.graphics.newImage(bandData)
+    img:setFilter("nearest", "nearest")
+    return img
+end
+
+---Build a `TileAtlasSet` from a 1-based `(col, row)` coordinate map on a `GArt` key or `love.Image`.
 ---@param id string
----@param artKey string Key in `GArt`.
+---@param imageOrArtKey string|love.Image Key in `GArt` or direct `love.Image`.
 ---@param slots table<string, integer[]> Map of semantic tile name -> `{ col, row }` (1-based).
----@param opts? {tileWidth?: integer, tileHeight?: integer, marginX?: integer, marginY?: integer, hasSouthLip?: boolean, wallTuck?: integer}
+---@param opts? {tileWidth?: integer, tileHeight?: integer, marginX?: integer, marginY?: integer, hasSouthLip?: boolean, wallTuck?: integer, seamRegions?: table<string, integer[]>}
 ---@return TileAtlasSet
-local function registerTileset(id, artKey, slots, opts)
+local function registerTileset(id, imageOrArtKey, slots, opts)
     opts = opts or {}
-    local image = assert(GArt[artKey], "Missing tileset image in GArt: " .. artKey)
+    local image
+    if type(imageOrArtKey) == "string" then
+        image = assert(GArt[imageOrArtKey], "Missing tileset image in GArt: " .. imageOrArtKey)
+    else
+        image = assert(imageOrArtKey, "Missing tileset image for: " .. id)
+    end
     local imgW, imgH = image:getDimensions()
     local tileW = opts.tileWidth or TILE_SIZE
     local tileH = opts.tileHeight or TILE_SIZE
@@ -65,6 +110,18 @@ local function registerTileset(id, artKey, slots, opts)
         quads[name] = love.graphics.newQuad(px, py, tileW, tileH, imgW, imgH)
     end
 
+    -- Optional seam sub-quads specified as explicit pixel rectangles `{ x, y, w, h }`.
+    if opts.seamRegions then
+        for name, rect in pairs(opts.seamRegions) do
+            local sx, sy, sw, sh = rect[1], rect[2], rect[3], rect[4]
+            assert(
+                sx >= 0 and sy >= 0 and sx + sw <= imgW and sy + sh <= imgH,
+                string.format("Seam '%s' out of bounds for tileset '%s' (%dx%d)", name, id, imgW, imgH)
+            )
+            quads[name] = love.graphics.newQuad(sx, sy, sw, sh, imgW, imgH)
+        end
+    end
+
     nextTilesetOrder = nextTilesetOrder + 1
     local set = {
         id = id,
@@ -78,6 +135,32 @@ local function registerTileset(id, artKey, slots, opts)
     }
     tilesets[id] = set
     return set
+end
+
+---Register a dual-grid terrain tileset using a cropped 10x3 band image.
+---@param terrainName string Public terrain ID (e.g. `"dirt"`, `"dirtDark"`, `"sand"`).
+---@param image love.Image Backing 10x3 band image (color-keyed for transparent overlay).
+---@return nil
+local function registerDualGridTerrain(terrainName, image)
+    local tilesetId = "terrain." .. terrainName
+    registerTileset(tilesetId, image, {
+        groundSE = { 1, 1 },
+        groundS = { 2, 1 },
+        groundSW = { 3, 1 },
+        groundE = { 1, 2 },
+        groundX = { 2, 2 },
+        groundW = { 3, 2 },
+        groundNE = { 1, 3 },
+        groundN = { 2, 3 },
+        groundNW = { 3, 3 },
+        groundCoSE = { 6, 2 },
+        groundCoSW = { 7, 2 },
+        groundCoNE = { 6, 3 },
+        groundCoNW = { 7, 3 },
+        groundDiNW = { 10, 1 },
+        groundDiNE = { 10, 2 },
+    })
+    terrainTypes[terrainName] = tilesetId
 end
 
 ---Register a sticker referencing a named tile in an already-registered tileset.
@@ -119,6 +202,11 @@ local function ensureInitialized()
         capSW = { 1, 6 },
         capS = { 2, 6 },
         capSE = { 3, 6 },
+        -- Stage-2 concave inner corners
+        capXcNW = { 4, 4 },
+        capXcNE = { 5, 4 },
+        capXcSW = { 4, 5 },
+        capXcSE = { 5, 5 },
         -- Fallback 1-wide / 1-tall slots until dedicated grass strip art is authored
         capVN = { 2, 4 },
         capVX = { 2, 5 },
@@ -139,6 +227,10 @@ local function ensureInitialized()
         capSW = { 1, 9 },
         capS = { 2, 9 },
         capSE = { 3, 9 },
+        capXcNW = { 4, 7 },
+        capXcNE = { 5, 7 },
+        capXcSW = { 4, 8 },
+        capXcSE = { 5, 8 },
         capVN = { 2, 7 },
         capVX = { 2, 8 },
         capVS = { 2, 9 },
@@ -159,6 +251,10 @@ local function ensureInitialized()
         capSW = { 2, 7 },
         capS = { 3, 7 },
         capSE = { 4, 7 },
+        capXcNW = { 1, 9 },
+        capXcNE = { 2, 9 },
+        capXcSW = { 1, 10 },
+        capXcSE = { 2, 10 },
         capVN = { 1, 6 },
         capVX = { 1, 7 },
         capVS = { 1, 7 },
@@ -191,6 +287,10 @@ local function ensureInitialized()
         capSW = { 2, 2 },
         capS = { 3, 2 },
         capSE = { 4, 2 },
+        capXcNW = { 1, 4 },
+        capXcNE = { 2, 4 },
+        capXcSW = { 1, 5 },
+        capXcSE = { 2, 5 },
         capVN = { 1, 1 },
         capVX = { 1, 2 },
         capVS = { 1, 2 },
@@ -267,6 +367,14 @@ local function ensureInitialized()
     materials["stone"] = {
         [1] = { capTileset = "cap.stone", wallTileset = "wall.stone" },
     }
+
+    -- Dual-grid terrain paint tilesets cropped once from art/tiles/floor.png (each 10x3 band samples its own
+    -- flat background color dynamically; a dedicated alpha-backed paint sheet can drop in here later).
+    local floorData = love.image.newImageData("art/tiles/floor.png")
+    registerDualGridTerrain("dirt", buildColorKeyedTerrainImage(floorData, 0, 7, "dirt"))
+    registerDualGridTerrain("dirtDark", buildColorKeyedTerrainImage(floorData, 11, 7, "dirtDark"))
+    registerDualGridTerrain("sand", buildColorKeyedTerrainImage(floorData, 0, 0, "sand"))
+    floorData:release()
 end
 
 ---Return the registered `TileAtlasSet` for `tilesetId`.
@@ -275,6 +383,15 @@ end
 function tileAtlas.getTileset(tilesetId)
     ensureInitialized()
     return assert(tilesets[tilesetId], "Unknown tileset: " .. tostring(tilesetId))
+end
+
+---Return true if `tilesetId` defines a quad named `tileName`.
+---@param tilesetId string
+---@param tileName string
+---@return boolean
+function tileAtlas.hasQuad(tilesetId, tileName)
+    local set = tileAtlas.getTileset(tilesetId)
+    return set.quads[tileName] ~= nil
 end
 
 ---Return the `Quad` and `Image` for `(tilesetId, tileName)`.
@@ -346,6 +463,26 @@ function tileAtlas.listStickers()
     ensureInitialized()
     local list = {}
     for id in pairs(stickers) do
+        list[#list + 1] = id
+    end
+    table.sort(list)
+    return list
+end
+
+---Return the registered dual-grid terrain tileset ID for `terrainType` (e.g. `"dirt"` -> `"terrain.dirt"`).
+---@param terrainType string
+---@return string tilesetId
+function tileAtlas.getTerrainTileset(terrainType)
+    ensureInitialized()
+    return assert(terrainTypes[terrainType], "Unknown terrain type: " .. tostring(terrainType))
+end
+
+---Return a sorted list of all registered dual-grid terrain type IDs for editor palettes.
+---@return string[]
+function tileAtlas.listTerrainTypes()
+    ensureInitialized()
+    local list = {}
+    for id in pairs(terrainTypes) do
         list[#list + 1] = id
     end
     table.sort(list)
