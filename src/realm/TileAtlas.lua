@@ -1,6 +1,8 @@
 ---Single atlas registry for custom tilemaps.
----Maps semantic tile names (caps, walls, ground) and sticker IDs to `love.Image` and `love.Quad`s,
----and maps block `(type, variant)` pairs to their cap and wall tilesets.
+---Loads declarative tileset, material, sticker, and dual-grid terrain definitions from `tileAtlasDefs.lua`
+---when `tileAtlas.init()` is called during dependency setup (after `GArt` is loaded).
+
+local tileAtlasDefs = require("src.realm.tileAtlasDefs")
 
 ---@class TileAtlasSet
 ---@field id string Unique tileset ID (e.g. `"cap.sod"`, `"wall.clay"`).
@@ -40,6 +42,19 @@ local stickers = {}
 local terrainTypes = {}
 local nextTilesetOrder = 0
 local initialized = false
+
+---Shift every `{ col, row }` coordinate in `template` by `(colOffset, rowOffset)`.
+---@param template table<string, integer[]>
+---@param colOffset integer
+---@param rowOffset integer
+---@return table<string, integer[]>
+local function offsetSlots(template, colOffset, rowOffset)
+    local out = {}
+    for name, coord in pairs(template) do
+        out[name] = { coord[1] + colOffset, coord[2] + rowOffset }
+    end
+    return out
+end
 
 ---Build a `love.Image` for a 10x3 dual-grid band in `sourceData`, keying out its flat background color.
 ---Samples the background color dynamically from the band's `groundSE` top-left pixel (verified against `groundSW`)
@@ -83,7 +98,7 @@ end
 ---@param id string
 ---@param imageOrArtKey string|love.Image Key in `GArt` or direct `love.Image`.
 ---@param slots table<string, integer[]> Map of semantic tile name -> `{ col, row }` (1-based).
----@param opts? {tileWidth?: integer, tileHeight?: integer, marginX?: integer, marginY?: integer, hasSouthLip?: boolean, wallTuck?: integer, seamRegions?: table<string, integer[]>}
+---@param opts? {tileWidth?: integer, tileHeight?: integer, marginX?: integer, marginY?: integer, hasSouthLip?: boolean, wallTuck?: integer, isGrid?: boolean, seamRegions?: table<string, integer[]>}
 ---@return TileAtlasSet
 local function registerTileset(id, imageOrArtKey, slots, opts)
     opts = opts or {}
@@ -111,7 +126,6 @@ local function registerTileset(id, imageOrArtKey, slots, opts)
         quads[name] = love.graphics.newQuad(px, py, tileW, tileH, imgW, imgH)
     end
 
-    -- Optional seam sub-quads specified as explicit pixel rectangles `{ x, y, w, h }`.
     if opts.seamRegions then
         for name, rect in pairs(opts.seamRegions) do
             local sx, sy, sw, sh = rect[1], rect[2], rect[3], rect[4]
@@ -139,40 +153,6 @@ local function registerTileset(id, imageOrArtKey, slots, opts)
     return set
 end
 
----Register a grid-indexed flat tile sheet whose quads are resolved lazily as `"c<col>r<row>"` (1-based).
----@param id string
----@param artKey string Key in `GArt`.
----@return TileAtlasSet
-local function registerGridTileset(id, artKey)
-    return registerTileset(id, artKey, {}, { isGrid = true })
-end
-
----Register a dual-grid terrain tileset using a cropped 10x3 band image.
----@param terrainName string Public terrain ID (e.g. `"dirt"`, `"dirtDark"`, `"sand"`).
----@param image love.Image Backing 10x3 band image (color-keyed for transparent overlay).
----@return nil
-local function registerDualGridTerrain(terrainName, image)
-    local tilesetId = "terrain." .. terrainName
-    registerTileset(tilesetId, image, {
-        groundSE = { 1, 1 },
-        groundS = { 2, 1 },
-        groundSW = { 3, 1 },
-        groundE = { 1, 2 },
-        groundX = { 2, 2 },
-        groundW = { 3, 2 },
-        groundNE = { 1, 3 },
-        groundN = { 2, 3 },
-        groundNW = { 3, 3 },
-        groundCoSE = { 6, 2 },
-        groundCoSW = { 7, 2 },
-        groundCoNE = { 6, 3 },
-        groundCoNW = { 7, 3 },
-        groundDiNW = { 10, 1 },
-        groundDiNE = { 10, 2 },
-    })
-    terrainTypes[terrainName] = tilesetId
-end
-
 ---Register a sticker referencing a named tile in an already-registered tileset.
 ---@param id string
 ---@param tilesetId string
@@ -191,212 +171,72 @@ local function registerSticker(id, tilesetId, tileName)
     }
 end
 
----Register all built-in tilesets, materials, and stickers once `GArt` is loaded.
+---Populate all tilesets, block materials, stickers, dual-grid terrain bands, and flat grid sheets
+---from `tileAtlasDefs`. Must be called once from `src/deps.lua` after `GArt` is loaded.
 ---@return nil
-local function ensureInitialized()
+function tileAtlas.init()
     if initialized then
         return
     end
     initialized = true
 
-    -- Grass caps from art/tiles/field.png (light grass: rows 4..6, dark grass: rows 7..9).
-    -- field.png leaves a 1px transparent bottom margin on its south edge, so `wallTuck = 1`
-    -- lets the cliff wall sit seamlessly behind the overhanging grass edge.
-    registerTileset("cap.sod", "tiles-field", {
-        capNW = { 1, 4 },
-        capN = { 2, 4 },
-        capNE = { 3, 4 },
-        capW = { 1, 5 },
-        capX = { 2, 5 },
-        capE = { 3, 5 },
-        capSW = { 1, 6 },
-        capS = { 2, 6 },
-        capSE = { 3, 6 },
-        -- Stage-2 concave inner corners
-        capXcNW = { 4, 4 },
-        capXcNE = { 5, 4 },
-        capXcSW = { 4, 5 },
-        capXcSE = { 5, 5 },
-        -- Fallback 1-wide / 1-tall slots until dedicated grass strip art is authored
-        capVN = { 2, 4 },
-        capVX = { 2, 5 },
-        capVS = { 2, 6 },
-        capHW = { 1, 4 },
-        capHX = { 2, 4 },
-        capHE = { 3, 4 },
-        capSolo = { 2, 4 },
-    }, { wallTuck = 1 })
+    local templates = tileAtlasDefs.templates
 
-    registerTileset("cap.sodDark", "tiles-field", {
-        capNW = { 1, 7 },
-        capN = { 2, 7 },
-        capNE = { 3, 7 },
-        capW = { 1, 8 },
-        capX = { 2, 8 },
-        capE = { 3, 8 },
-        capSW = { 1, 9 },
-        capS = { 2, 9 },
-        capSE = { 3, 9 },
-        capXcNW = { 4, 7 },
-        capXcNE = { 5, 7 },
-        capXcSW = { 4, 8 },
-        capXcSE = { 5, 8 },
-        capVN = { 2, 7 },
-        capVX = { 2, 8 },
-        capVS = { 2, 9 },
-        capHW = { 1, 7 },
-        capHX = { 2, 7 },
-        capHE = { 3, 7 },
-        capSolo = { 2, 7 },
-    }, { wallTuck = 1 })
+    for i = 1, #tileAtlasDefs.tilesets do
+        local def = tileAtlasDefs.tilesets[i]
+        local slots
+        if def.template then
+            local tmpl = assert(templates[def.template], "Unknown tileset template: " .. tostring(def.template))
+            slots = offsetSlots(tmpl, def.colOffset or 0, def.rowOffset or 0)
+        else
+            slots = assert(def.slots, "Tileset def requires 'template' or 'slots': " .. def.id)
+        end
+        registerTileset(def.id, def.artKey, slots, def.opts)
 
-    -- Clay/tan plateau caps and cliff walls from art/tiles/relief.png (rows 6..8)
-    registerTileset("cap.clay", "tiles-relief", {
-        capNW = { 2, 6 },
-        capN = { 3, 6 },
-        capNE = { 4, 6 },
-        capW = { 2, 7 },
-        capX = { 3, 7 },
-        capE = { 4, 7 },
-        capSW = { 2, 7 },
-        capS = { 3, 7 },
-        capSE = { 4, 7 },
-        capXcNW = { 1, 9 },
-        capXcNE = { 2, 9 },
-        capXcSW = { 1, 10 },
-        capXcSE = { 2, 10 },
-        capVN = { 1, 6 },
-        capVX = { 1, 7 },
-        capVS = { 1, 7 },
-        capHW = { 2, 6 },
-        capHX = { 3, 6 },
-        capHE = { 4, 6 },
-        capSolo = { 1, 6 },
-    })
-
-    registerTileset("wall.clay", "tiles-relief", {
-        -- relief.png has no dedicated 1-wide tall wall with both outlines; col 10 is the closest placeholder.
-        wallV = { 10, 7 },
-        wallW = { 5, 7 },
-        wallX = { 6, 7 },
-        wallE = { 7, 7 },
-        wallVB = { 10, 8 },
-        wallBW = { 5, 8 },
-        wallBX = { 6, 8 },
-        wallBE = { 7, 8 },
-    })
-
-    -- Snow/stone plateau caps and cliff walls from art/tiles/relief.png (rows 1..3)
-    registerTileset("cap.stone", "tiles-relief", {
-        capNW = { 2, 1 },
-        capN = { 3, 1 },
-        capNE = { 4, 1 },
-        capW = { 2, 2 },
-        capX = { 3, 2 },
-        capE = { 4, 2 },
-        capSW = { 2, 2 },
-        capS = { 3, 2 },
-        capSE = { 4, 2 },
-        capXcNW = { 1, 4 },
-        capXcNE = { 2, 4 },
-        capXcSW = { 1, 5 },
-        capXcSE = { 2, 5 },
-        capVN = { 1, 1 },
-        capVX = { 1, 2 },
-        capVS = { 1, 2 },
-        capHW = { 2, 1 },
-        capHX = { 3, 1 },
-        capHE = { 4, 1 },
-        capSolo = { 1, 1 },
-    })
-
-    registerTileset("wall.stone", "tiles-relief", {
-        wallV = { 10, 2 },
-        wallW = { 5, 2 },
-        wallX = { 6, 2 },
-        wallE = { 7, 2 },
-        wallVB = { 10, 3 },
-        wallBW = { 5, 3 },
-        wallBX = { 6, 3 },
-        wallBE = { 7, 3 },
-    })
-
-    -- Transparent surface detail decals from art/tiles/floor-detail.png
-    registerTileset("sticker.detail", "tiles-floor-detail", {
-        twigs = { 1, 1 },
-        chips = { 2, 1 },
-        daisy = { 3, 1 },
-        specks = { 4, 1 },
-        stones = { 5, 1 },
-        sticks = { 8, 1 },
-        dirtPatch = { 10, 1 },
-        bone = { 15, 1 },
-        pebbles = { 1, 2 },
-        tuft1 = { 1, 3 },
-        tuft2 = { 2, 3 },
-        tuft3 = { 3, 3 },
-        grassPatch = { 4, 3 },
-        leaves = { 5, 3 },
-        flowers = { 6, 3 },
-        sprout = { 7, 3 },
-        clover = { 8, 3 },
-    })
-
-    local detailStickers = {
-        "twigs",
-        "chips",
-        "daisy",
-        "specks",
-        "stones",
-        "sticks",
-        "dirtPatch",
-        "bone",
-        "pebbles",
-        "tuft1",
-        "tuft2",
-        "tuft3",
-        "grassPatch",
-        "leaves",
-        "flowers",
-        "sprout",
-        "clover",
-    }
-    for i = 1, #detailStickers do
-        local name = detailStickers[i]
-        registerSticker(name, "sticker.detail", name)
+        if def.registerAllAsStickers then
+            local names = {}
+            for name in pairs(slots) do
+                names[#names + 1] = name
+            end
+            table.sort(names)
+            for ni = 1, #names do
+                registerSticker(names[ni], def.id, names[ni])
+            end
+        end
     end
 
-    -- Block materials: (type, variant) -> cap & wall tilesets
-    materials["sod"] = {
-        [1] = { capTileset = "cap.sod", wallTileset = "wall.clay" },
-        [2] = { capTileset = "cap.sodDark", wallTileset = "wall.clay" },
-    }
-    materials["clay"] = {
-        [1] = { capTileset = "cap.clay", wallTileset = "wall.clay" },
-    }
-    materials["stone"] = {
-        [1] = { capTileset = "cap.stone", wallTileset = "wall.stone" },
-    }
+    for blockType, variants in pairs(tileAtlasDefs.materials) do
+        materials[blockType] = {}
+        for variant, mat in pairs(variants) do
+            materials[blockType][variant] = {
+                capTileset = mat.capTileset,
+                wallTileset = mat.wallTileset,
+            }
+        end
+    end
 
-    -- Dual-grid terrain paint tilesets cropped once from art/tiles/floor.png (each 10x3 band samples its own
-    -- flat background color dynamically; a dedicated alpha-backed paint sheet can drop in here later).
-    local floorData = love.image.newImageData("art/tiles/floor.png")
-    registerDualGridTerrain("dirt", buildColorKeyedTerrainImage(floorData, 0, 7, "dirt"))
-    registerDualGridTerrain("dirtDark", buildColorKeyedTerrainImage(floorData, 11, 7, "dirtDark"))
-    registerDualGridTerrain("sand", buildColorKeyedTerrainImage(floorData, 0, 0, "sand"))
+    local terrainTemplate = assert(templates.dualGridTerrain, "Missing dualGridTerrain template")
+    local floorData = love.image.newImageData(tileAtlasDefs.terrainSourcePath)
+    for i = 1, #tileAtlasDefs.terrainBands do
+        local band = tileAtlasDefs.terrainBands[i]
+        local image = buildColorKeyedTerrainImage(floorData, band.colOffset, band.rowOffset, band.id)
+        local tilesetId = "terrain." .. band.id
+        registerTileset(tilesetId, image, terrainTemplate)
+        terrainTypes[band.id] = tilesetId
+    end
     floorData:release()
 
-    -- Grid-indexed flat layer sheets (registered after `cap.sod` in exact Pass-1 draw order: floor < nature < camp).
-    registerGridTileset("tiles.floor", "tiles-floor")
-    registerGridTileset("tiles.nature", "tiles-nature")
-    registerGridTileset("tiles.camp", "tiles-camp")
+    for i = 1, #tileAtlasDefs.gridTilesets do
+        local def = tileAtlasDefs.gridTilesets[i]
+        registerTileset(def.id, def.artKey, {}, { isGrid = true })
+    end
 end
 
 ---Return the registered `TileAtlasSet` for `tilesetId`.
 ---@param tilesetId string
 ---@return TileAtlasSet
 function tileAtlas.getTileset(tilesetId)
-    ensureInitialized()
+    assert(initialized, "TileAtlas.init() must be called before querying tilesets")
     return assert(tilesets[tilesetId], "Unknown tileset: " .. tostring(tilesetId))
 end
 
@@ -450,7 +290,7 @@ end
 ---@param variant? integer
 ---@return BlockMaterial
 function tileAtlas.getMaterial(blockType, variant)
-    ensureInitialized()
+    assert(initialized, "TileAtlas.init() must be called before querying materials")
     local variants = assert(materials[blockType], "Unknown block material: " .. tostring(blockType))
     return variants[variant or 1] or variants[1]
 end
@@ -459,14 +299,14 @@ end
 ---@param spriteId string
 ---@return StickerDef
 function tileAtlas.getSticker(spriteId)
-    ensureInitialized()
+    assert(initialized, "TileAtlas.init() must be called before querying stickers")
     return assert(stickers[spriteId], "Unknown sticker sprite: " .. tostring(spriteId))
 end
 
 ---Return a deterministic list of all registered `(type, variant)` block materials for editor palettes.
 ---@return {type: string, variant: integer, label: string}[]
 function tileAtlas.listMaterials()
-    ensureInitialized()
+    assert(initialized, "TileAtlas.init() must be called before listing materials")
     local typeNames = {}
     for name in pairs(materials) do
         typeNames[#typeNames + 1] = name
@@ -497,7 +337,7 @@ end
 ---Return a sorted list of all registered sticker IDs for editor palettes.
 ---@return string[]
 function tileAtlas.listStickers()
-    ensureInitialized()
+    assert(initialized, "TileAtlas.init() must be called before listing stickers")
     local list = {}
     for id in pairs(stickers) do
         list[#list + 1] = id
@@ -510,67 +350,20 @@ end
 ---@param terrainType string
 ---@return string tilesetId
 function tileAtlas.getTerrainTileset(terrainType)
-    ensureInitialized()
+    assert(initialized, "TileAtlas.init() must be called before querying terrain types")
     return assert(terrainTypes[terrainType], "Unknown terrain type: " .. tostring(terrainType))
 end
 
 ---Return a sorted list of all registered dual-grid terrain type IDs for editor palettes.
 ---@return string[]
 function tileAtlas.listTerrainTypes()
-    ensureInitialized()
+    assert(initialized, "TileAtlas.init() must be called before listing terrain types")
     local list = {}
     for id in pairs(terrainTypes) do
         list[#list + 1] = id
     end
     table.sort(list)
     return list
-end
-
----Compose a multi-tile `love.Image` by pasting 16x16 tiles from `sourceData` according to a 2D `{ col, row }` layout.
----@param sourceData love.ImageData
----@param layout integer[][][] Rows of `{ col, row }` (1-based) coordinates.
----@return love.Image
-local function composeTilesImage(sourceData, layout)
-    local rows = #layout
-    local cols = #layout[1]
-    local out = love.image.newImageData(cols * TILE_SIZE, rows * TILE_SIZE)
-    for r = 1, rows do
-        for c = 1, cols do
-            local coord = layout[r][c]
-            out:paste(
-                sourceData,
-                (c - 1) * TILE_SIZE,
-                (r - 1) * TILE_SIZE,
-                (coord[1] - 1) * TILE_SIZE,
-                (coord[2] - 1) * TILE_SIZE,
-                TILE_SIZE,
-                TILE_SIZE
-            )
-        end
-    end
-    local img = love.graphics.newImage(out)
-    img:setFilter("nearest", "nearest")
-    return img
-end
-
----Compose reusable bridge prop sprites from `art/tiles/water.png` into `artTable` (`GArt`).
----Called once during dependency setup so bridge Husk scantlings draw and mask in a single call.
----@param artTable table<string, love.Image>
----@return nil
-function tileAtlas.populateBridgeSprites(artTable)
-    local waterData = love.image.newImageData("art/tiles/water.png")
-    -- 48x32 horizontal bridge (3x2 tiles): open east/west ends connect seamlessly to adjacent plateaus.
-    artTable["bridge-wood-h"] = composeTilesImage(waterData, {
-        { { 2, 13 }, { 2, 13 }, { 2, 13 } },
-        { { 2, 15 }, { 2, 15 }, { 2, 15 } },
-    })
-    -- 32x48 vertical bridge (2x3 tiles): side rails on west/east, open north/south ends.
-    artTable["bridge-wood-v"] = composeTilesImage(waterData, {
-        { { 1, 14 }, { 3, 14 } },
-        { { 1, 14 }, { 3, 14 } },
-        { { 1, 15 }, { 3, 15 } },
-    })
-    waterData:release()
 end
 
 return tileAtlas

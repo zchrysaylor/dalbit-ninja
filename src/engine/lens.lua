@@ -52,7 +52,7 @@ end
 ---Clamp a camera center point so the viewport never exceeds map bounds.
 ---@param x number Camera center X in world pixels
 ---@param y number Camera center Y in world pixels
----@param map MapData Map bounds
+---@param map MapQuery|MapData Map bounds
 ---@return number clampedX
 ---@return number clampedY
 local function clampToMap(x, y, map)
@@ -111,7 +111,7 @@ end
 ---Accounts for the current zoom level when computing clamp boundaries.
 ---Should be called every frame before drawing, including during fades.
 ---@param player Soul Entity with x and y fields representing its center position
----@param map {width: number, height: number, tileWidth?: number, tileHeight?: number, topOverhangPx?: number} Map bounds (`MapData`)
+---@param map {width: number, height: number, tileWidth?: number, tileHeight?: number, topOverhangPx?: number} Map bounds (`MapQuery`)
 ---@param dt? number Delta time in seconds for elevation smoothing (defaults to `love.timer.getDelta()`).
 ---@return nil
 function lens.follow(player, map, dt)
@@ -140,7 +140,7 @@ end
 
 ---Snap the camera immediately to the clamped target position.
 ---@param player Soul Entity with x and y fields representing its center position
----@param map {width: number, height: number, tileWidth?: number, tileHeight?: number, topOverhangPx?: number} Map bounds (`MapData`)
+---@param map {width: number, height: number, tileWidth?: number, tileHeight?: number, topOverhangPx?: number} Map bounds (`MapQuery`)
 ---@return nil
 function lens.snapTo(player, map)
     smoothedElevation = player.elevation or 0

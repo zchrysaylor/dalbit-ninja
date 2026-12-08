@@ -1,6 +1,9 @@
 ---Authoritative in-memory and serializable representation of a custom tilemap room.
----Stores height-interval blocks in a fixed-bounds cell matrix, optional flat height-0/overhead layers,
----stickers, and authored spawn records (kept separate from live Vessels).
+---Stores height-interval blocks in a fixed-bounds cell matrix, dual-grid vertex terrain paint,
+---optional flat height-0/overhead layers, stickers, authored spawn records, and room properties.
+---Pure saved/authored state only: compiled geometry and runtime platforms live in `MapQuery`.
+
+local serialize = require("src.engine.serialize")
 
 ---@class BlockSpec
 ---@field x integer 1-based start column.
@@ -32,7 +35,7 @@
 ---@field sprite string Sticker ID in `TileAtlas`.
 ---@field x number Ground-plane X position in pixels.
 ---@field y number Ground-plane Y position in pixels.
----@field apex? integer Surface height in `TILE_Z` steps. Defaults to 0.
+---@field apex? integer Supporting surface height in `TILE_Z` steps. Defaults to 0.
 
 ---@class TerrainSpec
 ---@field vx integer 1-based start vertex column (`1 .. width + 1`).
@@ -55,7 +58,7 @@
 ---@field y number Top-left Y in pixels.
 ---@field width number Trigger width in pixels.
 ---@field height number Trigger height in pixels.
----@field apex? integer Surface height in `TILE_Z` steps. Defaults to 0.
+---@field apex? integer Supporting surface height in `TILE_Z` steps. Defaults to 0.
 
 ---@class BarrierSpawnSpec
 ---@field x number Top-left X in pixels.
@@ -69,10 +72,16 @@
 ---@field warps WarpSpawnSpec[]
 ---@field barriers BarrierSpawnSpec[]
 
+---@class MapSpawnsDef
+---@field husks? SpawnPointSpec[]
+---@field souls? SpawnPointSpec[]
+---@field warps? WarpSpawnSpec[]
+---@field barriers? BarrierSpawnSpec[]
+
 ---@class DefaultSpawnSpec
 ---@field x number Ground-plane X in pixels.
 ---@field y number Ground-plane Y in pixels.
----@field apex? integer Surface height in `TILE_Z` steps. Defaults to 0.
+---@field apex? integer Supporting surface height in `TILE_Z` steps. Defaults to 0.
 
 ---@class MapDef
 ---@field version integer Schema version (currently 1).
@@ -82,28 +91,18 @@
 ---@field tileHeight? integer Tile footprint height in pixels. Defaults to 16.
 ---@field defaultSpawn? DefaultSpawnSpec Default player spawn.
 ---@field groundBlock? string Height-0 fill material ID or `"none"`. Defaults to `"sod"`.
+---@field properties? table<string, any> Optional room metadata bag (e.g. `bgColor`).
 ---@field blocks? BlockSpec[] Packed 3D block boxes.
 ---@field terrain? TerrainSpec[] Packed dual-grid terrain vertex rectangles.
 ---@field layers? {ground?: FlatTileSpec[], overhead?: FlatTileSpec[]} Optional flat height-0/overhead tile lists.
 ---@field stickers? StickerSpec[] Free-placed surface decals.
----@field spawns? Partial<MapSpawns>|table Authored entity/warp/barrier spawn records.
+---@field spawns? MapSpawnsDef Authored entity/warp/barrier spawn records.
 
 ---@class PackedRect
 ---@field x integer
 ---@field y integer
 ---@field xSpan integer
 ---@field ySpan integer
-
----@class PlatformRecord
----@field left number Ground-plane left X in pixels.
----@field right number Ground-plane right X in pixels.
----@field top number Ground-plane top Y in pixels.
----@field bottom number Ground-plane bottom Y in pixels.
----@field elevation number Walkable deck height in pixels.
----@field underside number Underside ceiling height in pixels (`elevation - thickness`).
----@field thickness number Deck thickness in pixels.
----@field surfaceOnly boolean True when actors underneath do not snap up through the deck.
----@field owner Husk Owning Husk entity (used for sprite masking & draw sorting).
 
 ---@class MapData
 ---@field version integer
@@ -114,11 +113,9 @@
 ---@field tileHeight integer
 ---@field defaultSpawn DefaultSpawnSpec
 ---@field groundBlock string
+---@field properties table<string, any>
 ---@field matrix MapCell[][] Dense 1-based `[row][col]` grid of vertical block intervals.
----@field surfaceClusterIds table<integer, table<integer, table<integer, integer>>> Populated after compile.
----@field platforms PlatformRecord[] Transient runtime platform decks populated from live platform Husks.
 ---@field maxApex integer Maximum `top` height across all cells (in `TILE_Z` steps).
----@field topOverhangPx number Pixels that north-edge elevated tiles project above `y = 0` (set on compile).
 ---@field terrain table<integer, table<string, table<integer, table<integer, string>>>> Sparse `[z][layer][vy][vx] = terrainType` vertex paint store.
 ---@field layers {ground: FlatTileSpec[], overhead: FlatTileSpec[]}
 ---@field stickers StickerSpec[]
@@ -137,6 +134,48 @@ local TERRAIN_LAYER_ORDER = {
     grit = 2,
     turf = 3,
     accent = 4,
+}
+
+local PREFERRED_KEY_ORDER = {
+    version = 1,
+    width = 2,
+    height = 3,
+    tileWidth = 4,
+    tileHeight = 5,
+    defaultSpawn = 6,
+    groundBlock = 7,
+    properties = 8,
+    blocks = 9,
+    terrain = 10,
+    layers = 11,
+    stickers = 12,
+    spawns = 13,
+    id = 14,
+    sprite = 15,
+    type = 16,
+    variant = 17,
+    layer = 18,
+    tileset = 19,
+    tile = 20,
+    col = 21,
+    row = 22,
+    vx = 23,
+    vy = 24,
+    vxSpan = 25,
+    vySpan = 26,
+    x = 27,
+    y = 28,
+    xSpan = 29,
+    ySpan = 30,
+    z = 31,
+    zSpan = 32,
+    apex = 33,
+    ground = 34,
+    overhead = 35,
+    husks = 36,
+    souls = 37,
+    warps = 38,
+    barriers = 39,
 }
 
 ---Return whether two half-open height intervals `[b1, t1)` and `[b2, t2)` overlap.
@@ -159,6 +198,73 @@ local function sortedIntKeys(tbl)
     end
     table.sort(keys)
     return keys
+end
+
+---Recursively copy a plain data value (tables and scalars) for map metadata isolation.
+---@param value any
+---@return any
+local function deepCopyPlain(value)
+    if type(value) ~= "table" then
+        return value
+    end
+    local copy = {}
+    for k, v in pairs(value) do
+        copy[k] = deepCopyPlain(v)
+    end
+    return copy
+end
+
+---Copy an array of flat record tables using `copyFn` (defaults to `Util.shallowCopy`).
+---@generic T : table
+---@param list? T[]
+---@param copyFn? fun(item: T): T
+---@return T[]
+local function copyRecordList(list, copyFn)
+    local out = {}
+    if not list then
+        return out
+    end
+    local copier = copyFn or Util.shallowCopy
+    for i = 1, #list do
+        out[i] = copier(list[i])
+    end
+    return out
+end
+
+---Normalize and copy a single `StickerSpec` record.
+---@param s StickerSpec
+---@return StickerSpec
+local function copyStickerRecord(s)
+    return {
+        sprite = s.sprite,
+        x = s.x,
+        y = s.y,
+        apex = s.apex or 0,
+    }
+end
+
+---Copy a `layers` section (`ground`, `overhead`) into fresh tables.
+---@param layers? {ground?: FlatTileSpec[], overhead?: FlatTileSpec[]}
+---@return {ground: FlatTileSpec[], overhead: FlatTileSpec[]}
+local function copyLayersSection(layers)
+    local src = layers or {}
+    return {
+        ground = copyRecordList(src.ground),
+        overhead = copyRecordList(src.overhead),
+    }
+end
+
+---Copy a `spawns` section (`husks`, `souls`, `warps`, `barriers`) into fresh tables.
+---@param spawns? MapSpawnsDef
+---@return MapSpawns
+local function copySpawnsSection(spawns)
+    local src = spawns or {}
+    return {
+        husks = copyRecordList(src.husks),
+        souls = copyRecordList(src.souls),
+        warps = copyRecordList(src.warps),
+        barriers = copyRecordList(src.barriers),
+    }
 end
 
 ---Greedily pack a sparse boolean `[row][col] = true` lookup into non-overlapping rectangles.
@@ -536,95 +642,6 @@ function MapData:removeLayersAtOrAbove(col, row, bottomCutoff)
     return removed
 end
 
----Store the compiled `[row][col][apex] = clusterId` lookup so `surfaceAt` returns live cluster IDs.
----@param surfaceClusterIds table<integer, table<integer, table<integer, integer>>>
----@return nil
-function MapData:setSurfaceClusterIds(surfaceClusterIds)
-    self.surfaceClusterIds = surfaceClusterIds or {}
-end
-
----Register active runtime platform decks (e.g. wooden bridges) checked alongside the cell matrix.
----@param platforms PlatformRecord[]?
----@return nil
-function MapData:setPlatforms(platforms)
-    self.platforms = platforms or {}
-end
-
----Return the active runtime platform decks.
----@return PlatformRecord[]
-function MapData:getPlatforms()
-    return self.platforms
-end
-
----Return the highest walkable surface at ground-plane pixel `(worldX, worldY)` reachable from `currentZ` up to `maxZ`.
----Checks both the compiled cell matrix and runtime `surfaceOnly` platform decks (bridges).
----@param worldX number
----@param worldY number
----@param maxZ number Maximum surface elevation in pixels (e.g. `worldZ + stepUp`).
----@param currentZ? number Actor's current `worldZ` in pixels; defaults to `maxZ`.
----@return number elevationPx Highest reachable surface elevation in pixels (0 for ground).
----@return integer? clusterId Supporting block cluster ID, or nil for ground/platform.
----@return PlatformRecord? platform Supporting platform deck when standing on a bridge, or nil.
-function MapData:surfaceAtPoint(worldX, worldY, maxZ, currentZ)
-    local curZ = currentZ ~= nil and currentZ or maxZ
-    local col, row = self:worldToCell(worldX, worldY)
-    local cellApex, cellClusterId = self:surfaceAt(col, row, math.floor(maxZ / TILE_Z))
-    local bestElev = cellApex * TILE_Z
-    local bestClusterId = cellClusterId
-    local bestPlatform = nil
-
-    local platforms = self.platforms
-    for i = 1, #platforms do
-        local plat = platforms[i]
-        if worldX >= plat.left
-            and worldX < plat.right
-            and worldY >= plat.top
-            and worldY < plat.bottom
-            and plat.elevation <= maxZ
-            and (not plat.surfaceOnly or curZ >= plat.elevation - STEP_UP)
-        then
-            if plat.elevation > bestElev then
-                bestElev = plat.elevation
-                bestClusterId = nil
-                bestPlatform = plat
-            end
-        end
-    end
-
-    return bestElev, bestClusterId, bestPlatform
-end
-
----Return the highest walkable surface at `(col, row)` whose top is at or below `maxApex`.
----Returns `(0, nil)` for ground level or out-of-bounds cells.
----@param col integer
----@param row integer
----@param maxApex integer
----@return integer apex Surface height in `TILE_Z` steps (0 for ground).
----@return integer? clusterId Supporting cluster ID, or nil for ground.
-function MapData:surfaceAt(col, row, maxApex)
-    local cell = self:getCell(col, row)
-    if not cell then
-        return 0, nil
-    end
-
-    local bestApex = 0
-    local layers = cell.layers
-    for i = 1, #layers do
-        local top = layers[i].top
-        if top <= maxApex and top > bestApex then
-            bestApex = top
-        end
-    end
-
-    if bestApex == 0 then
-        return 0, nil
-    end
-
-    local rowMap = self.surfaceClusterIds[row]
-    local colMap = rowMap and rowMap[col]
-    return bestApex, colMap and colMap[bestApex] or nil
-end
-
 ---Convert a ground-plane pixel point to 1-based cell coordinates `(col, row)`.
 ---@param x number
 ---@param y number
@@ -737,206 +754,16 @@ function MapData:toTable()
         groundBlock = self.groundBlock,
         blocks = self:collectBlocks(),
         terrain = self:collectTerrain(),
-        layers = {
-            ground = {},
-            overhead = {},
-        },
-        stickers = {},
-        spawns = {
-            husks = {},
-            souls = {},
-            warps = {},
-            barriers = {},
-        },
+        layers = copyLayersSection(self.layers),
+        stickers = copyRecordList(self.stickers, copyStickerRecord),
+        spawns = copySpawnsSection(self.spawns),
     }
 
-    for i = 1, #self.layers.ground do
-        out.layers.ground[i] = Util.shallowCopy(self.layers.ground[i])
-    end
-    for i = 1, #self.layers.overhead do
-        out.layers.overhead[i] = Util.shallowCopy(self.layers.overhead[i])
-    end
-    for i = 1, #self.stickers do
-        local s = self.stickers[i]
-        out.stickers[i] = {
-            sprite = s.sprite,
-            x = s.x,
-            y = s.y,
-            apex = s.apex or 0,
-        }
-    end
-    for i = 1, #self.spawns.husks do
-        out.spawns.husks[i] = Util.shallowCopy(self.spawns.husks[i])
-    end
-    for i = 1, #self.spawns.souls do
-        out.spawns.souls[i] = Util.shallowCopy(self.spawns.souls[i])
-    end
-    for i = 1, #self.spawns.warps do
-        out.spawns.warps[i] = Util.shallowCopy(self.spawns.warps[i])
-    end
-    for i = 1, #self.spawns.barriers do
-        out.spawns.barriers[i] = Util.shallowCopy(self.spawns.barriers[i])
+    if next(self.properties) ~= nil then
+        out.properties = deepCopyPlain(self.properties)
     end
 
     return out
-end
-
----Format a primitive Lua value for deterministic serialization.
----@param value any
----@return string
-local function formatScalar(value)
-    local t = type(value)
-    if t == "string" then
-        return string.format("%q", value)
-    elseif t == "number" or t == "boolean" then
-        return tostring(value)
-    end
-    error("Unsupported value type in MapData serializer: " .. t)
-end
-
----Return true when a table is a contiguous 1..n array with no non-array keys.
----@param tbl table
----@return boolean
-local function isArray(tbl)
-    local n = #tbl
-    local count = 0
-    for k in pairs(tbl) do
-        count = count + 1
-        if type(k) ~= "number" or k < 1 or k > n or math.floor(k) ~= k then
-            return false
-        end
-    end
-    return count == n
-end
-
-local PREFERRED_KEY_ORDER = {
-    version = 1,
-    width = 2,
-    height = 3,
-    tileWidth = 4,
-    tileHeight = 5,
-    defaultSpawn = 6,
-    groundBlock = 7,
-    blocks = 8,
-    terrain = 9,
-    layers = 10,
-    stickers = 11,
-    spawns = 12,
-    id = 13,
-    sprite = 14,
-    type = 15,
-    variant = 16,
-    layer = 17,
-    tileset = 18,
-    tile = 19,
-    col = 20,
-    row = 21,
-    vx = 22,
-    vy = 23,
-    vxSpan = 24,
-    vySpan = 25,
-    x = 26,
-    y = 27,
-    xSpan = 28,
-    ySpan = 29,
-    z = 30,
-    zSpan = 31,
-    apex = 32,
-    ground = 33,
-    overhead = 34,
-    husks = 35,
-    souls = 36,
-    warps = 37,
-    barriers = 38,
-}
-
----Format a flat scalar-only record onto one compact line.
----@param tbl table
----@return boolean isFlat
----@return string? formatted
-local function tryFormatFlatRecord(tbl)
-    local keys = {}
-    for k, v in pairs(tbl) do
-        if type(v) == "table" or type(k) ~= "string" then
-            return false, nil
-        end
-        keys[#keys + 1] = k
-    end
-
-    table.sort(keys, function(a, b)
-        local oa = PREFERRED_KEY_ORDER[a] or 100
-        local ob = PREFERRED_KEY_ORDER[b] or 100
-        if oa ~= ob then
-            return oa < ob
-        end
-        return a < b
-    end)
-
-    local parts = {}
-    for i = 1, #keys do
-        local k = keys[i]
-        parts[i] = k .. " = " .. formatScalar(tbl[k])
-    end
-    return true, "{ " .. table.concat(parts, ", ") .. " }"
-end
-
----Recursively format a Lua table deterministically with 4-space indentation.
----@param value any
----@param indent string
----@return string
-local function formatValue(value, indent)
-    if type(value) ~= "table" then
-        return formatScalar(value)
-    end
-
-    if next(value) == nil then
-        return "{}"
-    end
-
-    local nextIndent = indent .. "    "
-    if isArray(value) then
-        local lines = { "{" }
-        for i = 1, #value do
-            local item = value[i]
-            local rendered
-            if type(item) == "table" then
-                local flat, flatStr = tryFormatFlatRecord(item)
-                rendered = flat and flatStr or formatValue(item, nextIndent)
-            else
-                rendered = formatScalar(item)
-            end
-            lines[#lines + 1] = nextIndent .. rendered .. ","
-        end
-        lines[#lines + 1] = indent .. "}"
-        return table.concat(lines, "\n")
-    end
-
-    local flat, flatStr = tryFormatFlatRecord(value)
-    if flat and #flatStr <= 80 then
-        return flatStr
-    end
-
-    local keys = {}
-    for k in pairs(value) do
-        keys[#keys + 1] = k
-    end
-    table.sort(keys, function(a, b)
-        local oa = PREFERRED_KEY_ORDER[a] or 100
-        local ob = PREFERRED_KEY_ORDER[b] or 100
-        if oa ~= ob then
-            return oa < ob
-        end
-        return tostring(a) < tostring(b)
-    end)
-
-    local lines = { "{" }
-    for i = 1, #keys do
-        local k = keys[i]
-        local keyStr = type(k) == "string" and k:match("^[%a_][%w_]*$") and k or ("[" .. formatScalar(k) .. "]")
-        lines[#lines + 1] = nextIndent .. keyStr .. " = " .. formatValue(value[k], nextIndent) .. ","
-    end
-    lines[#lines + 1] = indent .. "}"
-    return table.concat(lines, "\n")
 end
 
 ---Return true if a block interval `[bottom, top)` can be placed at `(col, row)`.
@@ -969,79 +796,11 @@ function MapData:canPlaceBlock(col, row, bottom, top, allowFloating)
     return hasSupport
 end
 
----Pick the frontmost visible surface (top cap or exposed cliff wall face) under visual point `(worldX, worldY)`.
----When `wallFaces` (from `CompiledMap.wallFaces`) is supplied, exposed cliff faces at `top <= worldY < bottom`
----take precedence over ground or farther-north/lower surfaces behind them, while farther-south caps occlude them.
----@param worldX number
----@param worldY number
----@param wallFaces? table<integer, WallFaceRecord[]>
----@return {col: integer, row: integer, apex: integer, clusterId: integer?, wallFace?: WallFaceRecord}?
-function MapData:pickSurfaceAt(worldX, worldY, wallFaces)
-    local topHit = nil
-    for apex = self.maxApex, 0, -1 do
-        local col = math.floor(worldX / self.tileWidth) + 1
-        local row = math.floor((worldY + apex * TILE_Z) / self.tileHeight) + 1
-        if self:inBounds(col, row) then
-            if apex == 0 then
-                topHit = { col = col, row = row, apex = 0, clusterId = nil }
-                break
-            end
-            local surfaceApex, clusterId = self:surfaceAt(col, row, apex)
-            if surfaceApex == apex then
-                topHit = { col = col, row = row, apex = apex, clusterId = clusterId }
-                break
-            end
-        end
-    end
-
-    if wallFaces then
-        local col = math.floor(worldX / self.tileWidth) + 1
-        local faces = wallFaces[col]
-        if faces then
-            local bestFace = nil
-            for i = 1, #faces do
-                local face = faces[i]
-                if face.top <= worldY and worldY < face.bottom then
-                    if not bestFace
-                        or face.row > bestFace.row
-                        or (face.row == bestFace.row and face.apex > bestFace.apex)
-                    then
-                        bestFace = face
-                    end
-                end
-            end
-
-            if bestFace then
-                -- A top surface draws in front of a wall face only when it lies farther south,
-                -- or on the same row at an equal or greater apex.
-                local topInFront = topHit ~= nil
-                    and (topHit.row > bestFace.row or (topHit.row == bestFace.row and topHit.apex >= bestFace.apex))
-                if not topInFront then
-                    return {
-                        col = col,
-                        row = bestFace.row,
-                        apex = bestFace.apex,
-                        clusterId = bestFace.clusterId,
-                        wallFace = bestFace,
-                    }
-                end
-            end
-        end
-    end
-
-    return topHit
-end
-
 ---Append an authored sticker record to `self.stickers`.
 ---@param spec StickerSpec
 ---@return nil
 function MapData:addSticker(spec)
-    self.stickers[#self.stickers + 1] = {
-        sprite = spec.sprite,
-        x = spec.x,
-        y = spec.y,
-        apex = spec.apex or 0,
-    }
+    self.stickers[#self.stickers + 1] = copyStickerRecord(spec)
 end
 
 ---Remove the closest sticker at `apex` within `radius` pixels of `(x, y)`.
@@ -1144,10 +903,10 @@ end
 ---Serialize authoritative map data to deterministic Lua source (`return { ... }`).
 ---@return string
 function MapData:serialize()
-    return "return " .. formatValue(self:toTable(), "") .. "\n"
+    return serialize.lua(self:toTable(), PREFERRED_KEY_ORDER)
 end
 
----Return true if two `MapData` instances have identical cell interval occupancy across all cells.
+---Return true if two `MapData` instances have identical cell interval occupancy and terrain paint.
 ---@param other MapData
 ---@return boolean equal
 ---@return string? reason
@@ -1219,10 +978,8 @@ function MapData.new(def, name)
     self.tileWidth = def.tileWidth or DEFAULT_TILE_SIZE
     self.tileHeight = def.tileHeight or DEFAULT_TILE_SIZE
     self.groundBlock = def.groundBlock or "sod"
+    self.properties = def.properties and deepCopyPlain(def.properties) or {}
     self.maxApex = 0
-    self.topOverhangPx = 0
-    self.surfaceClusterIds = {}
-    self.platforms = {}
 
     local defaultSpawn = def.defaultSpawn or {
         x = (self.width * self.tileWidth) / 2,
@@ -1258,62 +1015,9 @@ function MapData.new(def, name)
         end
     end
 
-    local layers = def.layers or {}
-    self.layers = {
-        ground = {},
-        overhead = {},
-    }
-    if layers.ground then
-        for i = 1, #layers.ground do
-            self.layers.ground[i] = Util.shallowCopy(layers.ground[i])
-        end
-    end
-    if layers.overhead then
-        for i = 1, #layers.overhead do
-            self.layers.overhead[i] = Util.shallowCopy(layers.overhead[i])
-        end
-    end
-
-    self.stickers = {}
-    if def.stickers then
-        for i = 1, #def.stickers do
-            local s = def.stickers[i]
-            self.stickers[i] = {
-                sprite = s.sprite,
-                x = s.x,
-                y = s.y,
-                apex = s.apex or 0,
-            }
-        end
-    end
-
-    local spawns = def.spawns or {}
-    self.spawns = {
-        husks = {},
-        souls = {},
-        warps = {},
-        barriers = {},
-    }
-    if spawns.husks then
-        for i = 1, #spawns.husks do
-            self.spawns.husks[i] = Util.shallowCopy(spawns.husks[i])
-        end
-    end
-    if spawns.souls then
-        for i = 1, #spawns.souls do
-            self.spawns.souls[i] = Util.shallowCopy(spawns.souls[i])
-        end
-    end
-    if spawns.warps then
-        for i = 1, #spawns.warps do
-            self.spawns.warps[i] = Util.shallowCopy(spawns.warps[i])
-        end
-    end
-    if spawns.barriers then
-        for i = 1, #spawns.barriers do
-            self.spawns.barriers[i] = Util.shallowCopy(spawns.barriers[i])
-        end
-    end
+    self.layers = copyLayersSection(def.layers)
+    self.stickers = copyRecordList(def.stickers, copyStickerRecord)
+    self.spawns = copySpawnsSection(def.spawns)
 
     return self
 end

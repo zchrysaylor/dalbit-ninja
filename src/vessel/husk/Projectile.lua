@@ -11,6 +11,7 @@ local Vessel = require("src.vessel.Vessel")
 ---@field rotationSpeed? number Draw rotation speed in radians per second.
 ---@field damageSource DamageSourceConfig Damage dealt on hit.
 ---@field hitRadius? number Hitbox radius around the projectile center.
+---@field hitboxOffsetY? number Vertical hitbox offset in pixels (defaults to `DEFAULT_HITBOX_OFFSET_Y`).
 ---@field hitStaticBodies? boolean Whether static bodies such as walls stop the projectile.
 ---@field destroyOnHit? boolean Whether this projectile destroys itself after a hit.
 
@@ -28,25 +29,14 @@ local Projectile = {}
 Projectile.__index = Projectile
 setmetatable(Projectile, { __index = Husk })
 
+-- Aligns chest-height projectile hitboxes with foot-centered character hurtboxes without depending on `Player`.
+local DEFAULT_HITBOX_OFFSET_Y = -3
+
 ---Return whether the collider is world geometry that should stop this projectile at its current flight height.
 ---@param collider collider
 ---@return boolean
 function Projectile:isStaticHitCollider(collider)
-    if collider.body:getType() ~= "static" then
-        return false
-    end
-
-    local meta = collider:getUserData()
-    if type(meta) == "table" and meta.kind == "block" then
-        local worldZ = Height.getWorldZ(self)
-        return worldZ >= meta.base and worldZ < meta.top
-    end
-
-    if collider.owner then
-        return Height.vesselsOverlapZ(self, collider.owner)
-    end
-
-    return true
+    return Height.staticColliderBlocksAtZ(collider, Height.getWorldZ(self), self)
 end
 
 ---Stop at the first wall or other static body in the projectile's hit radius.
@@ -122,7 +112,7 @@ function Projectile:init(def)
     self.destroyOnHit = def.destroyOnHit ~= false
     self.hitbox = Hitbox.new(self, {
         radius = self.hitRadius,
-        offsetY = Player.CHEST_OFFSET_Y,
+        offsetY = def.hitboxOffsetY or DEFAULT_HITBOX_OFFSET_Y,
         damageSource = def.damageSource,
         ignore = def.owner,
         hitOnce = true,

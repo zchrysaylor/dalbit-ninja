@@ -1,8 +1,9 @@
 ---Lazily built height-aware navigation graph for custom tilemaps.
----Derives walkable surface nodes directly from `MapData`'s cell interval matrix plus runtime
----platform decks (bridges), checking vertical headroom under overhangs and blocking static
----barriers/solid husks. Links 8-way same-height walk edges (no diagonal corner cutting),
----4-way step-up edges (`<= STEP_UP`), and 4-way drop-down edges, and solves paths with bounded A*.
+---Bound to a `MapQuery` and live `husks` array by `Realm`. Derives walkable surface nodes from
+---the cell interval matrix plus runtime platform decks (bridges), checking vertical headroom
+---under overhangs and blocking static barriers/solid husks. Links 8-way same-height walk edges
+---(no diagonal corner cutting), 4-way step-up edges (`<= STEP_UP`), and 4-way drop-down edges,
+---and solves paths with bounded A* plus direct walkable-line checks.
 
 ---@class NavNode
 ---@field id integer 1-based node index.
@@ -25,6 +26,8 @@
 ---@field apex integer Surface height in `TILE_Z` steps.
 
 ---@class NavGraph
+---@field mapQuery? MapQuery Bound runtime map query facade.
+---@field husks? Husk[] Bound live Husk array for static obstacle checks.
 ---@field dirty boolean True until built for the latest map/platform state.
 ---@field buildCount integer Number of times `build()` has run (for diagnostics/scenarios).
 ---@field searchCount integer Number of times `findPath()` has run an A* search (for diagnostics/scenarios).
@@ -150,8 +153,8 @@ local function hasHeadroom(cell, platforms, px, py, elev)
     local headTop = elev + MIN_HEADROOM_PX
     local layers = cell.layers
     for i = 1, #layers do
-        local basePx = layers[i].bottom * TILE_Z
-        local topPx = layers[i].top * TILE_Z
+        local basePx = Height.toPixels(layers[i].bottom)
+        local topPx = Height.toPixels(layers[i].top)
         if basePx < headTop and topPx > elev then
             return false
         end
@@ -197,6 +200,35 @@ local function isBlockedByStaticObstacle(px, py, elev, barriers, solidHusks)
     return false
 end
 
+---Bind this graph to the active `MapQuery` and live `husks` array, marking it dirty for lazy rebuild.
+---@param mapQuery? MapQuery
+---@param husks? Husk[]
+---@return nil
+function NavGraph:bind(mapQuery, husks)
+    self.mapQuery = mapQuery
+    self.husks = husks
+    self:invalidate()
+end
+
+---Return whether the bound map has no height-0 ground floor (`groundBlock == "none"`).
+---@return boolean
+function NavGraph:hasVoidGround()
+    local mapData = self.mapQuery and self.mapQuery.mapData
+    return mapData ~= nil and (mapData.groundBlock == nil or mapData.groundBlock == "none")
+end
+
+---Convert a ground-plane pixel point to 1-based cell coordinates using the bound map, or `(0, 0)` when unbound.
+---@param x number
+---@param y number
+---@return integer col
+---@return integer row
+function NavGraph:worldToCell(x, y)
+    if not self.mapQuery then
+        return 0, 0
+    end
+    return self.mapQuery:worldToCell(x, y)
+end
+
 ---Mark the graph dirty so the next AI path query rebuilds it lazily.
 ---@return nil
 function NavGraph:invalidate()
@@ -205,16 +237,21 @@ function NavGraph:invalidate()
     self.nodesByCell = {}
 end
 
----Rebuild all walkable surface nodes and walk/step/drop edges from `mapData` and live `husks`.
----@param mapData MapData
----@param husks? Husk[]
+---Rebuild all walkable surface nodes and walk/step/drop edges from the bound `mapQuery` and `husks`.
 ---@return nil
-function NavGraph:build(mapData, husks)
+function NavGraph:build()
+    local mapQuery = self.mapQuery
+    if not mapQuery then
+        return
+    end
+
+    local mapData = mapQuery.mapData
+    local husks = self.husks
     local width = mapData.width
     local height = mapData.height
     local tileW = mapData.tileWidth
     local tileH = mapData.tileHeight
-    local platforms = mapData:getPlatforms()
+    local platforms = mapQuery:getPlatforms()
     local barriers = (mapData.spawns and mapData.spawns.barriers) or {}
 
     local solidHusks = {}
@@ -270,7 +307,7 @@ function NavGraph:build(mapData, husks)
             for pi = 1, #platforms do
                 local plat = platforms[pi]
                 if cx >= plat.left and cx < plat.right and cy >= plat.top and cy < plat.bottom then
-                    local platApex = math.floor(plat.elevation / TILE_Z + 0.5)
+                    local platApex = Height.fromPixels(plat.elevation)
                     candidates[platApex] = true
                     candidateFlags[platApex] = true
                 end
@@ -285,7 +322,7 @@ function NavGraph:build(mapData, husks)
             local colNodes = nil
             for ci = 1, #candidateApexes do
                 local apex = candidateApexes[ci]
-                local elev = apex * TILE_Z
+                local elev = Height.toPixels(apex)
                 if hasHeadroom(cell, platforms, cx, cy, elev)
                     and not isBlockedByStaticObstacle(cx, cy, elev, barriers, solidHusks)
                 then
@@ -372,24 +409,28 @@ function NavGraph:build(mapData, husks)
 end
 
 ---Ensure the navigation graph is built before querying.
----@param mapData MapData
----@param husks? Husk[]
----@return nil
-function NavGraph:ensureBuilt(mapData, husks)
-    if self.dirty then
-        self:build(mapData, husks)
+---@return boolean ready True when a map is bound and the graph is built.
+function NavGraph:ensureBuilt()
+    if not self.mapQuery then
+        return false
     end
+    if self.dirty then
+        self:build()
+    end
+    return true
 end
 
 ---Find the closest walkable node to `(worldX, worldY, elevation)` within a 1-cell neighborhood.
----@param mapData MapData
 ---@param worldX number
 ---@param worldY number
 ---@param elevation number
 ---@return NavNode?
-function NavGraph:findNearestNode(mapData, worldX, worldY, elevation)
-    local col, row = mapData:worldToCell(worldX, worldY)
-    local targetApex = math.floor((elevation or 0) / TILE_Z + 0.5)
+function NavGraph:findNearestNode(worldX, worldY, elevation)
+    if not self.mapQuery then
+        return nil
+    end
+    local col, row = self.mapQuery:worldToCell(worldX, worldY)
+    local targetApex = Height.fromPixels(elevation)
 
     local exact = self.nodesByCell[row] and self.nodesByCell[row][col] and self.nodesByCell[row][col][targetApex]
     if exact then
@@ -424,10 +465,67 @@ function NavGraph:findNearestNode(mapData, worldX, worldY, elevation)
     return best
 end
 
+---Return true when a straight ground-plane line from `(startX, startY, startElev)` to `(endX, endY, endElev)`
+---stays continuously over walkable nav nodes without stepping off a cliff drop-off or hitting a gap.
+---@param startX number
+---@param startY number
+---@param startElev number
+---@param endX number
+---@param endY number
+---@param endElev number
+---@return boolean walkable
+function NavGraph:isWalkableLine(startX, startY, startElev, endX, endY, endElev)
+    if not self:ensureBuilt() then
+        return true
+    end
+
+    local startNode = self:findNearestNode(startX, startY, startElev)
+    local goalNode = self:findNearestNode(endX, endY, endElev)
+    if not startNode or not goalNode then
+        return false
+    end
+
+    local dx = endX - startX
+    local dy = endY - startY
+    local dist = math.sqrt(dx * dx + dy * dy)
+    if dist == 0 then
+        return math.abs(startNode.elevation - goalNode.elevation) <= STEP_UP
+    end
+
+    local stepSize = math.min(self.tileWidth, self.tileHeight) * 0.5
+    local steps = math.max(1, math.ceil(dist / stepSize))
+    local curElev = startNode.elevation
+
+    for i = 1, steps do
+        local t = i / steps
+        local sx = startX + dx * t
+        local sy = startY + dy * t
+        local col, row = self.mapQuery:worldToCell(sx, sy)
+        local colNodes = self.nodesByCell[row] and self.nodesByCell[row][col]
+        if not colNodes then
+            return false
+        end
+
+        local bestNode = nil
+        local bestDz = math.huge
+        for _, node in pairs(colNodes) do
+            local dz = math.abs(node.elevation - curElev)
+            if dz <= STEP_UP and dz < bestDz then
+                bestDz = dz
+                bestNode = node
+            end
+        end
+        if not bestNode then
+            return false
+        end
+        curElev = bestNode.elevation
+    end
+
+    return math.abs(curElev - goalNode.elevation) <= STEP_UP
+end
+
 ---Solve a height-aware path from `(startX, startY, startElev)` to `(goalX, goalY, goalElev)` using bounded A*.
 ---Returns an array of `NavWaypoint`s and the total path cost, or `(nil, nil)` when unreachable or exceeding `maxCost`.
----@param mapData MapData
----@param husks? Husk[]
 ---@param startX number
 ---@param startY number
 ---@param startElev number
@@ -437,12 +535,14 @@ end
 ---@param opts? {maxCost?: number, maxExpansions?: integer}
 ---@return NavWaypoint[]? path
 ---@return number? totalCost
-function NavGraph:findPath(mapData, husks, startX, startY, startElev, goalX, goalY, goalElev, opts)
-    self:ensureBuilt(mapData, husks)
+function NavGraph:findPath(startX, startY, startElev, goalX, goalY, goalElev, opts)
+    if not self:ensureBuilt() then
+        return nil, nil
+    end
     self.searchCount = self.searchCount + 1
 
-    local startNode = self:findNearestNode(mapData, startX, startY, startElev)
-    local goalNode = self:findNearestNode(mapData, goalX, goalY, goalElev)
+    local startNode = self:findNearestNode(startX, startY, startElev)
+    local goalNode = self:findNearestNode(goalX, goalY, goalElev)
     if not startNode or not goalNode then
         return nil, nil
     end
@@ -557,6 +657,8 @@ end
 ---@return NavGraph
 function NavGraph.new()
     local self = setmetatable({}, NavGraph)
+    self.mapQuery = nil
+    self.husks = nil
     self.dirty = true
     self.buildCount = 0
     self.searchCount = 0

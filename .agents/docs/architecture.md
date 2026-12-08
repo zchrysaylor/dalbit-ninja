@@ -3,11 +3,11 @@
 ## Directory Roles
 
 - `src/deps.lua`, `src/constants.lua`, `src/util.lua` — global dependency loader, shared constants, utility helpers
-- `src/engine/` — core systems (`collision`, `input`, `lens`, `view`, `herald`, `events`, `physics`, `height`, `shapes`, `dbg`, `transition`)
+- `src/engine/` — core systems (`collision`, `input`, `lens`, `view`, `herald`, `events`, `physics`, `height`, `shapes`, `serialize`, `dbg`, `transition`)
 - `src/combat/` — per-Realm `Combat` resolver, `Hitbox`/`HurtBox`, `damage`, `melee`, `weaponRegistry`, `weapons/`
-- `src/graphics/` — `surfaceMask` (GPU 1px surface-height/cluster mask), `nineSlice`, `shaders` (`GShaders`: whiteout hit flash, surface-mask encoder, shadow mask with overhang projection), `theme` (`GTheme`)
-- `src/realm/` — `Realm`, custom tilemap pipeline (`MapData`, `TileAtlas`, `MapCompiler`, `TileRenderer`, `NavGraph`), map spawners (`SoulSpawner`, `HuskSpawner`, `WallSpawner`, `WarpSpawner`, `ProjectileSpawner`), `mapTransitions`
-- `src/state/` — generic state machinery (`BaseState`, `StateMachine`, `StateStack`) and screen states (`src/state/game/`) only
+- `src/graphics/` — `surfaceMask` (GPU 1px surface-height/cluster mask), `spriteCompose` (multi-tile prop composition), `nineSlice`, `shaders` (`GShaders`: whiteout hit flash, surface-mask encoder, shadow mask with overhang projection), `theme` (`GTheme`)
+- `src/realm/` — `Realm`, custom tilemap pipeline (`MapData`, `MapQuery`, `tileAtlas`/`tileAtlasDefs`, `tileRules`, `drawLayers`, `mapGeometry`, `mapTileBuilder`, `mapCompiler`, `DepthSorter`, `shadowProjection`, `TileRenderer`, `NavGraph`), map spawners (`SoulSpawner`, `HuskSpawner`, `WallSpawner`, `WarpSpawner`, `ProjectileSpawner`), `mapTransitions`
+- `src/state/` — generic state machinery (`BaseState`, `StateMachine`, `StateStack`) and screen states (`src/state/game/`, with per-tool editor modules under `src/state/game/editor/`) only
 - `src/ui/` — reusable menu controller (`MenuView`) and widget handlers (`widgets`)
 - `src/vessel/` — `Vessel`, `soul/` (`Soul`, `soulFactory`, `soulRegistry`, `scantlings/`, `player/`, `npc/`), `husk/` (`Husk`, `Projectile`, `huskFactory`, `huskRegistry`, `scantlings/`, `states/`)
 

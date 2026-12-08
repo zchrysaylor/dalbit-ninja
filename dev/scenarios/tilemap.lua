@@ -1,4 +1,4 @@
----Custom tilemap checks (Milestone 2):
+---Custom tilemap checks:
 ---plateau occlusion from all 4 sides, elevated actor + shadow sorting on a plateau,
 ---culling/batching draw-order parity, and deterministic load -> pack -> reload round-trip.
 ---@param s scenario
@@ -10,15 +10,16 @@ return function(s)
     s.wait(2)
 
     local mapData = realm.mapData
+    local mapQuery = realm.mapQuery
     local compiled = realm.compiledMap
     local renderer = realm.tileRenderer
 
-    s.expect(mapData ~= nil and compiled ~= nil, "custom map loads and compiles through MapData/MapCompiler")
+    s.expect(mapData ~= nil and compiled ~= nil and mapQuery ~= nil, "custom map loads and compiles through MapData/MapCompiler/MapQuery")
     s.expect(#compiled.clusters >= 7, string.format("compiled expected block clusters (%d)", #compiled.clusters))
     s.expect(#realm.blockColliders >= 7, string.format("created z-ranged block colliders (%d)", #realm.blockColliders))
 
     -- Identify the main plateau cluster at cell (7, 7), apex = 4.
-    local plateauApex, plateauClusterId = mapData:surfaceAt(7, 7, 4)
+    local plateauApex, plateauClusterId = mapQuery:surfaceAt(7, 7, 4)
     s.expect(
         plateauApex == 4 and plateauClusterId ~= nil,
         string.format("surfaceAt resolves main plateau (apex=%d, cluster=%s)", plateauApex, tostring(plateauClusterId))
@@ -58,20 +59,20 @@ return function(s)
     -- 1. Overview shots: plateau + stacked terrace + pillar + 1-row ledge (left),
     --    floating stone + stairs + overhanging 3-row stone-on-clay block (right)
     s.place(player, 128, 168)
-    Lens.snapTo(player, realm.map)
+    Lens.snapTo(player, realm.mapQuery)
     s.wait(2)
     s.screenshot("overview")
     s.wait()
 
     s.place(player, 290, 96)
-    Lens.snapTo(player, realm.map)
+    Lens.snapTo(player, realm.mapQuery)
     s.wait(2)
     s.screenshot("edge-cases")
     s.wait()
 
     -- Verify overhanging stone (rows 4..6, z=3..5) over clay base (rows 4..5, z=0..3) still emits
     -- the clay base's south wall at row 5 underneath the overhang.
-    local _, clayBaseClusterId = mapData:surfaceAt(21, 5, 3)
+    local _, clayBaseClusterId = mapQuery:surfaceAt(21, 5, 3)
     local clayBaseWallCount = 0
     for i = 1, #compiled.elevatedTiles do
         local t = compiled.elevatedTiles[i]
@@ -88,7 +89,7 @@ return function(s)
     s.place(player, 104, 58)
     player.elevation = 0
     realm:refreshVesselSupport(player)
-    Lens.snapTo(player, realm.map)
+    Lens.snapTo(player, realm.mapQuery)
     s.wait(2)
     local playerNorthIdx = findMergedIndex("vessel", player)
     local plateauCol7First = clusterTileIndexRange(plateauClusterId, 7)
@@ -107,7 +108,7 @@ return function(s)
     s.place(player, 74, 96)
     player.elevation = 0
     realm:refreshVesselSupport(player)
-    Lens.snapTo(player, realm.map)
+    Lens.snapTo(player, realm.mapQuery)
     s.wait(2)
     local playerWestOverlapIdx = findMergedIndex("vessel", player)
     local plateauCol6First = clusterTileIndexRange(plateauClusterId, 6)
@@ -139,7 +140,7 @@ return function(s)
     s.place(player, 182, 96)
     player.elevation = 0
     realm:refreshVesselSupport(player)
-    Lens.snapTo(player, realm.map)
+    Lens.snapTo(player, realm.mapQuery)
     s.wait(2)
     local playerEastIdx = findMergedIndex("vessel", player)
     local plateauCol11First = clusterTileIndexRange(plateauClusterId, 11)
@@ -158,7 +159,7 @@ return function(s)
     s.place(player, 104, 134)
     player.elevation = 0
     realm:refreshVesselSupport(player)
-    Lens.snapTo(player, realm.map)
+    Lens.snapTo(player, realm.mapQuery)
     s.wait(2)
     local playerSouthIdx = findMergedIndex("vessel", player)
     local _, plateauLastIdx = clusterTileIndexRange(plateauClusterId)
@@ -179,13 +180,13 @@ return function(s)
     player.elevation = 4 * TILE_Z
     Height.wake(player)
     realm:refreshVesselSupport(player)
-    Lens.snapTo(player, realm.map)
+    Lens.snapTo(player, realm.mapQuery)
     s.wait(2)
     local playerOnIdx = findMergedIndex("vessel", player)
     local shadowOnIdx = findMergedIndex("shadow", player)
     local chestOnIdx = findMergedIndex("vessel", realm.husks[1])
     local _, plateauAllLast = clusterTileIndexRange(plateauClusterId)
-    local _, stackedClusterId = mapData:surfaceAt(8, 5, 6)
+    local _, stackedClusterId = mapQuery:surfaceAt(8, 5, 6)
     local _, stackedAllLast = clusterTileIndexRange(stackedClusterId)
     s.expect(
         player.supportId == plateauClusterId,
@@ -248,7 +249,7 @@ return function(s)
     s.place(player, 104, 134)
     player.elevation = 0
     realm:refreshVesselSupport(player)
-    Lens.snapTo(player, realm.map)
+    Lens.snapTo(player, realm.mapQuery)
     s.wait(1)
 
     local pixelsCulledBatched = renderPixels(true, true)

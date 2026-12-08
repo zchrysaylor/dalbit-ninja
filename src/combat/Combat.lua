@@ -23,6 +23,9 @@
 local Combat = {}
 Combat.__index = Combat
 
+-- Torso-level sight height offset above an actor's feet so melee line-of-sight rays clear low ground seams.
+local SIGHT_HEIGHT_OFFSET = 6
+
 ---Return the (hitbox, hurtbox) pair for two fixtures, or nil when they are not one of each.
 ---@param fixtureA love.Fixture
 ---@param fixtureB love.Fixture
@@ -83,29 +86,11 @@ end
 function Combat:hasLineOfSight(fromBody, toBody, sightZ)
     local fromX, fromY = fromBody:getPosition()
     local toX, toY = toBody:getPosition()
-    if fromX == toX and fromY == toY then
-        return true
-    end
-
-    local blocked = false
-    self.world:rayCast(fromX, fromY, toX, toY, function(fixture)
-        local body = fixture:getBody()
-        if body ~= fromBody and body ~= toBody and body:getType() == "static" and not fixture:isSensor() then
-            local meta = body:getUserData()
-            if sightZ ~= nil and type(meta) == "table" and meta.kind == "block" then
-                if meta.base <= sightZ and sightZ < meta.top then
-                    blocked = true
-                    return 0
-                end
-                return -1
-            end
-            blocked = true
-            return 0
-        end
-        return -1
-    end)
-
-    return not blocked
+    return Height.hasLineOfSight(self.world, fromX, fromY, toX, toY, {
+        ignoreBodyA = fromBody,
+        ignoreBodyB = toBody,
+        sightZ = sightZ,
+    })
 end
 
 ---Return whether a hitbox may damage a hurtbox right now.
@@ -160,7 +145,7 @@ function Combat:canHit(hitbox, hurtbox)
     end
 
     if hitbox.requiresLineOfSight then
-        local sightZ = math.min(Height.getWorldZ(attacker), Height.getWorldZ(target)) + 6
+        local sightZ = math.min(Height.getWorldZ(attacker), Height.getWorldZ(target)) + SIGHT_HEIGHT_OFFSET
         if not self:hasLineOfSight(attacker.collider.body, target.collider.body, sightZ) then
             return false
         end

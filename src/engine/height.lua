@@ -1,7 +1,18 @@
----Height physics, z-range overlap checks, Box2D `preSolve` contact filtering,
----diamond footing, falling, jumping, and ceiling clamping.
+---Height physics, unit conversions, z-range overlap checks, Box2D `preSolve` contact filtering,
+---height-aware raycasts, diamond footing, falling, jumping, and ceiling clamping.
 ---Simulation stays in ground-plane `(x, y)` coordinates; height is represented by
 ---`elevation` (supporting surface) + `z` (airborne offset above `elevation`).
+
+---@class BlockHeightMeta
+---@field base number Bottom height in pixels.
+---@field top number Top height in pixels.
+---@field clusterId integer Owning compiled cluster ID.
+
+---@class LineOfSightOpts
+---@field ignoreBodyA? love.Body First body ignored by the raycast (e.g. attacker/caster).
+---@field ignoreBodyB? love.Body Second body ignored by the raycast (e.g. target).
+---@field sightZ? number Fixed ray elevation in pixels; blocks obstruct when `base <= sightZ < top`.
+---@field vessel? Vessel Moving actor tested with `blockCollidesVessel(block, vessel)` instead of `sightZ`.
 
 ---@class height
 local height = {}
@@ -13,6 +24,33 @@ local DEFAULT_JUMP_SPEED = 144
 local FOOT_SAMPLE_RATIO = 0.12
 -- Full collider-footprint diamond for overhead ceiling clamps and lifting actors out of newly placed blocks.
 local BODY_SAMPLE_RATIO = 0.45
+
+-- Reusable 5-point diamond sample offsets (center, W, E, N, S) to avoid per-frame allocations.
+local DIAMOND_DX = { 0, -1, 1, 0, 0 }
+local DIAMOND_DY = { 0, 0, 0, -1, 1 }
+
+---Convert height steps (`TILE_Z` units) into world pixels.
+---@param steps? number
+---@return number
+function height.toPixels(steps)
+    return (steps or 0) * TILE_Z
+end
+
+---Convert a world-pixel height to the nearest discrete height step (round-half-up).
+---Use when snapping an existing surface elevation (e.g. platform, player footing) to its step index.
+---@param px? number
+---@return integer
+function height.fromPixels(px)
+    return math.floor((px or 0) / TILE_Z + 0.5)
+end
+
+---Convert a world-pixel height ceiling to the highest discrete height step at or below `px` (floor).
+---Use for upper-bound surface queries (e.g. `surfaceAtPoint`) so fractional `z` never snaps up a step.
+---@param px? number
+---@return integer
+function height.floorSteps(px)
+    return math.floor((px or 0) / TILE_Z)
+end
 
 ---Return a Vessel's absolute height (`elevation + z`) in pixels.
 ---@param vessel Vessel
@@ -66,8 +104,22 @@ local function getStepUp(vessel)
     return (vessel.z or 0) <= 0 and STEP_UP or 0
 end
 
+---Return the `BlockHeightMeta` for a Box2D fixture or `collider` tagged `"block"`, or nil otherwise.
+---@param fixtureOrCollider love.Fixture|collider|nil
+---@return BlockHeightMeta?
+function height.getBlockMeta(fixtureOrCollider)
+    if not fixtureOrCollider then
+        return nil
+    end
+    local col = type(fixtureOrCollider) == "table" and fixtureOrCollider or fixtureOrCollider:getUserData()
+    if type(col) == "table" and col.hasTag and col:hasTag("block") then
+        return col.block
+    end
+    return nil
+end
+
 ---Return true if a z-ranged block `[base, top)` collides with `vessel`.
----@param block {kind: string, base: number, top: number}
+---@param block BlockHeightMeta
 ---@param vessel Vessel
 ---@return boolean
 function height.blockCollidesVessel(block, vessel)
@@ -77,21 +129,89 @@ function height.blockCollidesVessel(block, vessel)
     return worldZ + stepUp < block.top and worldZ + zHeight > block.base
 end
 
+---Return true if a static collider blocks a point/projectile flying at `worldZ`.
+---Block colliders stop only when `base <= worldZ < top`; vessel-owned colliders check vertical overlap;
+---barriers and untagged static geometry block at every height.
+---@param collider collider
+---@param worldZ number
+---@param vessel? Vessel Optional flying Vessel for Vessel-vs-Vessel vertical overlap checks.
+---@return boolean
+function height.staticColliderBlocksAtZ(collider, worldZ, vessel)
+    if collider.body:getType() ~= "static" then
+        return false
+    end
+
+    local block = height.getBlockMeta(collider)
+    if block then
+        return worldZ >= block.base and worldZ < block.top
+    end
+
+    if collider.owner and vessel then
+        return height.vesselsOverlapZ(vessel, collider.owner)
+    end
+
+    return true
+end
+
+---Return whether a straight line in `world` from `(fromX, fromY)` to `(toX, toY)` is free of
+---static solid geometry at the requested height (`opts.vessel` or `opts.sightZ`).
+---@param world love.World
+---@param fromX number
+---@param fromY number
+---@param toX number
+---@param toY number
+---@param opts? LineOfSightOpts
+---@return boolean clear
+function height.hasLineOfSight(world, fromX, fromY, toX, toY, opts)
+    if fromX == toX and fromY == toY then
+        return true
+    end
+
+    local ignoreA = opts and opts.ignoreBodyA or nil
+    local ignoreB = opts and opts.ignoreBodyB or nil
+    local sightZ = opts and opts.sightZ or nil
+    local vessel = opts and opts.vessel or nil
+
+    local blocked = false
+    world:rayCast(fromX, fromY, toX, toY, function(fixture)
+        local body = fixture:getBody()
+        if body ~= ignoreA and body ~= ignoreB and body:getType() == "static" and not fixture:isSensor() then
+            local block = height.getBlockMeta(fixture)
+            if block then
+                if vessel then
+                    if height.blockCollidesVessel(block, vessel) then
+                        blocked = true
+                        return 0
+                    end
+                    return -1
+                elseif sightZ ~= nil then
+                    if block.base <= sightZ and sightZ < block.top then
+                        blocked = true
+                        return 0
+                    end
+                    return -1
+                end
+            end
+            blocked = true
+            return 0
+        end
+        return -1
+    end)
+
+    return not blocked
+end
+
 ---Return whether two non-sensor Box2D fixtures should collide given their vertical intervals.
----Barriers and legacy non-block walls are z-agnostic and always collide.
+---Barriers and non-block static walls are z-agnostic and always collide.
 ---@param fixtureA love.Fixture
 ---@param fixtureB love.Fixture
 ---@return boolean
 function height.shouldCollide(fixtureA, fixtureB)
-    local bodyA = fixtureA:getBody()
-    local bodyB = fixtureB:getBody()
-    local metaA = bodyA:getUserData()
-    local metaB = bodyB:getUserData()
     local colA = fixtureA:getUserData()
     local colB = fixtureB:getUserData()
 
-    local blockA = type(metaA) == "table" and metaA.kind == "block" and metaA or nil
-    local blockB = type(metaB) == "table" and metaB.kind == "block" and metaB or nil
+    local blockA = height.getBlockMeta(colA)
+    local blockB = height.getBlockMeta(colB)
     local vesselA = type(colA) == "table" and colA.owner or nil
     local vesselB = type(colB) == "table" and colB.owner or nil
 
@@ -105,7 +225,7 @@ function height.shouldCollide(fixtureA, fixtureB)
         return height.vesselsOverlapZ(vesselA, vesselB)
     end
 
-    -- Barriers, warps, and legacy static walls collide at every height.
+    -- Barriers and warps collide at every height.
     return true
 end
 
@@ -123,13 +243,13 @@ end
 ---Sample the highest reachable surface under `vessel`'s foot diamond up to `maxZ`.
 ---Checks both the cell matrix and `surfaceOnly` platform decks (bridges).
 ---@param vessel Vessel
----@param mapData MapData
+---@param mapQuery MapQuery
 ---@param maxZ number Maximum surface height in pixels (`worldZ + stepUp`).
 ---@param currentZ number Vessel's current `worldZ` in pixels.
 ---@return number bestElev
 ---@return integer? bestClusterId
 ---@return PlatformRecord? bestPlatform
-local function sampleFootSurface(vessel, mapData, maxZ, currentZ)
+local function sampleFootSurface(vessel, mapQuery, maxZ, currentZ)
     local x, y = vessel.x, vessel.y
     local rx = (vessel.colliderWidth or 8) * FOOT_SAMPLE_RATIO
     local ry = (vessel.colliderHeight or 8) * FOOT_SAMPLE_RATIO
@@ -138,16 +258,10 @@ local function sampleFootSurface(vessel, mapData, maxZ, currentZ)
     local bestClusterId = nil
     local bestPlatform = nil
 
-    local points = {
-        { x, y },
-        { x - rx, y },
-        { x + rx, y },
-        { x, y - ry },
-        { x, y + ry },
-    }
-
     for i = 1, 5 do
-        local elev, clusterId, platform = mapData:surfaceAtPoint(points[i][1], points[i][2], maxZ, currentZ)
+        local px = x + DIAMOND_DX[i] * rx
+        local py = y + DIAMOND_DY[i] * ry
+        local elev, clusterId, platform = mapQuery:surfaceAtPoint(px, py, maxZ, currentZ)
         if elev > bestElev then
             bestElev = elev
             bestClusterId = clusterId
@@ -160,33 +274,25 @@ end
 
 ---Find the lowest overhead block or platform underside (`base > floorZ`) above `vessel`'s body footprint.
 ---@param vessel Vessel
----@param mapData MapData
+---@param mapQuery MapQuery
 ---@param floorZ number
 ---@return number? ceilingPx
-local function sampleOverheadCeiling(vessel, mapData, floorZ)
+local function sampleOverheadCeiling(vessel, mapQuery, floorZ)
     local x, y = vessel.x, vessel.y
     local rx = (vessel.colliderWidth or 8) * BODY_SAMPLE_RATIO
     local ry = (vessel.colliderHeight or 8) * BODY_SAMPLE_RATIO
     local ceiling = nil
-
-    local points = {
-        { x, y },
-        { x - rx, y },
-        { x + rx, y },
-        { x, y - ry },
-        { x, y + ry },
-    }
-
-    local platforms = mapData:getPlatforms()
+    local platforms = mapQuery:getPlatforms()
 
     for i = 1, 5 do
-        local px, py = points[i][1], points[i][2]
-        local col, row = mapData:worldToCell(px, py)
-        local cell = mapData:getCell(col, row)
+        local px = x + DIAMOND_DX[i] * rx
+        local py = y + DIAMOND_DY[i] * ry
+        local col, row = mapQuery:worldToCell(px, py)
+        local cell = mapQuery:getCell(col, row)
         if cell then
             local layers = cell.layers
             for li = 1, #layers do
-                local basePx = layers[li].bottom * TILE_Z
+                local basePx = height.toPixels(layers[li].bottom)
                 if basePx > floorZ and (not ceiling or basePx < ceiling) then
                     ceiling = basePx
                 end
@@ -228,9 +334,9 @@ end
 ---Leaves `z` untouched when `not vessel.isAirborne` so animation-driven hops (e.g. NPC nudges) stay intact.
 ---@param vessel Vessel
 ---@param dt number Delta time in seconds.
----@param mapData? MapData Optional custom map for overhead ceiling checks.
+---@param mapQuery? MapQuery Optional map query facade for overhead ceiling checks.
 ---@return nil
-function height.updateVertical(vessel, dt, mapData)
+function height.updateVertical(vessel, dt, mapQuery)
     if not vessel or vessel:isRemoved() or not vessel.isAirborne then
         return
     end
@@ -240,9 +346,9 @@ function height.updateVertical(vessel, dt, mapData)
     local newZ = vessel.z + vessel.vz * dt
     local newVz = vessel.vz - GRAVITY * dt
 
-    -- Prevent jumping upward through the underside of a floating block.
-    if mapData and vessel.vz > 0 then
-        local ceiling = sampleOverheadCeiling(vessel, mapData, prevWorldZ)
+    -- Prevent jumping upward through the underside of a floating block or platform deck.
+    if mapQuery and vessel.vz > 0 then
+        local ceiling = sampleOverheadCeiling(vessel, mapQuery, prevWorldZ)
         if ceiling and (vessel.elevation + newZ + zHeight) > ceiling then
             newZ = math.max(0, ceiling - vessel.elevation - zHeight)
             newVz = math.min(0, newVz)
@@ -264,16 +370,16 @@ end
 ---Update `vessel.elevation` and `vessel.supportId` from the highest surface under its foot diamond.
 ---Preserves `worldZ` on drop-offs so the sprite starts falling from its current visual height with no snap.
 ---@param vessel Vessel
----@param mapData? MapData
+---@param mapQuery? MapQuery
 ---@return nil
-function height.updateFooting(vessel, mapData)
-    if not vessel or vessel:isRemoved() or not mapData then
+function height.updateFooting(vessel, mapQuery)
+    if not vessel or vessel:isRemoved() or not mapQuery then
         return
     end
 
     local worldZ = height.getWorldZ(vessel)
     local stepUp = getStepUp(vessel)
-    local newElev, clusterId, platform = sampleFootSurface(vessel, mapData, worldZ + stepUp, worldZ)
+    local newElev, clusterId, platform = sampleFootSurface(vessel, mapQuery, worldZ + stepUp, worldZ)
 
     if newElev ~= vessel.elevation then
         local newZ = math.max(0, worldZ - newElev)
@@ -302,10 +408,10 @@ end
 ---Lift `vessel` onto the top of any block layer enclosing its vertical extent at its body footprint.
 ---Called on `Realm:rebuildMap()` so placing a block onto a standing actor lifts it instead of trapping it.
 ---@param vessel Vessel
----@param mapData? MapData
+---@param mapQuery? MapQuery
 ---@return boolean lifted
-function height.liftEnclosedVessel(vessel, mapData)
-    if not vessel or vessel:isRemoved() or not mapData then
+function height.liftEnclosedVessel(vessel, mapQuery)
+    if not vessel or vessel:isRemoved() or not mapQuery then
         return false
     end
 
@@ -314,25 +420,20 @@ function height.liftEnclosedVessel(vessel, mapData)
     local x, y = vessel.x, vessel.y
     local rx = (vessel.colliderWidth or 8) * BODY_SAMPLE_RATIO
     local ry = (vessel.colliderHeight or 8) * BODY_SAMPLE_RATIO
-    local points = {
-        { x, y },
-        { x - rx, y },
-        { x + rx, y },
-        { x, y - ry },
-        { x, y + ry },
-    }
 
     local lifted = false
     for _ = 1, 16 do
         local liftTop = nil
         for i = 1, 5 do
-            local col, row = mapData:worldToCell(points[i][1], points[i][2])
-            local cell = mapData:getCell(col, row)
+            local px = x + DIAMOND_DX[i] * rx
+            local py = y + DIAMOND_DY[i] * ry
+            local col, row = mapQuery:worldToCell(px, py)
+            local cell = mapQuery:getCell(col, row)
             if cell then
                 local layers = cell.layers
                 for li = 1, #layers do
-                    local basePx = layers[li].bottom * TILE_Z
-                    local topPx = layers[li].top * TILE_Z
+                    local basePx = height.toPixels(layers[li].bottom)
+                    local topPx = height.toPixels(layers[li].top)
                     if worldZ < topPx and (worldZ + zHeight) > basePx then
                         if not liftTop or topPx > liftTop then
                             liftTop = topPx
@@ -365,15 +466,15 @@ end
 ---Keep a flat-flying projectile's `worldZ` constant while updating `elevation`/`supportId`
 ---to the surface directly beneath it so its shadow drops onto lower ground naturally.
 ---@param projectile Projectile
----@param mapData? MapData
+---@param mapQuery? MapQuery
 ---@return nil
-function height.updateProjectileSurface(projectile, mapData)
-    if not projectile or projectile:isRemoved() or not mapData then
+function height.updateProjectileSurface(projectile, mapQuery)
+    if not projectile or projectile:isRemoved() or not mapQuery then
         return
     end
 
     local worldZ = height.getWorldZ(projectile)
-    local newElev, clusterId, platform = mapData:surfaceAtPoint(projectile.x, projectile.y, worldZ, worldZ)
+    local newElev, clusterId, platform = mapQuery:surfaceAtPoint(projectile.x, projectile.y, worldZ, worldZ)
 
     projectile.elevation = newElev
     projectile.z = math.max(0, worldZ - newElev)

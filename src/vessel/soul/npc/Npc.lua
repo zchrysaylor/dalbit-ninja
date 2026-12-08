@@ -28,11 +28,12 @@ local Vessel = require("src.vessel.Vessel")
 
 ---@class NpcDef : SoulDef
 ---@field ai? NpcAIConfig Optional AI behavior.
+---@field navGraph? NavGraph Optional height-aware navigation graph for pathfinding.
 
 ---AI-driven Soul (Challacade's "NPC"/"Enemy"). Hostility is data on the scantling, not a subclass.
 ---@class Npc : Soul
 ---@field ai? NpcAIConfig Optional AI behavior.
----@field realm? Realm Owning Realm (provides `mapData` and `navGraph` on custom maps).
+---@field navGraph? NavGraph Height-aware navigation graph passed via spawn context.
 local Npc = {}
 Npc.__index = Npc
 setmetatable(Npc, { __index = Soul })
@@ -266,40 +267,39 @@ function Npc:setChaseTarget(target)
     self.ai.chaseTarget = target
 end
 
----Return whether a straight raycast from this Npc to `(toX, toY)` is free of static obstacles/cliffs at our height.
+---Return whether a straight path from this Npc to `(toX, toY)` is free of static obstacles/cliffs
+---at our height and (when elevated or over void ground) stays continuously over walkable nav surfaces.
 ---@param toX number
 ---@param toY number
 ---@param ignoreBody? love.Body
+---@param toElev? number Target surface elevation in pixels (defaults to `self.elevation`).
 ---@return boolean
-function Npc:hasDirectGroundPathTo(toX, toY, ignoreBody)
+function Npc:hasDirectGroundPathTo(toX, toY, ignoreBody, toElev)
     local fromBody = self.collider.body
     local fromX, fromY = fromBody:getPosition()
     if fromX == toX and fromY == toY then
         return true
     end
 
-    local blocked = false
-    fromBody:getWorld():rayCast(fromX, fromY, toX, toY, function(fixture)
-        local body = fixture:getBody()
-        if body ~= fromBody and body ~= ignoreBody and body:getType() == "static" and not fixture:isSensor() then
-            local meta = body:getUserData()
-            if type(meta) == "table" and meta.kind == "block" then
-                if Height.blockCollidesVessel(meta, self) then
-                    blocked = true
-                    return 0
-                end
-                return -1
-            end
-            blocked = true
-            return 0
-        end
-        return -1
-    end)
+    local clear = Height.hasLineOfSight(fromBody:getWorld(), fromX, fromY, toX, toY, {
+        ignoreBodyA = fromBody,
+        ignoreBodyB = ignoreBody,
+        vessel = self,
+    })
+    if not clear then
+        return false
+    end
 
-    return not blocked
+    local fromElev = self.elevation or 0
+    local targetElev = toElev ~= nil and toElev or fromElev
+    if self.navGraph and (fromElev > 0 or targetElev > 0 or self.navGraph:hasVoidGround()) then
+        return self.navGraph:isWalkableLine(fromX, fromY, fromElev, toX, toY, targetElev)
+    end
+
+    return true
 end
 
----Query the owning Realm's lazy `NavGraph` for a height-aware path to `(goalX, goalY, goalElev)`.
+---Query the bound lazy `NavGraph` for a height-aware path to `(goalX, goalY, goalElev)`.
 ---@param goalX number
 ---@param goalY number
 ---@param goalElev number
@@ -307,14 +307,11 @@ end
 ---@return NavWaypoint[]? path
 ---@return number? totalCost
 function Npc:findNavPath(goalX, goalY, goalElev, maxCost)
-    local realm = self.realm
-    if not realm or not realm.mapData or not realm.navGraph then
+    if not self.navGraph then
         return nil, nil
     end
     local x, y = self:getPosition()
-    return realm.navGraph:findPath(
-        realm.mapData,
-        realm.husks,
+    return self.navGraph:findPath(
         x,
         y,
         self.elevation or 0,
@@ -347,17 +344,17 @@ function Npc:canReachTargetElevation(target)
     local targetX, targetY = target:getPosition()
     local targetElev = target.elevation or 0
     local sameHeight = math.abs(targetElev - (self.elevation or 0)) <= STEP_UP
-    local directClear = self:hasDirectGroundPathTo(targetX, targetY, target.collider and target.collider.body or nil)
-    if sameHeight and directClear then
+    local directClear = sameHeight
+        and self:hasDirectGroundPathTo(targetX, targetY, target.collider and target.collider.body or nil, targetElev)
+    if directClear then
         self.ai.lastReachable = true
         return true
     end
 
-    local realm = self.realm
-    if realm and realm.mapData and realm.navGraph then
+    if self.navGraph then
         local ai = self.ai
-        local tCol, tRow = realm.mapData:worldToCell(targetX, targetY)
-        local tApex = math.floor(targetElev / TILE_Z + 0.5)
+        local tCol, tRow = self.navGraph:worldToCell(targetX, targetY)
+        local tApex = Height.fromPixels(targetElev)
         local cacheKey = string.format("%d:%d:%d", tCol, tRow, tApex)
         if ai.reachTimer and ai.reachTimer > 0 and ai.reachCacheKey == cacheKey and ai.lastReachable ~= nil then
             return ai.lastReachable
@@ -472,9 +469,9 @@ function Npc:aimAtChaseTarget()
     local targetElev = target.elevation or 0
     local sameHeight = math.abs(targetElev - (self.elevation or 0)) <= STEP_UP
     local directClear = sameHeight
-        and self:hasDirectGroundPathTo(targetX, targetY, target.collider and target.collider.body or nil)
+        and self:hasDirectGroundPathTo(targetX, targetY, target.collider and target.collider.body or nil, targetElev)
 
-    if not directClear and self.realm and self.realm.mapData and self.realm.navGraph then
+    if not directClear and self.navGraph then
         local detectionRadius = self.ai.detectionRadius or self.ai.wanderRadius or 40
         local maxPathCost = self.ai.maxChasePathLength or math.max(detectionRadius * 3, 96)
         if self:steerAlongNavPath(targetX, targetY, targetElev, maxPathCost) then
@@ -507,9 +504,9 @@ function Npc:aimAtReturnHome()
     local homeX, homeY = self.ai.homeX, self.ai.homeY
     local homeElev = self.ai.homeElevation or 0
     local sameHeight = math.abs(homeElev - (self.elevation or 0)) <= STEP_UP
-    local directClear = sameHeight and self:hasDirectGroundPathTo(homeX, homeY)
+    local directClear = sameHeight and self:hasDirectGroundPathTo(homeX, homeY, nil, homeElev)
 
-    if not directClear and self.realm and self.realm.mapData and self.realm.navGraph then
+    if not directClear and self.navGraph then
         if self:steerAlongNavPath(homeX, homeY, homeElev) then
             return true
         end
@@ -572,6 +569,7 @@ end
 function Npc:init(def)
     Soul.init(self, def)
 
+    self.navGraph = def.navGraph
     self.ai = def.ai
     if self.ai then
         self.ai.moveDirX = self.ai.moveDirX or 0

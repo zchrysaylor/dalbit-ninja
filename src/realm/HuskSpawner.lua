@@ -4,11 +4,10 @@ local HuskSpawner = {}
 
 ---Spawn a Husk from a map spawn definition.
 ---@param physics physics Physics instance
----@param obj HuskMapObject Map spawn object with at minimum `id` (or `name`), `x`, and `y` fields
----@return Husk|nil husk The spawned Husk, or nil if the object type is unrecognized
+---@param obj HuskMapObject Map spawn object with `id`, `x`, and `y` fields
+---@return Husk|nil husk The spawned Husk, or nil if the object ID is unrecognized
 function HuskSpawner.spawn(physics, obj)
-    local key = type(obj.id) == "string" and obj.id or obj.name
-    local scantling = HuskRegistry[key]
+    local scantling = HuskRegistry[obj.id]
     if not scantling then
         return nil
     end
@@ -16,6 +15,18 @@ function HuskSpawner.spawn(physics, obj)
     return scantling.spawn({
         physics = physics,
     }, obj)
+end
+
+---Spawn an inert visual-only preview Husk (no physics body or sensors).
+---@param obj HuskMapObject
+---@return Husk|nil
+function HuskSpawner.spawnInert(obj)
+    local scantling = HuskRegistry[obj.id]
+    if not scantling then
+        return nil
+    end
+
+    return scantling.spawn({ inert = true }, obj)
 end
 
 ---Destroy the physics bodies of all provided Husk entities.

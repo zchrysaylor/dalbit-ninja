@@ -57,7 +57,8 @@
 ---@field shadow? VesselShadowConfig Optional ground shadow config.
 ---@field overhang? VesselOverhangConfig Optional independently Y-sorted foreground overhang.
 ---@field spriteSheet love.Image Sprite sheet image.
----@field physics physics Physics world wrapper.
+---@field physics? physics Physics world wrapper (omitted when `inert = true`).
+---@field inert? boolean When true, creates a visual-only preview Vessel with no Box2D body or sensors.
 ---@field shape? "rectangle"|"octagon" Collider shape. Defaults to "octagon".
 ---@field extraColliders? VesselExtraCollider[] Optional additional solid box fixtures on the body.
 ---@field bodyType? love.BodyType Physics body type. Defaults to "dynamic".
@@ -97,7 +98,7 @@
 ---@field shadow? VesselShadow Optional normalized ground shadow.
 ---@field overhang? VesselOverhang Optional independently Y-sorted foreground overhang.
 ---@field spriteSheet love.Image Sprite sheet image.
----@field collider collider Primary physics collider.
+---@field collider? collider Primary physics collider (`nil` for `inert` preview Vessels).
 ---@field linearDamping? number Body drag amount.
 ---@field team? string Allegiance (`Damage.TEAMS`); hitboxes never damage their own team.
 ---@field rotation number Draw rotation in radians.
@@ -150,19 +151,26 @@ local function overhangDraw(self)
     )
 end
 
----Set the position of the vessel's physics body.
+---Set the position of the vessel's physics body (or visual coordinates when inert).
 ---@param x number
 ---@param y number
 ---@return nil
 function Vessel:setPosition(x, y)
-    self.collider:setPosition(x, y)
+    if self.collider then
+        self.collider:setPosition(x, y)
+    else
+        self.x, self.y = x, y
+    end
 end
 
----Return the vessel's current physics body position.
+---Return the vessel's current physics body position (or visual coordinates when inert).
 ---@return number x
 ---@return number y
 function Vessel:getPosition()
-    return self.collider:getPosition()
+    if self.collider then
+        return self.collider:getPosition()
+    end
+    return self.x, self.y
 end
 
 ---Set the linear velocity of the vessel's physics body.
@@ -170,21 +178,26 @@ end
 ---@param vy number
 ---@return nil
 function Vessel:setLinearVelocity(vx, vy)
-    self.collider:setLinearVelocity(vx, vy)
+    if self.collider then
+        self.collider:setLinearVelocity(vx, vy)
+    end
 end
 
 ---Get the linear velocity of the vessel's physics body.
 ---@return number vx
 ---@return number vy
 function Vessel:getLinearVelocity()
-    return self.collider:getLinearVelocity()
+    if self.collider then
+        return self.collider:getLinearVelocity()
+    end
+    return 0, 0
 end
 
 ---Sync self.x/self.y from the physics body position.
 ---Must be called each frame after the physics world steps.
 ---@return nil
 function Vessel:syncPosition()
-    if self:isRemoved() then
+    if self:isRemoved() or not self.collider then
         return
     end
 
@@ -205,9 +218,11 @@ function Vessel:markForRemoval()
     end
 
     self.pendingRemoval = true
-    self.collider:setLinearVelocity(0, 0)
-    self.collider:removeAllTags()
-    self.collider.body:setActive(false)
+    if self.collider then
+        self.collider:setLinearVelocity(0, 0)
+        self.collider:removeAllTags()
+        self.collider.body:setActive(false)
+    end
 end
 
 ---Destroy the underlying physics body.
@@ -218,7 +233,9 @@ function Vessel:destroy()
     end
 
     self.destroyed = true
-    self.collider:destroy()
+    if self.collider then
+        self.collider:destroy()
+    end
 end
 
 ---Build the animation set. No-op by default; subclasses override.
@@ -373,7 +390,7 @@ end
 ---@param def VesselDef
 ---@return nil
 function Vessel:init(def)
-    assert(def.physics, "Vessel must have a physics instance")
+    assert(def.inert or def.physics, "Vessel must have a physics instance unless inert")
     assert(def.spriteSheet, "Vessel must have a spriteSheet")
 
     self.x = def.x
@@ -429,37 +446,39 @@ function Vessel:init(def)
     self.pendingRemoval = false
     self.destroyed = false
 
-    self.collider = def.physics:collider(def.x, def.y, {
-        width = self.colliderWidth,
-        height = self.colliderHeight,
-        shape = def.shape or "octagon",
-        bodyType = def.bodyType or "dynamic",
-        bevel = 3,
-        density = def.density,
-        group = def.group,
-        sensor = def.sensor,
-    })
-    if def.extraColliders then
-        for i = 1, #def.extraColliders do
-            local box = def.extraColliders[i]
-            self.collider:addBox({
-                offsetX = box.offsetX,
-                offsetY = box.offsetY,
-                width = box.width,
-                height = box.height,
-                group = def.group,
-                sensor = def.sensor,
-            })
-        end
-    end
-    if def.tags then
-        self.collider:addTags(unpack(def.tags))
-    end
-    self.collider.owner = self
-
     self.linearDamping = def.linearDamping
-    if self.linearDamping then
-        self.collider:setLinearDamping(self.linearDamping)
+    if not def.inert then
+        self.collider = def.physics:collider(def.x, def.y, {
+            width = self.colliderWidth,
+            height = self.colliderHeight,
+            shape = def.shape or "octagon",
+            bodyType = def.bodyType or "dynamic",
+            bevel = 3,
+            density = def.density,
+            group = def.group,
+            sensor = def.sensor,
+        })
+        if def.extraColliders then
+            for i = 1, #def.extraColliders do
+                local box = def.extraColliders[i]
+                self.collider:addBox({
+                    offsetX = box.offsetX,
+                    offsetY = box.offsetY,
+                    width = box.width,
+                    height = box.height,
+                    group = def.group,
+                    sensor = def.sensor,
+                })
+            end
+        end
+        if def.tags then
+            self.collider:addTags(unpack(def.tags))
+        end
+        self.collider.owner = self
+
+        if self.linearDamping then
+            self.collider:setLinearDamping(self.linearDamping)
+        end
     end
 end
 

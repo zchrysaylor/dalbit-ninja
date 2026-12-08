@@ -3,10 +3,11 @@
 ---in `HuskScantlingSpec` (`sortOffsetY`, `shadow.offsetY`, `overhang.sortOffsetY`, `extraColliders`)
 ---are measured relative to `(obj.x, obj.y)`, and `getSortY() == obj.y` unless `sortOffsetY` overrides it.
 
----@alias HuskMapObject {name?: string, id?: string, x: number, y: number, apex?: integer, elevation?: number}
+---@alias HuskMapObject {id: string, x: number, y: number, apex?: integer, elevation?: number}
 
 ---@class HuskSpawnContext
----@field physics physics Physics instance used to create Husk colliders.
+---@field physics? physics Physics instance used to create Husk colliders (omitted when `inert = true`).
+---@field inert? boolean When true, spawns a physics-free preview Husk.
 
 ---Preset pattern for a Husk spawned from a map object (Early Modern English "scantling": a pattern or sample).
 ---Coordinate convention: Husk scantlings treat `(obj.x, obj.y)` as the ground-contact anchor
@@ -150,7 +151,7 @@ function huskFactory.define(spec)
                 originX = originX,
                 originY = originY,
                 sortOffsetY = (spec.sortOffsetY or 0) - bodyOffsetY,
-                elevation = obj.elevation or ((obj.apex or 0) * TILE_Z),
+                elevation = obj.elevation or Height.toPixels(obj.apex),
                 spriteSheet = sprite,
                 animOpts = spec.animOpts,
                 platform = spec.platform,
@@ -158,9 +159,10 @@ function huskFactory.define(spec)
                 shadow = shadow,
                 overhang = overhang,
                 physics = ctx.physics,
+                inert = ctx.inert,
             })
 
-            if spec.onInteract then
+            if spec.onInteract and not ctx.inert then
                 husk.interact = spec.onInteract
             end
 

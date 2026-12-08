@@ -67,8 +67,9 @@ HuskRegistry = require("src.vessel.husk.huskRegistry")
 
 -- realm-related requires
 MapData = require("src.realm.MapData")
-TileAtlas = require("src.realm.TileAtlas")
-MapCompiler = require("src.realm.MapCompiler")
+MapQuery = require("src.realm.MapQuery")
+TileAtlas = require("src.realm.tileAtlas")
+MapCompiler = require("src.realm.mapCompiler")
 NavGraph = require("src.realm.NavGraph")
 TileRenderer = require("src.realm.TileRenderer")
 Realm = require("src.realm.Realm")
@@ -160,4 +161,5 @@ GFonts = {
 
 GTheme = require("src.graphics.theme")
 GShaders = require("src.graphics.shaders")
-TileAtlas.populateBridgeSprites(GArt)
+TileAtlas.init()
+require("src.graphics.spriteCompose").populateBridgeSprites(GArt)

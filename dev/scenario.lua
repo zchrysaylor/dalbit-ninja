@@ -346,8 +346,8 @@ end
 ---@param opts {x: number, y: number, ai?: boolean}
 ---@return Soul
 function scenario.spawn(name, opts)
-    local obj = { name = name, x = opts.x, y = opts.y }
-    local soul = SoulSpawner.spawn(run.realm.physics, run.realm.player, obj, run.realm)
+    local obj = { id = name, x = opts.x, y = opts.y }
+    local soul = SoulSpawner.spawn(run.realm:getSoulSpawnContext(), obj)
     assert(soul, "Unknown soul scantling: " .. name)
     table.insert(run.realm.souls, soul)
 
@@ -364,7 +364,7 @@ end
 ---@param opts {x: number, y: number}
 ---@return Husk
 function scenario.spawnHusk(name, opts)
-    local obj = { name = name, x = opts.x, y = opts.y }
+    local obj = { id = name, x = opts.x, y = opts.y }
     local husk = HuskSpawner.spawn(run.realm.physics, obj)
     assert(husk, "Unknown husk scantling: " .. name)
     table.insert(run.realm.husks, husk)
@@ -421,11 +421,9 @@ function scenario.start(name)
     local realm = GStateStack:peek().realm
     run.realm = realm
     realm:loadMap(ARENA_MAP)
-    local map = realm.map
-    local tileW = map.tileWidth or map.tilewidth
-    local tileH = map.tileHeight or map.tileheight
-    scenario.place(realm.player, map.width * tileW / 2, map.height * tileH / 2)
-    Lens.snapTo(realm.player, map)
+    local mapQuery = realm.mapQuery
+    scenario.place(realm.player, mapQuery.width * mapQuery.tileWidth / 2, mapQuery.height * mapQuery.tileHeight / 2)
+    Lens.snapTo(realm.player, mapQuery)
     -- pin both screen and world cursors so the real mouse never steers the player or hovers UI
     Input.setVirtualMousePosition(0, 0)
     Lens.setVirtualMouseWorldPosition(realm.player.x + 16, realm.player.y)

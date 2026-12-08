@@ -1,4 +1,4 @@
----Milestone 5 Visual Polish verification scenario:
+---Terrain, cliff polish, and surface-mask shadow verification scenario:
 ---Tests cap grouping (union-find), stage-2 concave inner corners (`capXc*`), `capBacking` underlays,
 ---`joinWalls` across stepped cliffs, GPU `SurfaceMask` shadow clipping at ledges (standing & jumping),
 ---height-aware dual-grid terrain paint (ground + elevated + underlay + multi-layer),
@@ -101,13 +101,13 @@ return function(s)
         vessel.vz = 0
         vessel.isAirborne = false
         Height.wake(vessel)
-        Height.updateFooting(vessel, realm.mapData)
+        Height.updateFooting(vessel, realm.mapQuery)
     end
 
-    local mapData = MapData.new(buildPolishMapDef(), "polish-test")
-    realm:replaceMapData(mapData)
-    realm.savedMapSerialized = realm.mapData:serialize()
+    local mapData = MapData.new(buildPolishMapDef(), "terrain-test")
+    realm:replaceMapData(mapData, { markClean = true })
     local compiled = realm.compiledMap
+    local mapQuery = realm.mapQuery
     s.wait(2)
 
     -- 1. Verify all 4 stage-2 concave inner corners (`capXcNW/NE/SW/SE`) emitted
@@ -137,8 +137,8 @@ return function(s)
     )
 
     -- 2. Verify cap grouping (union-find) merged solid cross plateau + floating extension at apex 4
-    local solidApex, solidCid = mapData:surfaceAt(9, 5, 4)
-    local floatApex, floatCid = mapData:surfaceAt(10, 5, 4)
+    local solidApex, solidCid = mapQuery:surfaceAt(9, 5, 4)
+    local floatApex, floatCid = mapQuery:surfaceAt(10, 5, 4)
     s.expect(
         solidApex == 4 and floatApex == 4 and solidCid ~= nil and floatCid ~= nil and solidCid ~= floatCid,
         string.format(
@@ -382,7 +382,7 @@ return function(s)
     local serialized = realm.mapData:serialize()
     local chunk, err = loadstring(serialized)
     s.expect(chunk ~= nil, "serialized map with terrain is valid Lua: " .. tostring(err))
-    local reloaded = MapData.new(chunk(), "polish-test")
+    local reloaded = MapData.new(chunk(), "terrain-test")
     local same, reason = realm.mapData:hasSameOccupancy(reloaded)
     s.expect(same, "terrain save/reload preserves identical occupancy: " .. tostring(reason))
     s.expect(reloaded:serialize() == serialized, "terrain serialization is deterministic across reload")

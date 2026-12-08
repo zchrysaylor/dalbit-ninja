@@ -1,4 +1,4 @@
----Live EditorState checks (Milestone 4):
+---Live EditorState checks:
 ---working height & surface picking, block place/remove preview matching commit,
 ---deep-compare dirty tracking, coalesced drag undo/redo, lifting an actor when placing
 ---a block on them, making an actor fall when removing the block beneath them,
@@ -27,7 +27,7 @@ return function(s)
 
     -- 1. Open EditorState over PlayState and verify world pauses
     placeAtHeight(player, 128, 168, 0)
-    Lens.snapTo(player, realm.map)
+    Lens.snapTo(player, realm.mapQuery)
     s.wait(2)
 
     s.tap(KEY_EDITOR)
@@ -41,7 +41,7 @@ return function(s)
     s.expect(player.x == frozenX, "PlayState stays paused while EditorState is open (WASD pans camera instead)")
 
     -- Re-center editor camera cleanly over the plateau
-    editor().camX, editor().camY = Lens.panTo(128, 136, realm.map)
+    editor().camX, editor().camY = Lens.panTo(128, 136, realm.mapQuery)
     s.wait(1)
 
     -- 2. Surface picking snaps workApex to visible surface under cursor
@@ -174,7 +174,7 @@ return function(s)
 
     -- 5. Placing a block on top of a standing actor lifts the actor onto the block
     placeAtHeight(player, 56, 200, 0)
-    editor().camX, editor().camY = Lens.panTo(88, 176, realm.map)
+    editor().camX, editor().camY = Lens.panTo(88, 176, realm.mapQuery)
     s.aim(56, 200)
     s.wait(1)
     s.tap(MOUSE_PRIMARY, 2)
@@ -216,7 +216,7 @@ return function(s)
     -- 7. Sticker tool and Husk/Soul spawn tools with real sorted ghosts & authored spawn separation
     s.tap(KEY_EDITOR)
     s.wait(2)
-    editor().camX, editor().camY = Lens.panTo(128, 128, realm.map)
+    editor().camX, editor().camY = Lens.panTo(128, 128, realm.mapQuery)
     s.wait(1)
 
     -- Sticker placement + undo
@@ -237,10 +237,14 @@ return function(s)
     s.tap("3") -- husk tool
     s.aim(144, 108 - 32)
     s.wait(2)
-    local ghost = realm.tileRenderer.editorGhost
+    local ghost = realm.editorGhost
     s.expect(
-        ghost ~= nil and ghost.elevation == 32,
-        string.format("husk tool renders a real sorted ghost at workApex=4 (elev=%s)", ghost and tostring(ghost.elevation) or "nil")
+        ghost ~= nil and ghost.elevation == 32 and ghost.collider == nil,
+        string.format(
+            "husk tool renders a real inert sorted ghost at workApex=4 (elev=%s, inert=%s)",
+            ghost and tostring(ghost.elevation) or "nil",
+            tostring(ghost and ghost.collider == nil)
+        )
     )
     s.screenshot("ghost-spawn")
     s.wait()
@@ -301,5 +305,5 @@ return function(s)
     s.tap(KEY_EDITOR)
     s.wait(2)
     s.expect(not GStateStack:isTop(EditorState.STATE_NAME), "Tab exits EditorState back to PlayState")
-    s.expect(realm.tileRenderer.editorGhost == nil, "exiting EditorState clears preview ghost")
+    s.expect(realm.editorGhost == nil, "exiting EditorState clears preview ghost")
 end

@@ -3,26 +3,23 @@
 local SoulSpawner = {}
 
 ---Spawn an NPC Soul from a map spawn definition.
----@param physics physics Physics instance
----@param player Player
----@param obj SoulMapObject Map spawn object with at minimum `id` (or `name`), `x`, and `y` fields
----@param realm? Realm Owning Realm (provides `mapData` and `navGraph` for height-aware NPC AI)
----@return Soul|nil soul The spawned Soul, or nil if the object type is unrecognized
-function SoulSpawner.spawn(physics, player, obj, realm)
-    local key = type(obj.id) == "string" and obj.id or obj.name
-    local scantling = SoulRegistry[key]
+---@param ctx SoulSpawnContext Spawn context (`{ physics, player, navGraph?, inert? }`)
+---@param obj SoulMapObject Map spawn object with `id`, `x`, and `y` fields
+---@return Soul|nil soul The spawned Soul, or nil if the object ID is unrecognized
+function SoulSpawner.spawn(ctx, obj)
+    local scantling = SoulRegistry[obj.id]
     if not scantling then
         return nil
     end
 
-    local soul = scantling.spawn({
-        physics = physics,
-        player = player,
-    }, obj)
-    if soul and realm then
-        soul.realm = realm
-    end
-    return soul
+    return scantling.spawn(ctx, obj)
+end
+
+---Spawn an inert visual-only preview Soul (no physics body, sensors, or AI).
+---@param obj SoulMapObject
+---@return Soul|nil
+function SoulSpawner.spawnInert(obj)
+    return SoulSpawner.spawn({ inert = true }, obj)
 end
 
 ---Destroy the physics bodies of all provided Soul entities.

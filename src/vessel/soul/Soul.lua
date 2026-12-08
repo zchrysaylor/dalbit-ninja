@@ -206,12 +206,14 @@ function Soul:init(def)
     self.direction = def.direction
     self.health = def.health or 1
 
-    if def.hurtbox then
-        self.hurtbox = HurtBox.new(self, def.hurtbox)
-    end
-    -- Contact hitboxes hit repeatedly while overlapping; the target's canTakeDamage gates repeats.
-    if def.hitbox then
-        self.hitbox = Hitbox.new(self, def.hitbox)
+    if not def.inert then
+        if def.hurtbox then
+            self.hurtbox = HurtBox.new(self, def.hurtbox)
+        end
+        -- Contact hitboxes hit repeatedly while overlapping; the target's canTakeDamage gates repeats.
+        if def.hitbox then
+            self.hitbox = Hitbox.new(self, def.hitbox)
+        end
     end
 
     self.animations = {}

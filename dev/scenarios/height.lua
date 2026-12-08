@@ -1,4 +1,4 @@
----Height movement and combat checks (Milestone 3):
+---Height movement and combat checks:
 ---cliff blocking, 8px half-step stair climbing, jumping onto a 16px ledge, walking off a plateau
 ---with smooth non-snapping fall, walking under a floating block, shuriken flying over low ground
 ---into a taller wall, melee/interact height separation, and NPC cliff chase give-up.
@@ -22,7 +22,7 @@ return function(s)
 
     -- 1. Walking into the 32px main plateau cliff (y=128) is blocked
     placeAtHeight(player, 104, 146, 0)
-    Lens.snapTo(player, realm.map)
+    Lens.snapTo(player, realm.mapQuery)
     s.wait(2)
     s.press(KEY_UP)
     s.wait(30)
@@ -35,7 +35,7 @@ return function(s)
 
     -- 2. Climbing the connected 8px clay stairs (cols 10..11 -> x=160, rows 11..9 -> y=176..128) onto main plateau (elev=32)
     placeAtHeight(player, 160, 184, 0)
-    Lens.snapTo(player, realm.map)
+    Lens.snapTo(player, realm.mapQuery)
     s.wait(2)
     s.press(KEY_UP)
     local reachedPlateau = s.waitUntil(function()
@@ -57,7 +57,7 @@ return function(s)
 
     -- 3. Walking off the plateau cliff edge drops smoothly with no visual snap and lands at z=0
     placeAtHeight(player, 104, 120, 32)
-    Lens.snapTo(player, realm.map)
+    Lens.snapTo(player, realm.mapQuery)
     s.wait(2)
 
     local _, prevDrawY = player:getDrawPosition()
@@ -92,7 +92,7 @@ return function(s)
 
     -- 3b. Walking off the east cliff edge (x=176) drops as soon as visual feet leave the rim (no floating past the edge)
     placeAtHeight(player, 170, 104, 32)
-    Lens.snapTo(player, realm.map)
+    Lens.snapTo(player, realm.mapQuery)
     s.wait(2)
     local eastDropX = nil
     s.press(KEY_RIGHT)
@@ -117,7 +117,7 @@ return function(s)
 
     -- 4. 16px (2-step) ledge (cols 6..9, row 13 -> x=80..144, y=192..208) blocks walking, but Jump clears it
     placeAtHeight(player, 112, 220, 0)
-    Lens.snapTo(player, realm.map)
+    Lens.snapTo(player, realm.mapQuery)
     s.wait(2)
     s.press(KEY_UP)
     s.wait(25)
@@ -147,7 +147,7 @@ return function(s)
 
     -- 5. Walk cleanly underneath the floating stone block (cols 15..18, rows 5..6 -> x=224..288, y=64..96, base=24px)
     placeAtHeight(player, 256, 110, 0)
-    Lens.snapTo(player, realm.map)
+    Lens.snapTo(player, realm.mapQuery)
     s.wait(2)
     s.press(KEY_UP)
     local reachedUnder = s.waitUntil(function()
@@ -167,7 +167,7 @@ return function(s)
 
     -- 6. Shuriken thrown from plateau (elev=32, worldZ=35) flies over ground into taller stone wall (x=304, base=24..top=40)
     placeAtHeight(player, 160, 82, 32)
-    Lens.snapTo(player, realm.map)
+    Lens.snapTo(player, realm.mapQuery)
     s.wait(2)
     -- Aim east at world Y = 82 - 32 = 50 (unprojects back to 82 on the player's plane)
     s.aim(320, 50)
@@ -213,7 +213,7 @@ return function(s)
     local groundEnemy = s.spawn("pointCamoRed", { x = 112, y = 212, ai = false })
     placeAtHeight(groundEnemy, 112, 212, 0)
     placeAtHeight(player, 112, 200, 16)
-    Lens.snapTo(player, realm.map)
+    Lens.snapTo(player, realm.mapQuery)
     s.wait(2)
 
     local hitsBefore = #s.events(Events.REALM_HIT_LANDED)
@@ -272,7 +272,7 @@ return function(s)
     local chaser = s.spawn("pointCamoRed", { x = 104, y = 152, ai = true })
     placeAtHeight(chaser, 104, 152, 0)
     placeAtHeight(player, 104, 136, 0)
-    Lens.snapTo(player, realm.map)
+    Lens.snapTo(player, realm.mapQuery)
     local startedChasing = s.waitUntil(function()
         return chaser.stateMachine.currentState.stateName == NpcChaseState.STATE_NAME
     end, 30)
@@ -280,7 +280,7 @@ return function(s)
 
     -- Move player onto the 32px plateau; NPC at cliff base should give up and stop chasing
     placeAtHeight(player, 104, 104, 32)
-    Lens.snapTo(player, realm.map)
+    Lens.snapTo(player, realm.mapQuery)
     local gaveUp = s.waitUntil(function()
         local st = chaser.stateMachine.currentState.stateName
         return st == NpcReturnState.STATE_NAME or st == NpcIdleState.STATE_NAME

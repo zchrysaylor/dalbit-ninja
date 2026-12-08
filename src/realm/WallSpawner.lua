@@ -1,4 +1,4 @@
---- Factory module that creates static wall colliders from map barrier definitions.
+--- Factory module that creates static wall and block colliders from map definitions.
 ---@class WallSpawner
 local WallSpawner = {}
 
@@ -17,7 +17,7 @@ function WallSpawner.spawn(physics, obj)
     return wall
 end
 
----Create a z-ranged static block collider for a compiled map block rectangle.
+---Create a z-ranged static block collider tagged `"block"` for a compiled map block rectangle.
 ---@param physics physics Physics instance
 ---@param rect BlockColliderRect Ground-plane block footprint with `base`, `top`, and `clusterId`
 ---@return collider blockCollider
@@ -29,12 +29,12 @@ function WallSpawner.spawnBlock(physics, rect)
         height = rect.height,
         bodyType = "static",
     })
-    blockCollider:setUserData({
-        kind = "block",
+    blockCollider:addTags("block")
+    blockCollider.block = {
         base = rect.base,
         top = rect.top,
         clusterId = rect.clusterId,
-    })
+    }
     return blockCollider
 end
 

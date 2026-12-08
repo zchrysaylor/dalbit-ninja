@@ -3,11 +3,13 @@
 ---in `SoulScantlingSpec` (`sortOffsetY`, `shadow.offsetY`, `hurtbox.offsetY`, `hitbox.offsetY`)
 ---are measured relative to `(obj.x, obj.y)`, and `getSortY() == obj.y` unless `sortOffsetY` overrides it.
 
----@alias SoulMapObject {name?: string, id?: string, x: number, y: number, apex?: integer, elevation?: number}
+---@alias SoulMapObject {id: string, x: number, y: number, apex?: integer, elevation?: number}
 
 ---@class SoulSpawnContext
----@field physics physics Physics instance used to create Soul colliders.
----@field player Player Player target available to hostile Soul scantlings.
+---@field physics? physics Physics instance used to create Soul colliders (omitted when `inert = true`).
+---@field player? Player Player target available to hostile Soul scantlings.
+---@field navGraph? NavGraph Height-aware navigation graph for NPC pathfinding.
+---@field inert? boolean When true, spawns a physics-free preview Soul with no AI or sensors.
 
 ---Preset pattern for a Soul spawned from a map object (Early Modern English "scantling": a pattern or sample).
 ---Coordinate convention: Soul scantlings treat `(obj.x, obj.y)` as the ground-contact anchor
@@ -133,7 +135,7 @@ function soulFactory.define(spec)
             end
 
             local ai = nil
-            if spec.ai then
+            if spec.ai and not ctx.inert then
                 ai = Util.shallowCopy(spec.ai)
                 ai.homeX = obj.x
                 ai.homeY = spawnY
@@ -162,11 +164,13 @@ function soulFactory.define(spec)
                 originX = originX,
                 originY = originY,
                 sortOffsetY = (spec.sortOffsetY or 0) - bodyOffsetY,
-                elevation = obj.elevation or ((obj.apex or 0) * TILE_Z),
+                elevation = obj.elevation or Height.toPixels(obj.apex),
                 speed = spec.speed,
                 direction = spec.direction,
                 spriteSheet = sprite,
                 physics = ctx.physics,
+                inert = ctx.inert,
+                navGraph = ctx.navGraph,
                 ai = ai,
                 linearDamping = spec.linearDamping,
                 health = spec.health,
@@ -177,11 +181,11 @@ function soulFactory.define(spec)
                 tags = tags,
             })
 
-            if ai and ai.type == "chase" then
+            if ai and ai.type == "chase" and ctx.player then
                 npc:setChaseTarget(ctx.player)
             end
 
-            if spec.onInteract then
+            if spec.onInteract and not ctx.inert then
                 npc.interact = spec.onInteract
             end
 

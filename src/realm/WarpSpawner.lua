@@ -2,9 +2,9 @@
 ---@class WarpSpawner
 local WarpSpawner = {}
 
----Create a static rectangle collider for a warp zone and tag its body with metadata.
+---Create a static rectangle collider tagged `"warp"` for a warp zone and attach its destination metadata.
 ---@param physics physics Physics instance
----@param obj table Map warp object with `name`, `x`, `y`, `width`, and `height` fields
+---@param obj WarpSpawnSpec Map warp object with `id`, `x`, `y`, `width`, and `height` fields
 ---@return collider warp The resulting static collider tagged as a warp
 function WarpSpawner.spawn(physics, obj)
     local centerX = obj.x + obj.width / 2
@@ -15,12 +15,10 @@ function WarpSpawner.spawn(physics, obj)
         bodyType = "static",
     })
 
-    -- TODO: refactor to use custom tags (can also control bodyType by tag?)
-    -- store metadata on love.physics body
+    warp:addTags("warp")
     warp:setUserData({
-        name = type(obj.id) == "string" and obj.id or obj.name,
+        id = obj.id,
         apex = obj.apex or 0,
-        isWarp = true,
     })
 
     return warp
@@ -31,12 +29,11 @@ end
 ---@param warps collider[] Array of warps
 ---@return WarpDestination|nil destination The map transition data, or nil if no warp is triggered
 function WarpSpawner.check(playerCollider, warps)
-    -- Check all warp bodies for collision with player
     for _, warp in ipairs(warps) do
-        if Collision.isColliding(playerCollider, warp) then
+        if warp:hasTag("warp") and Collision.isColliding(playerCollider, warp) then
             local data = warp:getUserData()
-            if data and data.isWarp then
-                return MapTransitions[data.name]
+            if data and data.id then
+                return MapTransitions[data.id]
             end
         end
     end

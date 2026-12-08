@@ -1,4 +1,4 @@
----Milestone 6 verification scenario (Platforms, Navigation, Pairwise Occlusion & Overhang Shadows):
+---Platforms, navigation, pairwise occlusion, and overhang drop-shadow verification scenario:
 ---Tests surface-only wooden bridge decks (actor underneath + actor on deck simultaneously, ceiling clamp,
 ---seamless cliff-to-bridge crossing & shadows), GPU overhang drop-shadow projection onto lower surfaces
 ---with zero leak underneath the bridge, lazy NavGraph building + NPC chasing up 8px stairs and across a
@@ -94,12 +94,11 @@ return function(s)
         vessel.vz = 0
         vessel.isAirborne = false
         Height.wake(vessel)
-        Height.updateFooting(vessel, realm.mapData)
+        Height.updateFooting(vessel, realm.mapQuery)
     end
 
     local mapData = MapData.new(buildNavigationMapDef(), "navigation-test")
-    realm:replaceMapData(mapData)
-    realm.savedMapSerialized = realm.mapData:serialize()
+    realm:replaceMapData(mapData, { markClean = true })
     s.wait(2)
 
     -- 1. Verify lazy NavGraph (not built until first AI query) and registered bridge platforms
@@ -111,7 +110,7 @@ return function(s)
             realm.navGraph.buildCount
         )
     )
-    local platforms = mapData:getPlatforms()
+    local platforms = realm.mapQuery:getPlatforms()
     s.expect(#platforms == 2, string.format("registered 2 bridge platform decks (got %d)", #platforms))
 
     local hBridge = nil
@@ -334,8 +333,44 @@ return function(s)
     s.screenshot("npc-crossed-stairs-and-bridge")
     s.wait()
 
+    -- 6b. Plateau-gap drop-off safety: NPC on north side of left plateau chasing player on north side of right plateau
+    --     (same elevation=32 across the canyon gap) must route via the bridge instead of walking off the cliff.
+    local directAcrossGap = chaser:hasDirectGroundPathTo(184, 72, player.collider.body, 32)
+    placeAtHeight(chaser, 100, 72, 32)
+    placeAtHeight(player, 168, 72, 32)
+    local gapBlocked = not chaser:hasDirectGroundPathTo(player.x, player.y, player.collider.body, player.elevation)
+    s.expect(
+        gapBlocked,
+        string.format(
+            "NavGraph walkable-line check detects canyon drop-off between same-height plateaus (blocked=%s, prev=%s)",
+            tostring(gapBlocked),
+            tostring(directAcrossGap)
+        )
+    )
+    local stayedElevatedAcrossGap = true
+    local reachedAcrossViaBridge = false
+    for _ = 1, 210 do
+        s.wait()
+        if chaser.elevation < 32 then
+            stayedElevatedAcrossGap = false
+        end
+        if chaser.x >= 158 and chaser.elevation == 32 then
+            reachedAcrossViaBridge = true
+            break
+        end
+    end
+    s.expect(
+        stayedElevatedAcrossGap and reachedAcrossViaBridge,
+        string.format(
+            "chaser detours across bridge instead of walking off canyon cliff (x=%.1f, elev=%.0f, stayedHigh=%s)",
+            chaser.x,
+            chaser.elevation,
+            tostring(stayedElevatedAcrossGap)
+        )
+    )
+
     -- 7. Unreachable isolated stone plateau: NavGraph returns nil and NPC returns home down the stairs
-    local isolatedPath = realm.navGraph:findPath(mapData, realm.husks, chaser.x, chaser.y, chaser.elevation, 296, 80, 32)
+    local isolatedPath = realm.navGraph:findPath(chaser.x, chaser.y, chaser.elevation, 296, 80, 32)
     s.expect(isolatedPath == nil, "NavGraph reports isolated stone plateau as unreachable")
 
     placeAtHeight(player, 296, 80, 32)
