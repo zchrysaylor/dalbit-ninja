@@ -248,7 +248,8 @@ local function emitClusterCaps(mapData, cluster, capGroupId, capLookup, material
                         for si = 1, 4 do
                             local seam = CAP_SEAM_CHECKS[si]
                             local seamName = seam[1]
-                            if capSet.quads[seamName]
+                            if
+                                capSet.quads[seamName]
                                 and isCoveredAbove(mapData, c + seam[2], r + seam[3], cluster.apex)
                             then
                                 local _, _, sw, sh = capSet.quads[seamName]:getViewport()
@@ -351,12 +352,8 @@ local function emitClusterWalls(
                 if face then
                     local hasLeft = rowFaces[c - 1] ~= nil
                     local hasRight = rowFaces[c + 1] ~= nil
-                    local wallRows = tileRules.computeWallMetrics(
-                        face.dropPx,
-                        tileH,
-                        inLookup(capLookup, c, r - 1),
-                        wallTuck
-                    )
+                    local wallRows =
+                        tileRules.computeWallMetrics(face.dropPx, tileH, inLookup(capLookup, c, r - 1), wallTuck)
                     local floorPx = Height.toPixels(face.floorZ)
                     local wallTopY = r * tileH - floorPx - wallRows * tileH
                     local run = cluster.columnRuns[r][c]
@@ -373,7 +370,8 @@ local function emitClusterWalls(
                             local hasLowerEast = sameRow and sameRow[c + 1] and sameRow[c + 1][face.floorZ] ~= nil
                             local hasLowerUnder = sameRow and sameRow[c] and sameRow[c][face.floorZ] ~= nil
                             if lowerCluster and (hasLowerWest or hasLowerEast or hasLowerUnder) then
-                                local lowerMat = TileAtlas.getMaterial(lowerCluster.blockType, lowerCluster.blockVariant)
+                                local lowerMat =
+                                    TileAtlas.getMaterial(lowerCluster.blockType, lowerCluster.blockVariant)
                                 local lowerCapSet = TileAtlas.getTileset(lowerMat.capTileset)
                                 capBackingByCell[r] = capBackingByCell[r] or {}
                                 capBackingByCell[r][c] = capBackingByCell[r][c] or {}

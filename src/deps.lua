@@ -6,10 +6,6 @@
 -- https://github.com/kikito/anim8
 Anim8 = require("lib.anim8.anim8")
 
--- camera library
--- https://github.com/vrld/hump
-HumpCamera = require("lib.hump.camera")
-
 -- tween library
 -- https://github.com/rxi/flux
 Flux = require("lib.flux.flux")

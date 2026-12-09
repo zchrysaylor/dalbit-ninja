@@ -12,7 +12,8 @@ return function(s)
         local entries, count = realm.tileRenderer:getMergedEntries()
         for i = 1, count do
             local entry = entries[i]
-            if (entry.kind == "vessel" and entry.vessel == target)
+            if
+                (entry.kind == "vessel" and entry.vessel == target)
                 or (entry.kind == "overhang" and entry.overhang == target)
             then
                 return i
@@ -30,7 +31,10 @@ return function(s)
     local anchorX = player.x + OFF_GRID_OFFSET_X
     local anchorY = player.y
     local plant = s.spawnHusk("pointPottedPlant", { x = anchorX, y = anchorY })
-    s.expect(plant:getSortY() == anchorY, string.format("potted plant sorts at its ground anchor (%.1f)", plant:getSortY()))
+    s.expect(
+        plant:getSortY() == anchorY,
+        string.format("potted plant sorts at its ground anchor (%.1f)", plant:getSortY())
+    )
 
     -- 1. Base blocks movement when walking north from directly south of the pot
     s.place(player, anchorX, anchorY + 22)
@@ -43,10 +47,7 @@ return function(s)
         player.y > anchorY and player.y < anchorY + 6,
         string.format("pot base blocks feet snugly in front (player.y=%.1f, anchorY=%.1f)", player.y, anchorY)
     )
-    s.expect(
-        isDrawnBefore(plant, player),
-        "player south of pot draws in front of the plant"
-    )
+    s.expect(isDrawnBefore(plant, player), "player south of pot draws in front of the plant")
     s.screenshot("south-in-front")
     s.wait()
 
@@ -61,10 +62,7 @@ return function(s)
     s.release(KEY_RIGHT)
     s.wait(2)
     s.expect(reachedCenter, string.format("player walks freely behind the plant's leaves (player.x=%.1f)", player.x))
-    s.expect(
-        isDrawnBefore(player, plant),
-        "player north of pot draws behind the plant"
-    )
+    s.expect(isDrawnBefore(player, plant), "player north of pot draws behind the plant")
     s.screenshot("north-behind")
     s.wait()
 
@@ -88,7 +86,10 @@ return function(s)
         end
     end
     s.release(KEY_LEFT)
-    s.expect(stableMovingOrder, "moving player on exact-Y tie keeps deterministic Husk-before-Vessel order across 10 frames")
+    s.expect(
+        stableMovingOrder,
+        "moving player on exact-Y tie keeps deterministic Husk-before-Vessel order across 10 frames"
+    )
 
     -- 4. Exact-Y visual overlap between two Husks stays deterministic across frames
     local plantB = s.spawnHusk("pointPottedPlant", { x = anchorX + 8, y = anchorY })

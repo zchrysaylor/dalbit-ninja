@@ -223,7 +223,8 @@ function TileRenderer:buildVisiblePool(mergedPool, mergedCount, minX, minY, maxX
 
         for i = 1, mergedCount do
             local entry = mergedPool[i]
-            if entry.kind ~= "tile"
+            if
+                entry.kind ~= "tile"
                 or (
                     entry.x + entry.width >= padMinX
                     and entry.x <= padMaxX
@@ -310,10 +311,7 @@ function TileRenderer:draw(drawGroups, mapQuery, camMinX, camMinY, camMaxX, camM
                 if self.batchingEnabled then
                     local tileset = entry.tileset
                     local j = i
-                    while j + 1 <= vCount
-                        and vPool[j + 1].kind == "tile"
-                        and vPool[j + 1].tileset == tileset
-                    do
+                    while j + 1 <= vCount and vPool[j + 1].kind == "tile" and vPool[j + 1].tileset == tileset do
                         j = j + 1
                     end
 

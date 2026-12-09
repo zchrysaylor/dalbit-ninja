@@ -1,4 +1,6 @@
----Camera control module.
+---Camera control module. Owns the single shared HUMP camera instance.
+local HumpCamera = require("lib.hump.camera")
+
 ---@class lens
 local lens = {}
 
@@ -129,7 +131,9 @@ function lens.follow(player, map, dt)
     local dy = targetY - cam.y
     local settleDistance = CAMERA_SETTLE_SCREEN_PIXELS / cam.scale
 
-    if isPlayerStopped(player) and math.abs(targetElev - smoothedElevation) <= ELEVATION_SETTLE_EPS
+    if
+        isPlayerStopped(player)
+        and math.abs(targetElev - smoothedElevation) <= ELEVATION_SETTLE_EPS
         and dx * dx + dy * dy <= settleDistance * settleDistance
     then
         return

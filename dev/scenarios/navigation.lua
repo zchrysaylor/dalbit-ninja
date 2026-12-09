@@ -157,7 +157,10 @@ return function(s)
         return e.kind == "vessel" and e.vessel == player
     end)
     s.expect(
-        underIdx and bridgeIdx and playerShadowIdx and playerIdx
+        underIdx
+            and bridgeIdx
+            and playerShadowIdx
+            and playerIdx
             and underIdx < bridgeIdx
             and bridgeIdx < playerShadowIdx
             and playerShadowIdx < playerIdx,
@@ -176,7 +179,7 @@ return function(s)
     s.wait(2)
 
     -- 3. Thin-surface ceiling clamp: jumping underneath the bridge clamps against underside (32 - 4 - player.zHeight)
-    local expectedClampZ = 32 - 4 - (player.zHeight or DEFAULT_Z_HEIGHT)
+    local expectedClampZ = 32 - 4 - (player.zHeight or player.height or 16)
     placeAtHeight(player, 136, 96, 0)
     Lens.panTo(136, 96, mapData)
     s.wait(2)
@@ -222,7 +225,11 @@ return function(s)
     s.release(KEY_RIGHT)
     s.expect(
         crossedBridge and not droppedDuringCrossing,
-        string.format("walked seamlessly plateau -> bridge -> plateau at elev=32 (x=%.1f, dropped=%s)", player.x, tostring(droppedDuringCrossing))
+        string.format(
+            "walked seamlessly plateau -> bridge -> plateau at elev=32 (x=%.1f, dropped=%s)",
+            player.x,
+            tostring(droppedDuringCrossing)
+        )
     )
 
     -- 5. Overhang drop-shadow projection pixel verification at the south edge of the horizontal bridge
@@ -288,7 +295,10 @@ return function(s)
     local searchesIn60Frames = realm.navGraph.searchCount - searchesBeforeThrottle
     s.expect(
         searchesIn60Frames <= 15,
-        string.format("NavGraph reachability cache throttles searches (%d searches in 60 frames <= 15)", searchesIn60Frames)
+        string.format(
+            "NavGraph reachability cache throttles searches (%d searches in 60 frames <= 15)",
+            searchesIn60Frames
+        )
     )
 
     local climbedOntoPlateau = s.waitUntil(function()

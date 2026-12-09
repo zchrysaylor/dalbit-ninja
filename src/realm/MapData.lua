@@ -382,7 +382,13 @@ end
 function MapData:setTerrainVertex(vx, vy, z, layer, terrainType)
     assert(
         self:inVertexBounds(vx, vy),
-        string.format("Terrain vertex (%d, %d) is outside vertex bounds (%dx%d)", vx, vy, self.width + 1, self.height + 1)
+        string.format(
+            "Terrain vertex (%d, %d) is outside vertex bounds (%dx%d)",
+            vx,
+            vy,
+            self.width + 1,
+            self.height + 1
+        )
     )
     assert(z >= 0, "Terrain z must be >= 0")
     assert(TERRAIN_LAYER_ORDER[layer], "Unknown terrain layer: " .. tostring(layer))
@@ -981,11 +987,12 @@ function MapData.new(def, name)
     self.properties = def.properties and deepCopyPlain(def.properties) or {}
     self.maxApex = 0
 
-    local defaultSpawn = def.defaultSpawn or {
-        x = (self.width * self.tileWidth) / 2,
-        y = (self.height * self.tileHeight) / 2,
-        apex = 0,
-    }
+    local defaultSpawn = def.defaultSpawn
+        or {
+            x = (self.width * self.tileWidth) / 2,
+            y = (self.height * self.tileHeight) / 2,
+            apex = 0,
+        }
     self.defaultSpawn = {
         x = defaultSpawn.x,
         y = defaultSpawn.y,

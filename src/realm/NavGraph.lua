@@ -258,7 +258,8 @@ function NavGraph:build()
     if husks then
         for i = 1, #husks do
             local husk = husks[i]
-            if husk
+            if
+                husk
                 and not husk:isRemoved()
                 and not husk.platform
                 and husk.collider
@@ -323,7 +324,8 @@ function NavGraph:build()
             for ci = 1, #candidateApexes do
                 local apex = candidateApexes[ci]
                 local elev = Height.toPixels(apex)
-                if hasHeadroom(cell, platforms, cx, cy, elev)
+                if
+                    hasHeadroom(cell, platforms, cx, cy, elev)
                     and not isBlockedByStaticObstacle(cx, cy, elev, barriers, solidHusks)
                 then
                     local id = #nodes + 1
@@ -557,7 +559,8 @@ function NavGraph:findPath(startX, startY, startElev, goalX, goalY, goalElev, op
                 row = goalNode.row,
                 apex = goalNode.apex,
             },
-        }, 0
+        },
+            0
     end
 
     local maxCost = opts and opts.maxCost or math.huge

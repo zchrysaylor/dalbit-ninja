@@ -424,11 +424,8 @@ end
 function EditorState:update(dt)
     local dirX, dirY, isMoving = Input.getDirection()
     if isMoving then
-        self.camX, self.camY = Lens.panTo(
-            self.camX + dirX * PAN_SPEED * dt,
-            self.camY + dirY * PAN_SPEED * dt,
-            self.realm.mapQuery
-        )
+        self.camX, self.camY =
+            Lens.panTo(self.camX + dirX * PAN_SPEED * dt, self.camY + dirY * PAN_SPEED * dt, self.realm.mapQuery)
     end
 
     if self.activeStroke then
@@ -515,7 +512,8 @@ function EditorState:drawHud()
         #self.undoStack,
         #self.redoStack
     )
-    local line2 = "1-5 Tool  [/] Item  Q/E Apex  P Pick  X Erase  -/= Z/Lyr  9/0 Size  F Float  Z/Y Undo  F5 Save  Tab Play"
+    local line2 =
+        "1-5 Tool  [/] Item  Q/E Apex  P Pick  X Erase  -/= Z/Lyr  9/0 Size  F Float  Z/Y Undo  F5 Save  Tab Play"
 
     love.graphics.setColor(GTheme.colors.backdrop)
     love.graphics.rectangle("fill", 0, 0, screenW, barH)

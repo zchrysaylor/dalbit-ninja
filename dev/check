@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT_DIR"
+
+echo "==> 1/5 Formatting (stylua)"
+stylua --check src dev/lint.lua dev/test.lua dev/scenario.lua dev/objectsGallery.lua dev/tests dev/scenarios/*.lua main.lua conf.lua
+
+echo "==> 2/5 Static repo lints + syntax (dev/lint.lua)"
+lua dev/lint.lua
+
+echo "==> 3/5 LuaLS type check (lua-language-server)"
+LUALS_LOG="$(mktemp -d)"
+trap 'rm -rf "$LUALS_LOG"' EXIT
+lua-language-server --check . --checklevel=Error --logpath="$LUALS_LOG"
+
+echo "==> 4/5 Art & Apollo palette check (dev/check_art.py)"
+if [ -x ".venv/bin/python" ]; then
+    .venv/bin/python dev/check_art.py
+else
+    python3 dev/check_art.py
+fi
+
+echo "==> 5/5 Automated unit & data/asset tests (love . --test)"
+love . --test
+
+echo ""
+echo "All deterministic checks passed."

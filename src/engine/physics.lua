@@ -167,15 +167,8 @@ end
 ---@param opts ArcSensorOpts
 ---@return love.Fixture
 function collider:addArcSensor(opts)
-    local shape = shapes.arc(
-        opts.dirX,
-        opts.dirY,
-        opts.radius,
-        opts.spread,
-        opts.backOffset,
-        opts.offsetX,
-        opts.offsetY
-    )
+    local shape =
+        shapes.arc(opts.dirX, opts.dirY, opts.radius, opts.spread, opts.backOffset, opts.offsetX, opts.offsetY)
     return self:addSensor(shape, opts)
 end
 
@@ -192,12 +185,7 @@ end
 ---@param opts BoxFixtureOpts
 ---@return love.Fixture
 function collider:addBox(opts)
-    local shape = love.physics.newRectangleShape(
-        opts.offsetX or 0,
-        opts.offsetY or 0,
-        opts.width,
-        opts.height
-    )
+    local shape = love.physics.newRectangleShape(opts.offsetX or 0, opts.offsetY or 0, opts.width, opts.height)
     local fixture = love.physics.newFixture(self.body, shape, opts.density or 1)
     if opts.group ~= nil then
         fixture:setFilterData(COLLISION_CATEGORY_DEFAULT, COLLIDE_WITH_ALL_CATEGORIES, opts.group)

@@ -430,9 +430,7 @@ function Npc:steerAlongNavPath(goalX, goalY, goalElev, maxCost)
     local reachSq = NAV_WAYPOINT_REACH_RADIUS * NAV_WAYPOINT_REACH_RADIUS
     while ai.navIndex < #ai.navPath do
         local wp = ai.navPath[ai.navIndex]
-        if math.abs(wp.elevation - npcElev) <= STEP_UP
-            and Util.distanceSquared(npcX, npcY, wp.x, wp.y) <= reachSq
-        then
+        if math.abs(wp.elevation - npcElev) <= STEP_UP and Util.distanceSquared(npcX, npcY, wp.x, wp.y) <= reachSq then
             ai.navIndex = ai.navIndex + 1
         else
             break

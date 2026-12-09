@@ -109,7 +109,12 @@ function stickerTool.drawPreview(editor, target)
     else
         local def = TileAtlas.getSticker(target.sprite)
         love.graphics.setColor(1, 1, 1, 0.6)
-        love.graphics.draw(def.image, def.quad, math.floor(target.x - def.width / 2), math.floor(drawY - def.height / 2))
+        love.graphics.draw(
+            def.image,
+            def.quad,
+            math.floor(target.x - def.width / 2),
+            math.floor(drawY - def.height / 2)
+        )
         love.graphics.setColor(0.91, 0.76, 0.44, 0.8)
         love.graphics.circle("line", target.x, drawY, 3)
     end

@@ -80,10 +80,7 @@ end
 ---@return SoulScantling
 function soulFactory.define(spec)
     if spec.tags then
-        assert(
-            hasTag(spec.tags, "soul"),
-            "Soul scantling '" .. spec.spriteKey .. "' sets custom tags without \"soul\""
-        )
+        assert(hasTag(spec.tags, "soul"), "Soul scantling '" .. spec.spriteKey .. "' sets custom tags without \"soul\"")
         if spec.onInteract then
             assert(
                 hasTag(spec.tags, "interactable"),

@@ -31,9 +31,12 @@ return function(s)
     s.expect(realm.hitstopTimer > 0, "the hit freezes the realm (hitstop)")
     s.screenshot("melee-hit")
 
-    s.expect(s.waitUntil(function()
-        return not enemy:isStunned()
-    end, 30), "the enemy recovers from the stun")
+    s.expect(
+        s.waitUntil(function()
+            return not enemy:isStunned()
+        end, 30),
+        "the enemy recovers from the stun"
+    )
     local knockback = enemy.x - enemyStartX
     s.expect(knockback > 4, string.format("the enemy is knocked back (%.1fpx)", knockback))
     local hitCount = #s.events(Events.REALM_HIT_LANDED)
@@ -48,9 +51,12 @@ return function(s)
     s.tap(MOUSE_PRIMARY)
     s.expect(player.bufferedAction ~= nil, "a click during a swing is buffered")
     local comboCount = player.comboCount
-    s.expect(s.waitUntil(function()
-        return player.comboCount == comboCount + 1
-    end, 40), "the buffered click swings again once the swing recovers")
+    s.expect(
+        s.waitUntil(function()
+            return player.comboCount == comboCount + 1
+        end, 40),
+        "the buffered click swings again once the swing recovers"
+    )
 
     -- quick throw with recoil, away from the enemy
     s.expect(s.waitUntil(isIdle, 60), "the player recovers from the follow-up swing")
@@ -67,9 +73,12 @@ return function(s)
     -- hold to aim, then release to throw
     s.aim(player.x + 40, player.y + 40)
     s.press(KEY_SECONDARY_ATTACK)
-    s.expect(s.waitUntil(function()
-        return player:isAiming()
-    end, 30), "holding Cmd shows the aim")
+    s.expect(
+        s.waitUntil(function()
+            return player:isAiming()
+        end, 30),
+        "holding Cmd shows the aim"
+    )
     s.expect(player.direction == "downRight", "aiming turns the player toward the cursor")
     s.screenshot("hold-aim")
     s.release(KEY_SECONDARY_ATTACK)

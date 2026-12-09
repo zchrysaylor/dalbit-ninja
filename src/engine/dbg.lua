@@ -70,7 +70,8 @@ function dbg.drawSortInspector(entries, count, alpha)
                 -- Nudge vertically when another actor's debug label occupies the same box.
                 for bi = 1, #placedBoxes do
                     local box = placedBoxes[bi]
-                    if labelX < box.x + box.w + 2
+                    if
+                        labelX < box.x + box.w + 2
                         and labelX + labelW + 2 > box.x
                         and labelY < box.y + box.h
                         and labelY + labelH > box.y
@@ -113,9 +114,7 @@ function dbg.drawFPS()
 
     Util.safeDraw(function()
         love.graphics.setColor(0, 0, 0, 0.7)
-        love.graphics.rectangle(
-            "fill", screenMargin, screenMargin, textWidth + padding * 2, textHeight + padding * 2
-        )
+        love.graphics.rectangle("fill", screenMargin, screenMargin, textWidth + padding * 2, textHeight + padding * 2)
 
         love.graphics.setColor(1, 1, 1, 1)
         love.graphics.setFont(font)

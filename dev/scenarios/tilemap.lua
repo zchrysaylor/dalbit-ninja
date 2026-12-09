@@ -14,7 +14,10 @@ return function(s)
     local compiled = realm.compiledMap
     local renderer = realm.tileRenderer
 
-    s.expect(mapData ~= nil and compiled ~= nil and mapQuery ~= nil, "custom map loads and compiles through MapData/MapCompiler/MapQuery")
+    s.expect(
+        mapData ~= nil and compiled ~= nil and mapQuery ~= nil,
+        "custom map loads and compiles through MapData/MapCompiler/MapQuery"
+    )
     s.expect(#compiled.clusters >= 7, string.format("compiled expected block clusters (%d)", #compiled.clusters))
     s.expect(#realm.blockColliders >= 7, string.format("created z-ranged block colliders (%d)", #realm.blockColliders))
 
@@ -82,7 +85,10 @@ return function(s)
     end
     s.expect(
         clayBaseClusterId ~= nil and clayBaseWallCount > 0,
-        string.format("lower clay block under overhanging stone still emits its south wall (%d wall tiles)", clayBaseWallCount)
+        string.format(
+            "lower clay block under overhanging stone still emits its south wall (%d wall tiles)",
+            clayBaseWallCount
+        )
     )
 
     -- 2. North of main plateau (cols 6..11 -> x=80..176, rows 5..8 -> y=64..128): hidden behind plateau
@@ -190,11 +196,18 @@ return function(s)
     local _, stackedAllLast = clusterTileIndexRange(stackedClusterId)
     s.expect(
         player.supportId == plateauClusterId,
-        string.format("actor on plateau binds supportId (%s == %s)", tostring(player.supportId), tostring(plateauClusterId))
+        string.format(
+            "actor on plateau binds supportId (%s == %s)",
+            tostring(player.supportId),
+            tostring(plateauClusterId)
+        )
     )
     s.expect(
-        shadowOnIdx ~= nil and playerOnIdx ~= nil and plateauAllLast ~= nil
-            and shadowOnIdx > plateauAllLast and playerOnIdx > shadowOnIdx,
+        shadowOnIdx ~= nil
+            and playerOnIdx ~= nil
+            and plateauAllLast ~= nil
+            and shadowOnIdx > plateauAllLast
+            and playerOnIdx > shadowOnIdx,
         string.format(
             "elevated actor and shadow draw over plateau cap (plateauLast=%s < shadow=%s < body=%s)",
             tostring(plateauAllLast),
@@ -269,7 +282,11 @@ return function(s)
 
     s.expect(
         batchedRuns > 0 and batchedRuns < visibleTileCount,
-        string.format("SpriteBatch setDrawRange collapses tiles into runs (%d runs for %d visible tiles)", batchedRuns, visibleTileCount)
+        string.format(
+            "SpriteBatch setDrawRange collapses tiles into runs (%d runs for %d visible tiles)",
+            batchedRuns,
+            visibleTileCount
+        )
     )
     s.expect(
         pixelsCulledBatched == pixelsCulledUnbatched,
@@ -288,8 +305,5 @@ return function(s)
     local reloadedData = MapData.new(reloadedRaw, "test-plateau-reloaded")
     local sameOccupancy, occReason = mapData:hasSameOccupancy(reloadedData)
     s.expect(sameOccupancy, "load -> pack -> reload preserves identical occupancy: " .. tostring(occReason))
-    s.expect(
-        reloadedData:serialize() == serialized1,
-        "serialization is deterministic across reload"
-    )
+    s.expect(reloadedData:serialize() == serialized1, "serialization is deterministic across reload")
 end

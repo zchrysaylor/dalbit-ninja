@@ -82,13 +82,19 @@ return function(s)
 
     s.expect(
         fellOff and dropDrawDelta ~= nil and dropDrawDelta < 4,
-        string.format("walking off plateau preserves visual height without snapping (deltaY=%.2fpx)", dropDrawDelta or -1)
+        string.format(
+            "walking off plateau preserves visual height without snapping (deltaY=%.2fpx)",
+            dropDrawDelta or -1
+        )
     )
 
     local landed = s.waitUntil(function()
         return player.z == 0 and not player.isAirborne
     end, 60)
-    s.expect(landed and player.elevation == 0, string.format("falling actor lands cleanly on ground (z=%.2f)", player.z))
+    s.expect(
+        landed and player.elevation == 0,
+        string.format("falling actor lands cleanly on ground (z=%.2f)", player.z)
+    )
 
     -- 3b. Walking off the east cliff edge (x=176) drops as soon as visual feet leave the rim (no floating past the edge)
     placeAtHeight(player, 170, 104, 32)
@@ -109,7 +115,10 @@ return function(s)
     s.release(KEY_RIGHT)
     s.expect(
         eastDropX ~= nil and eastDropX <= 178.5,
-        string.format("walking east off plateau drops at the rim instead of hovering (dropX=%.1f, edge=176)", eastDropX or -1)
+        string.format(
+            "walking east off plateau drops at the rim instead of hovering (dropX=%.1f, edge=176)",
+            eastDropX or -1
+        )
     )
     s.waitUntil(function()
         return player.z == 0 and not player.isAirborne
@@ -134,9 +143,10 @@ return function(s)
         return player.elevation == 16 and player.y <= 203
     end, 45)
     s.release(KEY_UP)
-    local landedOnLedge = reachedLedge and s.waitUntil(function()
-        return player.elevation == 16 and not player.isAirborne
-    end, 45)
+    local landedOnLedge = reachedLedge
+        and s.waitUntil(function()
+            return player.elevation == 16 and not player.isAirborne
+        end, 45)
     s.wait(2)
     s.expect(
         landedOnLedge,
@@ -223,7 +233,10 @@ return function(s)
     local hitsAfterMismatch = #s.events(Events.REALM_HIT_LANDED)
     s.expect(
         hitsAfterMismatch == hitsBefore,
-        string.format("melee swing across 2-step (16px) height difference misses (hits=%d)", hitsAfterMismatch - hitsBefore)
+        string.format(
+            "melee swing across 2-step (16px) height difference misses (hits=%d)",
+            hitsAfterMismatch - hitsBefore
+        )
     )
 
     -- Same-height control at the exact same 12px 2D separation
@@ -251,20 +264,14 @@ return function(s)
     player:setFacingFromVector(0, -1)
     s.tap(KEY_INTERACT, 2)
     s.wait(4)
-    s.expect(
-        not ledgeChest.opened,
-        "ground player cannot interact with chest 16px above despite 2D overlap"
-    )
+    s.expect(not ledgeChest.opened, "ground player cannot interact with chest 16px above despite 2D overlap")
 
     -- Same-height control: player on the 16px ledge next to the chest opens it
     placeAtHeight(player, 126, 204, 16)
     player:setFacingFromVector(-1, 0)
     s.tap(KEY_INTERACT, 2)
     s.wait(4)
-    s.expect(
-        ledgeChest.opened == true,
-        "player at matching height on the ledge opens the chest"
-    )
+    s.expect(ledgeChest.opened == true, "player at matching height on the ledge opens the chest")
     ledgeChest:markForRemoval()
     s.wait(2)
 

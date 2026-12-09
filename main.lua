@@ -16,12 +16,32 @@ local function getArgValue(args, flag)
     return nil
 end
 
----Initialize the window, state stack, or scripted scenario runner on startup.
+---Return whether a command-line flag is present.
+---@param args string[]
+---@param flag string
+---@return boolean
+local function hasFlag(args, flag)
+    for _, value in ipairs(args) do
+        if value == flag then
+            return true
+        end
+    end
+
+    return false
+end
+
+---Initialize the window, state stack, or dev runners on startup.
 ---@param args string[] Command-line arguments after the game path.
 ---@return nil
 function love.load(args)
     love.window.setTitle("Dalbit Ninja")
     GStateStack = StateStack.new()
+
+    if hasFlag(args, "--test") then
+        local filter = getArgValue(args, "--test")
+        require("dev.test").run(filter)
+        return
+    end
 
     local scenarioName = getArgValue(args, "--scenario")
     if scenarioName then

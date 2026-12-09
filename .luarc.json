@@ -1,0 +1,34 @@
+{
+    "$schema": "https://raw.githubusercontent.com/LuaLS/vscode-lua/master/setting/schema.json",
+    "runtime.version": "LuaJIT",
+    "workspace.library": [
+        "${3rd}/love2d/library"
+    ],
+    "workspace.ignoreDir": [
+        "lib",
+        "maps",
+        ".venv",
+        "dev/out",
+        "dev/scenarios/scratch",
+        "java-codebase-viz",
+        "research"
+    ],
+    "workspace.checkThirdParty": false,
+    "diagnostics.globals": [
+        "GStateStack"
+    ],
+    "diagnostics.disable": [
+        "lowercase-global"
+    ],
+    "diagnostics.severity": {
+        "undefined-global": "Error",
+        "redefined-local": "Warning",
+        "unused-local": "Warning",
+        "duplicate-set-field": "Error",
+        "param-type-mismatch": "Warning",
+        "return-type-mismatch": "Warning",
+        "assign-type-mismatch": "Warning",
+        "missing-parameter": "Warning",
+        "missing-return": "Warning"
+    }
+}

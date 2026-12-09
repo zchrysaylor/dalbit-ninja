@@ -94,7 +94,8 @@ local function findMatchingLayer(mapData, col, row, seed)
     local layers = cell.layers
     for i = 1, #layers do
         local layer = layers[i]
-        if layer.bottom == seed.bottom
+        if
+            layer.bottom == seed.bottom
             and layer.top == seed.top
             and layer.type == seed.type
             and layer.variant == seed.variant
@@ -409,7 +410,8 @@ local function buildWallFaces(mapData, clusters)
             local rowLookup = lookup[r]
             if rowLookup then
                 for c = cluster.bounds.minC, cluster.bounds.maxC do
-                    if rowLookup[c]
+                    if
+                        rowLookup[c]
                         and not inLookup(lookup, c, r + 1)
                         and not hasFlushWallAbove(mapData, c, r, cluster.apex)
                     then

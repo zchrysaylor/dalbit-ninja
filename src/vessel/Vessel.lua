@@ -256,6 +256,7 @@ end
 ---@param opts? table Optional options.
 ---@return nil
 function Vessel:changeState(state, opts)
+    assert(not self._initializing, "Vessel:changeState cannot be called inside init()")
     self.stateMachine:changeState(state, opts)
 end
 
@@ -376,7 +377,9 @@ function Vessel.new(def, class)
     assert(class.INITIAL_STATE, "Vessel subclass must define INITIAL_STATE")
     local self = setmetatable({}, class)
 
+    self._initializing = true
     self:init(def)
+    self._initializing = nil
     self:createAnimations()
     self:createStateMachine()
     self:changeState(self.INITIAL_STATE)

@@ -129,7 +129,8 @@ function MapQuery:surfaceAtPoint(worldX, worldY, maxZ, currentZ)
     local platforms = self.platforms
     for i = 1, #platforms do
         local plat = platforms[i]
-        if worldX >= plat.left
+        if
+            worldX >= plat.left
             and worldX < plat.right
             and worldY >= plat.top
             and worldY < plat.bottom
@@ -179,7 +180,8 @@ function MapQuery:pickSurfaceAt(worldX, worldY)
             for i = 1, #faces do
                 local face = faces[i]
                 if face.top <= worldY and worldY < face.bottom then
-                    if not bestFace
+                    if
+                        not bestFace
                         or face.row > bestFace.row
                         or (face.row == bestFace.row and face.apex > bestFace.apex)
                     then

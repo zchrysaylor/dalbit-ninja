@@ -73,11 +73,7 @@ local function buildColorKeyedTerrainImage(sourceData, colOffset, rowOffset, lab
     local kr2, kg2, kb2, ka2 = sourceData:getPixel(srcX + 2 * TILE_SIZE, srcY)
     local eps = 0.5 / 255
     assert(
-        ka > 0.5
-            and ka2 > 0.5
-            and math.abs(kr - kr2) <= eps
-            and math.abs(kg - kg2) <= eps
-            and math.abs(kb - kb2) <= eps,
+        ka > 0.5 and ka2 > 0.5 and math.abs(kr - kr2) <= eps and math.abs(kg - kg2) <= eps and math.abs(kb - kb2) <= eps,
         string.format("Terrain band '%s' background key mismatch in art/tiles/floor.png", label)
     )
 

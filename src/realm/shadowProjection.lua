@@ -56,7 +56,7 @@ function shadowProjection.collectOverhangTargets(mapQuery, clusterCapGroup, cent
         local lowerElev, lowerCid = mapQuery:surfaceAtPoint(px, py, casterElev, casterElev)
         if lowerElev < casterElev then
             local lowerGroup = (lowerElev > 0 and lowerCid and clusterCapGroup)
-                and (clusterCapGroup[lowerCid] or lowerCid)
+                    and (clusterCapGroup[lowerCid] or lowerCid)
                 or 0
             local key = lowerElev * 65536 + lowerGroup
             if not seenKeys[key] then
@@ -147,9 +147,7 @@ function shadowProjection.bindForEntry(pass, entry)
         targetHeight = entry.vessel.elevation or 0
         local supportId = entry.vessel.supportId
         local capGroups = pass.clusterCapGroup
-        targetCluster = (targetHeight > 0 and supportId and capGroups)
-            and (capGroups[supportId] or supportId)
-            or 0
+        targetCluster = (targetHeight > 0 and supportId and capGroups) and (capGroups[supportId] or supportId) or 0
         projectionDrop = 0
         casterHeight = targetHeight
     end

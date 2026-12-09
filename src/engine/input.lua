@@ -5,9 +5,6 @@
 local QUIT_COMMAND = ":q"
 
 ---@class input
----@field CONTEXT table<string, InputContext> Named input binding contexts.
----@field ACTION table<string, InputAction> Semantic input actions.
----@field PHASE table<string, InputPhase> Press/release phase of an action.
 ---@field commandBuffer string Recently typed text for global command sequences.
 local input = {}
 input.commandBuffer = ""

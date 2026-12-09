@@ -41,8 +41,7 @@ end
 ---@param phase InputPhase
 ---@return nil
 function PlayState:handleInput(action, phase)
-    local isAttack = action == Input.ACTION.PRIMARY_ATTACK
-        or action == Input.ACTION.SECONDARY_ATTACK
+    local isAttack = action == Input.ACTION.PRIMARY_ATTACK or action == Input.ACTION.SECONDARY_ATTACK
 
     -- only attacks act on release (ranged fires on release); everything else is press-only
     if phase == Input.PHASE.RELEASED and not isAttack then

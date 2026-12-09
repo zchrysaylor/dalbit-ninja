@@ -326,8 +326,7 @@ function DepthSorter:buildStatic(compiled)
     for i = 1, #elevatedStickers do
         local sticker = elevatedStickers[i]
         local cid = sticker.clusterId
-        local effectiveSortY = (cid and self.clusterMax[cid])
-            and (self.clusterMax[cid] + SUPPORT_BUMP_EPS)
+        local effectiveSortY = (cid and self.clusterMax[cid]) and (self.clusterMax[cid] + SUPPORT_BUMP_EPS)
             or sticker.sortY
         local set = TileAtlas.getTileset(sticker.tileset)
 
@@ -361,14 +360,16 @@ function DepthSorter:buildStatic(compiled)
         local run = entry.columnRun
         if run then
             local range = runRanges[run]
-            if not range.firstEffectiveSortY
+            if
+                not range.firstEffectiveSortY
                 or entry.effectiveSortY < range.firstEffectiveSortY
                 or (entry.effectiveSortY == range.firstEffectiveSortY and entry.depthSortY < range.firstDepthSortY)
             then
                 range.firstEffectiveSortY = entry.effectiveSortY
                 range.firstDepthSortY = entry.depthSortY
             end
-            if not range.lastEffectiveSortY
+            if
+                not range.lastEffectiveSortY
                 or entry.effectiveSortY > range.lastEffectiveSortY
                 or (entry.effectiveSortY == range.lastEffectiveSortY and entry.depthSortY > range.lastDepthSortY)
             then
@@ -487,7 +488,8 @@ function DepthSorter:resolveDynamicSortKeys(sortY, spriteLeft, spriteRight, elev
             for i = 1, #runs do
                 local run = runs[i]
                 local range = runRanges[run]
-                if range
+                if
+                    range
                     and range.firstEffectiveSortY
                     and run.clusterId ~= supportId
                     and not (ancestors and ancestors[run.clusterId])
@@ -588,15 +590,8 @@ function DepthSorter:addVessel(vessel, bodyPriority, previewAlpha, mapQuery, sha
         vessel.supportId
     )
 
-    local bodyEntry = self:acquireDynamicEntry(
-        "vessel",
-        vessel.drawId,
-        sortY,
-        effectiveSortY,
-        depthSortY,
-        effectivePriority,
-        vessel
-    )
+    local bodyEntry =
+        self:acquireDynamicEntry("vessel", vessel.drawId, sortY, effectiveSortY, depthSortY, effectivePriority, vessel)
     bodyEntry.clusterId = vessel.supportId
     bodyEntry.columnRun = cliffRun
     bodyEntry.isPlatform = isPlatform
@@ -622,15 +617,8 @@ function DepthSorter:addVessel(vessel, bodyPriority, previewAlpha, mapQuery, sha
 
         -- Airborne vessels keep their shadow anchored on the supporting surface (`z = 0`).
         if vessel.z > 0 then
-            shadowEffY, shadowDepthY = self:resolveDynamicSortKeys(
-                shadowSortY,
-                sx - hw,
-                sx + hw,
-                vessel.elevation,
-                0,
-                1,
-                vessel.supportId
-            )
+            shadowEffY, shadowDepthY =
+                self:resolveDynamicSortKeys(shadowSortY, sx - hw, sx + hw, vessel.elevation, 0, 1, vessel.supportId)
         end
 
         local shadowEntry = self:acquireDynamicEntry(
@@ -651,15 +639,8 @@ function DepthSorter:addVessel(vessel, bodyPriority, previewAlpha, mapQuery, sha
 
         if shadowMaskEnabled and vessel.elevation > 0 and mapQuery then
             local clusterCapGroup = self.compiled and self.compiled.clusterCapGroup or nil
-            local targets, targetCount = shadowProjection.collectOverhangTargets(
-                mapQuery,
-                clusterCapGroup,
-                sx,
-                sy,
-                hw,
-                hh,
-                vessel.elevation
-            )
+            local targets, targetCount =
+                shadowProjection.collectOverhangTargets(mapQuery, clusterCapGroup, sx, sy, hw, hh, vessel.elevation)
             for ti = 1, targetCount do
                 local target = targets[ti]
                 local proxyEffY = shadowSortY
@@ -793,13 +774,13 @@ function DepthSorter:resolveDynamicOcclusion()
                         and e.vessel.x <= pRight + PLATFORM_DECK_MARGIN_PX
                         and e.vessel.y >= pTop - PLATFORM_DECK_MARGIN_PX
                         and e.vessel.y <= pBottom + PLATFORM_DECK_MARGIN_PX
-                    if (onDeck or screenBoxesOverlap(e, platEntry)) and e.effectiveSortY <= platEntry.effectiveSortY then
+                    if
+                        (onDeck or screenBoxesOverlap(e, platEntry))
+                        and e.effectiveSortY <= platEntry.effectiveSortY
+                    then
                         local proposedEff = platEntry.effectiveSortY + SUPPORT_BUMP_EPS
                         local vetoed = e.coverEffY ~= nil
-                            and (
-                                proposedEff > e.coverEffY
-                                or (proposedEff == e.coverEffY and e.sortY > e.coverDepthY)
-                            )
+                            and (proposedEff > e.coverEffY or (proposedEff == e.coverEffY and e.sortY > e.coverDepthY))
                         if not vetoed then
                             e.effectiveSortY = proposedEff
                             e.depthSortY = e.sortY
@@ -836,7 +817,8 @@ function DepthSorter:resolveDynamicOcclusion()
             for j = i + 1, #bodies do
                 local front = bodies[j]
                 local frontZ = front.vessel.elevation + front.vessel.z
-                if front.vessel ~= back.vessel
+                if
+                    front.vessel ~= back.vessel
                     and screenBoxesOverlap(back, front)
                     and frontZ >= backZ
                     and compareEntries(front, back)

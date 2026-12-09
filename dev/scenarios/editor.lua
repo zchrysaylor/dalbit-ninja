@@ -94,16 +94,10 @@ return function(s)
     s.aim(56, 200 - 6 * TILE_Z)
     s.wait(1)
     local higherRemove = editor():resolveTarget("remove")
-    s.expect(
-        #higherRemove.removeBoxes == 0,
-        "remove at workApex=6 ignores blocks strictly below working height"
-    )
+    s.expect(#higherRemove.removeBoxes == 0, "remove at workApex=6 ignores blocks strictly below working height")
     s.tap(MOUSE_SECONDARY, 2)
     s.wait(1)
-    s.expect(
-        realm.mapData:getCell(4, 13).apex == 2,
-        "right-clicking at workApex=6 leaves lower 2-tall block untouched"
-    )
+    s.expect(realm.mapData:getCell(4, 13).apex == 2, "right-clicking at workApex=6 leaves lower 2-tall block untouched")
 
     -- Toggle erase mode (X) at workApex=0: hover preview shows exact removal box BEFORE committing
     editor().workApex = 0

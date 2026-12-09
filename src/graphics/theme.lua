@@ -126,7 +126,7 @@ theme.colors = {
     sliderTrackOutline = rgb(21, 29, 40), -- #151d28
     sliderFill = rgb(232, 193, 112), -- #e8c170
     sliderFillDisabled = rgb(87, 114, 119), -- #577277
-    meleeSwing = { 1, 0.9, 0.6, 1 },
+    meleeSwing = rgb(232, 193, 112), -- #e8c170
 }
 
 -- TODO: consider refactoring to factory `theme.new(art, fonts)` to reduce global coupling

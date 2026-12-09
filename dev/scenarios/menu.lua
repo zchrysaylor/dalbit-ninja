@@ -42,8 +42,10 @@ return function(s)
 
     local volume = love.audio.getVolume()
     s.tap(KEY_LEFT)
-    s.expect(love.audio.getVolume() < volume,
-        string.format("left lowers the volume (%.1f -> %.1f)", volume, love.audio.getVolume()))
+    s.expect(
+        love.audio.getVolume() < volume,
+        string.format("left lowers the volume (%.1f -> %.1f)", volume, love.audio.getVolume())
+    )
 
     -- down to Show FPS (skipping fullscreen/vsync, which would change the test window)
     s.tap(KEY_DOWN)
@@ -100,8 +102,10 @@ return function(s)
     s.expect(isMenuOpen(), "a button waits for the click's release")
     s.release(MOUSE_PRIMARY)
     s.expect(not isMenuOpen(), "clicking Resume closes the menu")
-    s.expect(player.stateMachine.currentState.stateName ~= PlayerMeleeState.STATE_NAME,
-        "menu clicks never reach the player")
+    s.expect(
+        player.stateMachine.currentState.stateName ~= PlayerMeleeState.STATE_NAME,
+        "menu clicks never reach the player"
+    )
 
     Debug.showFPS = false
 end

@@ -434,6 +434,7 @@ function scenario.start(name)
 
     -- Each frame: the script acts first (like input events), then the game advances one fixed step.
     local gameUpdate = love.update
+    ---@diagnostic disable-next-line: duplicate-set-field
     love.update = function()
         run.frame = run.frame + 1
         if not run.done then

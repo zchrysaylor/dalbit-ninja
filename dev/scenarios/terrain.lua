@@ -114,7 +114,8 @@ return function(s)
     local foundCapXc = {}
     for i = 1, #compiled.elevatedTiles do
         local tile = compiled.elevatedTiles[i]
-        if tile.tileId == "capXcNW"
+        if
+            tile.tileId == "capXcNW"
             or tile.tileId == "capXcNE"
             or tile.tileId == "capXcSW"
             or tile.tileId == "capXcSE"

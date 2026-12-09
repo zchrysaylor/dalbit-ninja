@@ -117,7 +117,10 @@ return function(s)
     end, 30)
     s.wait(14)
     local shurikenPush = mage.x - preThrowX
-    s.expect(shurikenPush > 2 and shurikenPush < 16, string.format("shuriken gently nudges mage (%.1fpx)", shurikenPush))
+    s.expect(
+        shurikenPush > 2 and shurikenPush < 16,
+        string.format("shuriken gently nudges mage (%.1fpx)", shurikenPush)
+    )
     s.expect(mage.z == 0, "mage z returns to 0 after shuriken nudge")
     s.expect(mage.direction == "left", "mage turns to face shuriken source (" .. mage.direction .. ")")
     s.expect(mage.health == startHealth, "shuriken nudge deals no damage")

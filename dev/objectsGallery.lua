@@ -20,12 +20,7 @@ local NINJA_PREFIX = "ninja-"
 ---@param value string
 ---@return string
 local function escapeHtml(value)
-    local escaped = value
-        :gsub("&", "&amp;")
-        :gsub("<", "&lt;")
-        :gsub(">", "&gt;")
-        :gsub("\"", "&quot;")
-        :gsub("'", "&#39;")
+    local escaped = value:gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;"):gsub("\"", "&quot;"):gsub("'", "&#39;")
     return escaped
 end
 
@@ -38,10 +33,7 @@ local function readPngSize(path)
     local header = file:read(24)
     file:close()
 
-    assert(
-        header and #header == 24 and header:sub(1, 8) == "\137PNG\r\n\26\n",
-        "Invalid PNG header: " .. path
-    )
+    assert(header and #header == 24 and header:sub(1, 8) == "\137PNG\r\n\26\n", "Invalid PNG header: " .. path)
 
     local w1, w2, w3, w4 = header:byte(17, 20)
     local h1, h2, h3, h4 = header:byte(21, 24)
@@ -486,13 +478,7 @@ local function main()
         end
     end
     local customCount = #sprites - ninjaCount
-    print(string.format(
-        "Wrote %s (%d objects: %d custom, %d ninja)",
-        OUTPUT_FILE,
-        #sprites,
-        customCount,
-        ninjaCount
-    ))
+    print(string.format("Wrote %s (%d objects: %d custom, %d ninja)", OUTPUT_FILE, #sprites, customCount, ninjaCount))
 
     if shouldOpen then
         os.execute(string.format("open %q", OUTPUT_FILE))
