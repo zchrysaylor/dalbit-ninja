@@ -16,8 +16,18 @@ trap 'rm -rf "$LUALS_LOG"' EXIT
 lua-language-server --check . --checklevel=Error --logpath="$LUALS_LOG"
 
 echo "==> 4/5 Art & Apollo palette check (dev/check_art.py)"
+COMMON_GIT_DIR="$(git rev-parse --git-common-dir 2>/dev/null || true)"
+COMMON_ROOT=""
+if [ -n "$COMMON_GIT_DIR" ]; then
+    COMMON_ROOT="$(cd "$COMMON_GIT_DIR/.." 2>/dev/null && pwd || true)"
+fi
+
 if [ -x ".venv/bin/python" ]; then
     .venv/bin/python dev/check_art.py
+elif [ -n "$COMMON_ROOT" ] && [ -x "$COMMON_ROOT/.venv/bin/python" ]; then
+    "$COMMON_ROOT/.venv/bin/python" dev/check_art.py
+elif command -v uv >/dev/null 2>&1; then
+    uv run --with pillow python3 dev/check_art.py
 else
     python3 dev/check_art.py
 fi

@@ -171,6 +171,21 @@ for _, path in ipairs(srcFiles) do
             fail(path, i, "Only src/engine/lens.lua may instantiate HUMP camera")
         end
 
+        -- 4e2. UI modules must use GTheme.colors rather than hardcoded non-white RGB tuples
+        if path:match("^src/ui/") then
+            local colorArgs = code:match("love%.graphics%.setColor%s*%(([^%)]+)%)")
+            if colorArgs then
+                local r, g, b = colorArgs:match("^%s*([%d%.]+)%s*,%s*([%d%.]+)%s*,%s*([%d%.]+)")
+                if r and not (tonumber(r) == 1 and tonumber(g) == 1 and tonumber(b) == 1) then
+                    fail(
+                        path,
+                        i,
+                        "UI modules must use GTheme.colors (Apollo palette) instead of hardcoded RGB in setColor()"
+                    )
+                end
+            end
+        end
+
         -- 4f. No re-requiring globals already loaded in src/deps.lua
         if path ~= "src/deps.lua" then
             for modPath in code:gmatch("require%(\"([^\"]+)\"%)") do

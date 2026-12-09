@@ -33,9 +33,15 @@ setmetatable(Projectile, { __index = Husk })
 local DEFAULT_HITBOX_OFFSET_Y = -3
 
 ---Return whether the collider is world geometry that should stop this projectile at its current flight height.
+---Static vessels that carry an active damageable `HurtBox` are left to `Combat` so sensor resolution is not
+---preempted by `checkStaticHits`.
 ---@param collider collider
 ---@return boolean
 function Projectile:isStaticHitCollider(collider)
+    local owner = collider.owner
+    if owner and owner ~= self.owner and owner.hurtbox and owner.canTakeDamage and owner:canTakeDamage() then
+        return false
+    end
     return Height.staticColliderBlocksAtZ(collider, Height.getWorldZ(self), self)
 end
 

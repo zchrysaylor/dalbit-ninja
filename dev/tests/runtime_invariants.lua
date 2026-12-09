@@ -68,4 +68,29 @@ return function(t)
         t.eq(Input.isActionDown(Input.ACTION.PRIMARY_ATTACK, Input.CONTEXT.GAMEPLAY), false)
         t.eq(package.loaded["dev.scenario"], nil, "dev.scenario is not loaded during normal or test runs")
     end)
+
+    t.test("all MenuState pages fit inside the virtual UI viewport height", function()
+        local menuState = MenuState.new()
+        menuState:enterState()
+        local maxUiHeight = math.floor(View.getHeight() / math.max(1, math.floor(View.getScale())))
+        local pages = {
+            main = menuState:buildMainPage(),
+            settings = menuState:buildSettingsPage(),
+            controls = menuState:buildControlsPage(),
+        }
+        for name, page in pairs(pages) do
+            menuState.menu.pages = { { page = page, focusIndex = 1 } }
+            local layout = menuState.menu:layoutPage()
+            t.ok(
+                layout.panel.h <= maxUiHeight,
+                string.format(
+                    "MenuState %s page height %d exceeds virtual height %d",
+                    name,
+                    layout.panel.h,
+                    maxUiHeight
+                )
+            )
+        end
+        menuState:exitState()
+    end)
 end

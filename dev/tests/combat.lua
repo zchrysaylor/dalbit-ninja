@@ -190,4 +190,62 @@ return function(t)
         hb:destroy()
         world:destroy()
     end)
+
+    t.test("Projectile hits a static damageable vessel via Combat instead of stopping as a wall", function()
+        local world, physics = makeWorld()
+        local combat = Combat.new(world)
+
+        -- Static body carrying an active HurtBox (like a breakable prop)
+        local targetBody = physics:collider(140, 100, {
+            width = 14,
+            height = 10,
+            bodyType = "static",
+            shape = "rectangle",
+            tags = { "husk" },
+        })
+        local target = {
+            x = 140,
+            y = 100,
+            elevation = 0,
+            z = 0,
+            zHeight = 16,
+            collider = targetBody,
+            pendingRemoval = false,
+            destroyed = false,
+            hurtHits = {},
+        }
+        targetBody.owner = target
+        function target:getPosition()
+            return self.collider:getPosition()
+        end
+        function target:isRemoved()
+            return self.pendingRemoval or self.destroyed
+        end
+        function target:canTakeDamage()
+            return true
+        end
+        function target:hurt(hit)
+            table.insert(self.hurtHits, hit)
+        end
+        target.hurtbox = HurtBox.new(target, { radius = 9, offsetY = -3 })
+
+        local shuriken = WeaponRegistry.ranged["shuriken"].spawn(
+            { physics = physics },
+            { x = 100, y = 100, z = 3, dirX = 1, dirY = 0, owner = nil }
+        )
+        for _ = 1, 20 do
+            shuriken:update(1 / 60)
+            world:update(1 / 60)
+            shuriken:syncPosition()
+            combat:resolve()
+            shuriken:postPhysicsUpdate(1 / 60)
+            if #target.hurtHits > 0 then
+                break
+            end
+        end
+
+        t.eq(#target.hurtHits, 1, "shuriken must damage static vessel with HurtBox before wall-stop removal")
+        shuriken:destroy()
+        world:destroy()
+    end)
 end
