@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Dalbit Ninja is a LÖVE 11.5 (Lua) top-down game.
+Dalbit Ninja is a LÖVE 11.5 (Lua) top-down game. No LuaRocks; vendored libs live in `lib/` (do not edit `lib/` unless asked), and shared globals register in [src/deps.lua](src/deps.lua).
 
 ## Commands
 
@@ -9,3 +9,12 @@ Dalbit Ninja is a LÖVE 11.5 (Lua) top-down game.
 love . --scenario <name>   # Scripted playtest (dev/scenarios/*.lua)
 love .                     # Run game
 ```
+
+## Guidelines
+
+- `GStateStack` draws all stacked states bottom-to-top while only the top updates (`PlayState:draw()` still runs underneath `MenuState` and `EditorState`).
+- Prefer adding a declarative scantling (`scantlings/`) over subclassing a `Vessel`.
+- Reserve `Herald` (`src/engine/events.lua`) for decoupled cross-system broadcasts; use direct callbacks for owned UI (`MenuView`).
+- Extend `GTheme.colors` with semantic Apollo-palette keys rather than reusing unrelated theme entries (like slider colors for HUDs).
+- For runtime or game-loaded asset changes, run the matching `love . --scenario <name>` and inspect screenshots in `dev/out/<scenario>/`; skip launching LÖVE for drafts or unloaded files.
+- Author art through the Aseprite MCP using `art/apollo.gpl` (OKLab perceptual mapping when recoloring).
