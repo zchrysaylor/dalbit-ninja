@@ -19,6 +19,7 @@
 ---@field apex integer Surface height in `TILE_Z` steps.
 ---@field clusterId? integer Supporting or owning cluster ID, or nil for ground.
 ---@field wallFace? WallFaceRecord Exposed cliff face hit when picking a wall.
+---@field platform? PlatformRecord Runtime platform deck (bridge) hit when picking a platform.
 
 ---@class MapQuery
 ---@field mapData MapData Authoritative map data.
@@ -148,7 +149,8 @@ function MapQuery:surfaceAtPoint(worldX, worldY, maxZ, currentZ)
     return bestElev, bestClusterId, bestPlatform
 end
 
----Pick the frontmost visible surface (top cap or exposed cliff wall face) under visual point `(worldX, worldY)`.
+---Pick the frontmost visible surface (top cap, runtime platform deck, or exposed cliff wall face)
+---under visual point `(worldX, worldY)`.
 ---@param worldX number
 ---@param worldY number
 ---@return SurfacePickHit?
@@ -167,6 +169,29 @@ function MapQuery:pickSurfaceAt(worldX, worldY)
             if surfaceApex == apex then
                 topHit = { col = col, row = row, apex = apex, clusterId = clusterId }
                 break
+            end
+        end
+    end
+
+    local platforms = self.platforms
+    for i = 1, #platforms do
+        local plat = platforms[i]
+        local groundY = worldY + plat.elevation
+        if worldX >= plat.left and worldX < plat.right and groundY >= plat.top and groundY < plat.bottom then
+            local col, row = mapData:worldToCell(worldX, groundY)
+            if mapData:inBounds(col, row) then
+                local topElev = topHit
+                        and (topHit.platform and topHit.platform.elevation or Height.toPixels(topHit.apex))
+                    or -math.huge
+                if not topHit or plat.elevation > topElev then
+                    topHit = {
+                        col = col,
+                        row = row,
+                        apex = Height.fromPixels(plat.elevation),
+                        clusterId = nil,
+                        platform = plat,
+                    }
+                end
             end
         end
     end
@@ -192,9 +217,15 @@ function MapQuery:pickSurfaceAt(worldX, worldY)
 
             if bestFace then
                 -- A top surface draws in front of a wall face only when it lies farther south,
-                -- or on the same row at an equal or greater apex.
+                -- or on the same row at an equal or greater pixel height.
+                local topElev = topHit
+                        and (topHit.platform and topHit.platform.elevation or Height.toPixels(topHit.apex))
+                    or -math.huge
                 local topInFront = topHit ~= nil
-                    and (topHit.row > bestFace.row or (topHit.row == bestFace.row and topHit.apex >= bestFace.apex))
+                    and (
+                        topHit.row > bestFace.row
+                        or (topHit.row == bestFace.row and topElev >= Height.toPixels(bestFace.apex))
+                    )
                 if not topInFront then
                     return {
                         col = col,

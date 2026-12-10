@@ -219,6 +219,130 @@ return function(s)
         string.format("shuriken stops against taller stone wall at x=304 (stopX=%.1f)", proj and proj.x or -1)
     )
 
+    -- 6b. Downhill shuriken from plateau (elev=32, set back from south rim y=128) hits a ground enemy (elev=0)
+    local downhillTarget = s.spawn("pointCamoRed", { x = 120, y = 152, ai = false })
+    placeAtHeight(downhillTarget, 120, 152, 0)
+    placeAtHeight(player, 120, 114, 32)
+    Lens.panTo(120, 108, realm.mapQuery)
+    s.wait(2)
+
+    local downhillHitsBefore = #s.events(Events.REALM_HIT_LANDED)
+    -- Aim directly at the ground enemy's visual torso (120, 146)
+    s.aim(120, 146)
+    s.tap(KEY_SECONDARY_ATTACK, 2)
+    local downhillSpawned = s.waitUntil(function()
+        return #realm.projectiles > 0
+    end, 10)
+    s.expect(downhillSpawned, "downhill shuriken spawns from plateau")
+
+    local dProj = realm.projectiles[1]
+    s.expect(
+        dProj ~= nil and dProj.dropCoeff > 0,
+        string.format("downhill shuriken receives positive dropCoeff (%.5f)", dProj and dProj.dropCoeff or -1)
+    )
+
+    local shotDownhillArc = false
+    local downhillHitLanded = false
+    for _ = 1, 60 do
+        s.wait()
+        Lens.panTo(120, 108, realm.mapQuery)
+        if not shotDownhillArc and dProj and not dProj:isRemoved() and dProj.y >= 136 then
+            shotDownhillArc = true
+            s.screenshot("downhill-shuriken-arc")
+            s.wait()
+        end
+        if #s.events(Events.REALM_HIT_LANDED) > downhillHitsBefore then
+            downhillHitLanded = true
+            break
+        end
+    end
+    s.expect(
+        downhillHitLanded,
+        string.format(
+            "downhill shuriken from plateau hits ground enemy (hits=%d, stopY=%.1f, worldZ=%.1f)",
+            #s.events(Events.REALM_HIT_LANDED) - downhillHitsBefore,
+            dProj and dProj.y or -1,
+            dProj and Height.getWorldZ(dProj) or -1
+        )
+    )
+    downhillTarget:markForRemoval()
+    s.wait(10)
+
+    -- 6b2. Close-range downhill throw: player right at the rim (y=124) hits an enemy hugging the cliff base (y=138)
+    local closeTarget = s.spawn("pointCamoRed", { x = 120, y = 138, ai = false })
+    placeAtHeight(closeTarget, 120, 138, 0)
+    placeAtHeight(player, 120, 124, 32)
+    Lens.panTo(120, 108, realm.mapQuery)
+    s.wait(2)
+    local closeHitsBefore = #s.events(Events.REALM_HIT_LANDED)
+    s.aim(120, 132)
+    s.tap(KEY_SECONDARY_ATTACK, 2)
+    local closeHit = s.waitUntil(function()
+        return #s.events(Events.REALM_HIT_LANDED) > closeHitsBefore
+    end, 30)
+    s.expect(closeHit, "close-range downhill throw from rim hits enemy hugging cliff base")
+    closeTarget:markForRemoval()
+    s.wait(10)
+
+    -- 6c. Downhill shuriken aimed at empty lower ground (92, 160 -> apex 0) arcs down and impacts near cursor
+    placeAtHeight(player, 120, 114, 32)
+    Lens.snapTo(player, realm.mapQuery)
+    s.wait(2)
+    s.aim(92, 160)
+    s.tap(KEY_SECONDARY_ATTACK, 2)
+    local groundShotSpawned = s.waitUntil(function()
+        return #realm.projectiles > 0
+    end, 10)
+    s.expect(groundShotSpawned, "downhill ground-targeted shuriken spawns")
+    local gProj = realm.projectiles[1]
+    s.expect(gProj ~= nil and gProj.dropCoeff > 0, "empty lower ground shot receives positive dropCoeff")
+
+    local groundImpacted = s.waitUntil(function()
+        return gProj:isRemoved()
+    end, 60)
+    s.expect(
+        groundImpacted and gProj.hitGround == true and gProj.x <= 96 and gProj.y >= 158 and gProj.y <= 172,
+        string.format(
+            "downhill shuriken impacts ground near cursor (hitGround=%s, pos=%.1f,%.1f)",
+            tostring(gProj and gProj.hitGround),
+            gProj and gProj.x or -1,
+            gProj and gProj.y or -1
+        )
+    )
+    s.wait(10)
+
+    -- 6d. Ground shooter aiming uphill at an elevated plateau enemy stays flat and stops against the cliff wall
+    local highEnemy = s.spawn("pointCamoRed", { x = 120, y = 108, ai = false })
+    placeAtHeight(highEnemy, 120, 108, 32)
+    placeAtHeight(player, 120, 160, 0)
+    Lens.snapTo(player, realm.mapQuery)
+    s.wait(2)
+
+    local uphillHitsBefore = #s.events(Events.REALM_HIT_LANDED)
+    -- Aim visually at highEnemy on the 32px plateau (120, 108 - 32 = 76)
+    s.aim(120, 76)
+    s.tap(KEY_SECONDARY_ATTACK, 2)
+    local uphillSpawned = s.waitUntil(function()
+        return #realm.projectiles > 0
+    end, 10)
+    s.expect(uphillSpawned, "uphill shuriken spawns from ground")
+    local uProj = realm.projectiles[1]
+    s.expect(uProj ~= nil and uProj.dropCoeff == 0, "ground shooter aiming uphill keeps dropCoeff == 0 (flat)")
+
+    local stoppedAtCliff = s.waitUntil(function()
+        return uProj:isRemoved()
+    end, 60)
+    s.expect(
+        stoppedAtCliff and uProj.y >= 124 and #s.events(Events.REALM_HIT_LANDED) == uphillHitsBefore,
+        string.format(
+            "flat uphill shuriken stops against cliff wall without hitting plateau enemy (stopY=%.1f, hits=%d)",
+            uProj and uProj.y or -1,
+            #s.events(Events.REALM_HIT_LANDED) - uphillHitsBefore
+        )
+    )
+    highEnemy:markForRemoval()
+    s.wait(10)
+
     -- 7. Melee swing across a 2-step (16px) height difference misses, while the same 12px distance at equal height hits
     local groundEnemy = s.spawn("pointCamoRed", { x = 112, y = 212, ai = false })
     placeAtHeight(groundEnemy, 112, 212, 0)

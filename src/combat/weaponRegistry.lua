@@ -4,7 +4,11 @@
 ---@class WeaponSpawnOpts
 ---@field x number Spawn X position.
 ---@field y number Spawn Y position.
----@field z? number Launch height in pixels above the ground plane.
+---@field elevation? number Supporting surface height in pixels.
+---@field z? number Launch height in pixels above `elevation`.
+---@field launchWorldZ? number Absolute launch height in pixels.
+---@field dropCoeff? number Parabolic downhill drop coefficient (`0` for flat flight).
+---@field dropStartDist? number Horizontal travel distance before downhill descent begins.
 ---@field dirX number Launch direction X component.
 ---@field dirY number Launch direction Y component.
 ---@field owner? any Entity that used the weapon.
@@ -13,6 +17,7 @@
 ---@class RangedWeapon
 ---@field name string Stable registry/inventory name for this weapon.
 ---@field spawnOffset number Distance from owner center to spawn fired projectiles.
+---@field hitRadius? number Projectile hit and rim-clearance radius in pixels (defaults to 0 when omitted).
 ---@field aimSprite? string `GArt` key drawn in the wielder's hand while holding to aim.
 ---@field aimScale? number Scale of the aim sprite. Defaults to 1.
 ---@field aimOffset? number Distance from owner center to the aim sprite. Defaults to 0.

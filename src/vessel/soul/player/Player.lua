@@ -14,9 +14,12 @@ local Vessel = require("src.vessel.Vessel")
 
 ---@alias PlayerDirection "up"|"down"|"left"|"right"|"upLeft"|"upRight"|"downLeft"|"downRight"
 
+---@alias RangedAimResolver fun(shooter: Vessel, mouseX: number, mouseY: number, launchOffsetZ: number, fallbackDirX: number, fallbackDirY: number): RangedAimTarget
+
 ---@class PlayerDef : SoulDef
 ---@field dirX? number Initial X move direction.
 ---@field dirY? number Initial Y move direction.
+---@field aimResolver? RangedAimResolver Optional callback resolving visible lower targets/surfaces for ranged aim.
 
 ---@class PlayerInventory
 ---@field slots table<InputAction, string> Weapon registry name equipped to each attack input.
@@ -48,6 +51,7 @@ local Vessel = require("src.vessel.Vessel")
 ---@field comboCount integer Melee swings performed; parity alternates the sweep direction.
 ---@field impulseX number Action-driven velocity X (lunge/recoil), layered on top of steering.
 ---@field impulseY number Action-driven velocity Y (lunge/recoil), layered on top of steering.
+---@field aimResolver? RangedAimResolver Optional callback resolving visible lower targets/surfaces for ranged aim.
 -- TODO: move player stats/config into a shared config so they can be modified and saved via JSON
 local Player = {}
 Player.__index = Player
@@ -253,7 +257,9 @@ function Player:steerDuringAction(dt)
     self.impulseY = self.impulseY * decay
 end
 
----Return the normalized vector from the player's chest to the mouse cursor in world space.
+---Return the normalized screen-space vector from the player's visual chest to the mouse cursor
+---(equivalently, the ground-plane vector unprojected onto the player's own height plane).
+---Used for melee swings, hold-to-aim facing, and held aim-sprite orientation.
 ---Falls back to the persisted facing when the cursor sits exactly on the player.
 ---@return number dirX
 ---@return number dirY
@@ -270,6 +276,19 @@ function Player:getAimVector()
     end
 
     return dx / length, dy / length
+end
+
+---Resolve the ranged aim target from the cursor, supporting downhill aiming onto lower visible
+---enemies and surfaces when an `aimResolver` is bound (falls back to flat aiming otherwise).
+---@return RangedAimTarget
+function Player:getRangedAim()
+    local mouseX, mouseY = Lens.getMouseWorldPosition()
+    local facing = FACING_OFFSETS[self.direction or "down"] or FACING_OFFSETS.down
+    local launchOffsetZ = -Player.CHEST_OFFSET_Y
+    if self.aimResolver then
+        return self.aimResolver(self, mouseX, mouseY, launchOffsetZ, facing.x, facing.y)
+    end
+    return Height.resolveRangedAim(self, mouseX, mouseY, nil, nil, launchOffsetZ, facing.x, facing.y)
 end
 
 ---Turn the player toward an aim vector and refresh the animation to match.
@@ -303,9 +322,22 @@ function Player:requestAction(stateName, weaponName)
         return
     end
 
-    local dirX, dirY = self:getAimVector()
-    ---@type PlayerAttackStateOpts
-    local opts = { weaponName = weaponName, dirX = dirX, dirY = dirY }
+    ---@type PlayerAttackStateOpts|PlayerThrowStateOpts
+    local opts
+    if stateName == PlayerThrowState.STATE_NAME then
+        local aim = self:getRangedAim()
+        opts = {
+            weaponName = weaponName,
+            dirX = aim.dirX,
+            dirY = aim.dirY,
+            targetWorldZ = aim.targetWorldZ,
+            targetDist = aim.targetDist,
+            isDownhill = aim.isDownhill,
+        }
+    else
+        local dirX, dirY = self:getAimVector()
+        opts = { weaponName = weaponName, dirX = dirX, dirY = dirY }
+    end
     self:changeState(stateName, opts)
 end
 
@@ -451,12 +483,13 @@ end
 ---@param weaponName string Ranged weapon registry name.
 ---@param dirX number
 ---@param dirY number
+---@param targetWorldZ? number Optional lower target height in pixels for downhill throws.
+---@param targetDist? number Optional ground-plane distance from player to target in pixels.
+---@param isDownhill? boolean True when aiming downhill toward `targetWorldZ`.
 ---@return nil
-function Player:fireRangedWeapon(weaponName, dirX, dirY)
+function Player:fireRangedWeapon(weaponName, dirX, dirY, targetWorldZ, targetDist, isDownhill)
     local px, py = self:getPosition()
 
-    -- TODO(downhill-projectiles): currently launches flat at the thrower's worldZ; support
-    -- shooting downward from height via cursor surface/target picking + vz slope or gravity arc.
     ---@type ProjectileSpawnDef
     local projectileDef = {
         weaponName = weaponName,
@@ -466,6 +499,9 @@ function Player:fireRangedWeapon(weaponName, dirX, dirY)
         z = self.z - Player.CHEST_OFFSET_Y,
         dirX = dirX,
         dirY = dirY,
+        targetWorldZ = targetWorldZ,
+        targetDist = targetDist,
+        isDownhill = isDownhill,
         owner = self,
     }
 
@@ -620,6 +656,7 @@ function Player:init(def)
     self.comboCount = 0
     self.impulseX = 0
     self.impulseY = 0
+    self.aimResolver = def.aimResolver
 
     -- TODO: we shouldn't hardcode weapons here, we should pass in the def
     -- Slots are keyed by the attack input that uses them, so a weapon picker only rewrites `slots`.

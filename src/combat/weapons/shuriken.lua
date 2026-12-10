@@ -6,6 +6,7 @@
 local shuriken = {
     name = "shuriken",
     spawnOffset = 12,
+    hitRadius = 3,
     aimSprite = "shuriken",
     aimScale = 0.5,
     aimOffset = 7,
@@ -24,6 +25,9 @@ function shuriken.spawn(ctx, opts)
         y = opts.y,
         elevation = opts.elevation,
         z = opts.z,
+        launchWorldZ = opts.launchWorldZ,
+        dropCoeff = opts.dropCoeff,
+        dropStartDist = opts.dropStartDist,
         zHeight = 6,
         width = 4,
         height = 4,
@@ -36,7 +40,7 @@ function shuriken.spawn(ctx, opts)
         lifetime = 2.0,
         rotationSpeed = 20,
         scale = 0.5,
-        hitRadius = 3,
+        hitRadius = shuriken.hitRadius,
         linearDamping = 0.5,
         shadow = {
             sprite = GArt["shadow-small"],

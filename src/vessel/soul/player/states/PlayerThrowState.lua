@@ -1,5 +1,10 @@
 local BaseState = require("src.state.BaseState")
 
+---@class PlayerThrowStateOpts : PlayerAttackStateOpts
+---@field targetWorldZ? number Optional lower target height in pixels for downhill ranged throws.
+---@field targetDist? number Optional ground-plane distance from player to ranged target in pixels.
+---@field isDownhill? boolean True when a ranged throw targets a lower surface or entity.
+
 ---Throw recovery: fires the ranged weapon on entry and pushes the player back opposite the throw.
 ---The recoil decays over the recovery while movement input steers at reduced speed
 ---(see `Player:steerDuringAction`).
@@ -14,7 +19,7 @@ setmetatable(PlayerThrowState, { __index = BaseState })
 PlayerThrowState.STATE_NAME = "throw"
 
 ---Fire the weapon toward the given direction and apply recoil.
----@param opts PlayerAttackStateOpts
+---@param opts PlayerThrowStateOpts
 ---@return nil
 function PlayerThrowState:enterState(opts)
     local weapon = WeaponRegistry.ranged[opts.weaponName]
@@ -24,7 +29,14 @@ function PlayerThrowState:enterState(opts)
     self.elapsed = 0
 
     self.player:beginAction(opts.dirX, opts.dirY)
-    self.player:fireRangedWeapon(opts.weaponName, opts.dirX, opts.dirY)
+    self.player:fireRangedWeapon(
+        opts.weaponName,
+        opts.dirX,
+        opts.dirY,
+        opts.targetWorldZ,
+        opts.targetDist,
+        opts.isDownhill
+    )
     self.player:setImpulse(-opts.dirX * weapon.recoilSpeed, -opts.dirY * weapon.recoilSpeed)
 end
 

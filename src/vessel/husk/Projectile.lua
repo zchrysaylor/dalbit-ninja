@@ -14,6 +14,9 @@ local Vessel = require("src.vessel.Vessel")
 ---@field hitboxOffsetY? number Vertical hitbox offset in pixels (defaults to `DEFAULT_HITBOX_OFFSET_Y`).
 ---@field hitStaticBodies? boolean Whether static bodies such as walls stop the projectile.
 ---@field destroyOnHit? boolean Whether this projectile destroys itself after a hit.
+---@field launchWorldZ? number Initial absolute launch height in pixels (defaults to `elevation + z`).
+---@field dropCoeff? number Parabolic downhill drop coefficient (`0` for flat flight).
+---@field dropStartDist? number Horizontal travel distance before downhill descent begins (clears launch rim).
 
 ---@class Projectile : Husk
 ---@field name string Stable registry/inventory name for this projectile.
@@ -25,6 +28,14 @@ local Vessel = require("src.vessel.Vessel")
 ---@field hitRadius number Radius used for hitbox and wall detection around the projectile center.
 ---@field hitStaticBodies boolean Whether static bodies such as walls stop the projectile.
 ---@field destroyOnHit boolean Whether this projectile destroys itself after a hit.
+---@field launchWorldZ number Initial absolute launch height in pixels.
+---@field dropCoeff number Parabolic downhill drop coefficient (`0` for flat flight; assumes straight travel along `travelDist`).
+---@field dropStartDist number Horizontal travel distance before downhill descent begins.
+---@field travelDist number Accumulated ground-plane travel distance since spawn.
+---@field prevX number Previous ground-plane X used to accumulate `travelDist`.
+---@field prevY number Previous ground-plane Y used to accumulate `travelDist`.
+---@field hitGround boolean True once a descending projectile touches the surface below (removed after `Combat:resolve()` so steep close-range hits still register).
+---@field supportPlatform? PlatformRecord Platform deck currently beneath this projectile, if any.
 local Projectile = {}
 Projectile.__index = Projectile
 setmetatable(Projectile, { __index = Husk })
@@ -82,7 +93,7 @@ function Projectile:update(dt)
     self.rotation = self.rotation + self.rotationSpeed * dt
 end
 
----Check wall hits after physics has stepped, positions are synced, and Combat has resolved hits.
+---Check ground impact and wall hits after physics has stepped, positions are synced, and Combat has resolved hits.
 ---@param dt number Delta time in seconds
 ---@return nil
 function Projectile:postPhysicsUpdate(dt)
@@ -91,6 +102,10 @@ function Projectile:postPhysicsUpdate(dt)
     end
 
     Husk.postPhysicsUpdate(self, dt)
+    if self.hitGround then
+        self:markForRemoval()
+        return
+    end
     self:checkStaticHits()
 end
 
@@ -116,6 +131,13 @@ function Projectile:init(def)
     self.hitRadius = def.hitRadius or math.max(def.width, def.height) / 2
     self.hitStaticBodies = def.hitStaticBodies ~= false
     self.destroyOnHit = def.destroyOnHit ~= false
+    self.launchWorldZ = def.launchWorldZ or Height.getWorldZ(self)
+    self.dropCoeff = def.dropCoeff or 0
+    self.dropStartDist = def.dropStartDist or 0
+    self.travelDist = 0
+    self.prevX = self.x
+    self.prevY = self.y
+    self.hitGround = false
     self.hitbox = Hitbox.new(self, {
         radius = self.hitRadius,
         offsetY = def.hitboxOffsetY or DEFAULT_HITBOX_OFFSET_Y,

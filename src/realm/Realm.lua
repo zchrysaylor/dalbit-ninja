@@ -22,6 +22,7 @@ local drawLayers = require("src.realm.drawLayers")
 ---@field editorGhost Vessel? Optional inert preview Vessel included in Pass 2 when editing.
 ---@field editorGhostAlpha number Opacity used for `editorGhost`.
 ---@field renderGroups RenderGroup[] Reused draw-group list passed to `TileRenderer:draw`.
+---@field rangedTargetGroups Vessel[][] Reused candidate target list passed to `Height.resolveRangedAim`.
 ---@field heraldGroup HeraldMuster Realm-scoped event subscriptions.
 ---@field hitstopTimer number Seconds left of the post-hit freeze; the world does not advance meanwhile.
 local Realm = {}
@@ -344,12 +345,37 @@ function Realm:flushRemovedSouls()
     end
 end
 
+---Resolve a ranged aim target against this Realm's `mapQuery` and live damageable entities.
+---@param shooter Vessel
+---@param mouseX number
+---@param mouseY number
+---@param launchOffsetZ number
+---@param fallbackDirX number
+---@param fallbackDirY number
+---@return RangedAimTarget
+function Realm:resolveRangedAim(shooter, mouseX, mouseY, launchOffsetZ, fallbackDirX, fallbackDirY)
+    local groups = self.rangedTargetGroups
+    groups[1] = self.souls
+    groups[2] = self.husks
+    return Height.resolveRangedAim(
+        shooter,
+        mouseX,
+        mouseY,
+        self.mapQuery,
+        groups,
+        launchOffsetZ,
+        fallbackDirX,
+        fallbackDirY
+    )
+end
+
 ---Spawn and register a projectile in this realm.
 ---@param projectileDef ProjectileSpawnDef
 ---@return nil
 function Realm:fireProjectile(projectileDef)
-    local spawnedProjectile = ProjectileSpawner.spawn(self.physics, projectileDef)
+    local spawnedProjectile = ProjectileSpawner.spawn(self.physics, projectileDef, self.mapQuery)
     if spawnedProjectile then
+        Height.updateProjectileSurface(spawnedProjectile, self.mapQuery)
         table.insert(self.projectiles, spawnedProjectile)
     end
 end
@@ -562,6 +588,7 @@ function Realm.new()
         { vessels = nil, priority = PRIORITY.VESSEL },
         { vessels = nil, priority = PRIORITY.VESSEL },
     }
+    self.rangedTargetGroups = { self.souls, self.husks }
     self.hitstopTimer = 0
 
     self.heraldGroup = Herald.muster()
@@ -593,6 +620,9 @@ function Realm.new()
             sprite = GArt["shadow-medium"],
             offsetY = 3,
         },
+        aimResolver = function(shooter, mouseX, mouseY, launchOffsetZ, fallbackDirX, fallbackDirY)
+            return self:resolveRangedAim(shooter, mouseX, mouseY, launchOffsetZ, fallbackDirX, fallbackDirY)
+        end,
     })
 
     return self
