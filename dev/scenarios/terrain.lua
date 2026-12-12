@@ -322,17 +322,14 @@ return function(s)
 
     -- Shared receiver helper agrees on L-wrap capBacking cell (15, 5, z=2), covered cell (15, 4, z=2), and air (2, 12, z=4)
     s.expect(
-        MapCompiler.canCellReceiveTerrain(realm.mapData, realm.compiledMap, 15, 5, 2),
+        realm.mapQuery:canCellReceiveTerrain(15, 5, 2),
         "canCellReceiveTerrain accepts capBacking underlay cell (15, 5, z=2)"
     )
     s.expect(
-        not MapCompiler.canCellReceiveTerrain(realm.mapData, realm.compiledMap, 15, 4, 2),
+        not realm.mapQuery:canCellReceiveTerrain(15, 4, 2),
         "canCellReceiveTerrain rejects covered cell without capBacking (15, 4, z=2)"
     )
-    s.expect(
-        not MapCompiler.canCellReceiveTerrain(realm.mapData, realm.compiledMap, 2, 12, 4),
-        "canCellReceiveTerrain rejects open air (2, 12, z=4)"
-    )
+    s.expect(not realm.mapQuery:canCellReceiveTerrain(2, 12, 4), "canCellReceiveTerrain rejects open air (2, 12, z=4)")
 
     -- Attempting to paint over open air at workApex=4 must neither preview nor commit invisible paint
     editor.workApex = 4
@@ -357,6 +354,7 @@ return function(s)
     s.screenshot("editor-terrain-preview")
     s.wait()
 
+    local collider, query = realm.blockColliders[1], realm.mapQuery
     -- Drag-paint 3 ground vertices (vx=6..8, vy=14) in one coalesced stroke
     s.press(MOUSE_PRIMARY)
     s.wait(2)
@@ -402,6 +400,10 @@ return function(s)
     s.tap("y")
     s.wait(2)
     s.expect(realm.mapData:getTerrainVertex(7, 14, 0, "floor") == "dirt", "redo restored terrain drag stroke")
+    s.expect(
+        realm.mapQuery == query and realm.blockColliders[1] == collider and query.mapData == realm.mapData,
+        "terrain stroke, undo and redo reuse geometry and track current data"
+    )
 
     -- Clean exit
     s.tap(KEY_EDITOR)

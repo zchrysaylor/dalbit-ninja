@@ -74,23 +74,11 @@ function stickerTool.commit(editor, target)
     end
 
     local mapData = editor.realm.mapData
-    local mutated
-    if target.mode == "place" then
-        mapData:addSticker({
-            sprite = target.sprite,
-            x = target.x,
-            y = target.y,
-            apex = target.apex,
-        })
-        mutated = true
-    else
-        mutated = mapData:removeStickerNear(target.x, target.y, target.apex, ERASE_RADIUS)
+    if target.mode == "remove" then
+        return mapData:removeStickerNear(target.x, target.y, target.apex, ERASE_RADIUS)
     end
-
-    if mutated then
-        editor.realm:rebuildMap()
-    end
-    return mutated
+    mapData:addSticker(target)
+    return true
 end
 
 ---Draw the sticker ghost or erase radius indicator.

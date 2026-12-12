@@ -288,7 +288,7 @@ function Player:getRangedAim()
     if self.aimResolver then
         return self.aimResolver(self, mouseX, mouseY, launchOffsetZ, facing.x, facing.y)
     end
-    return Height.resolveRangedAim(self, mouseX, mouseY, nil, nil, launchOffsetZ, facing.x, facing.y)
+    return RangedAim.resolve(self, mouseX, mouseY, nil, nil, launchOffsetZ, facing.x, facing.y)
 end
 
 ---Turn the player toward an aim vector and refresh the animation to match.

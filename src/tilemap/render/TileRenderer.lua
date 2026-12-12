@@ -3,8 +3,8 @@
 ---camera culling, and the 3-pass draw pipeline (flat ground -> merged Y-sorted stream -> flat overhead).
 ---Decoupled from `Realm`: callers pass an explicit list of `RenderGroup` draw inputs plus `MapQuery`.
 
-local DepthSorter = require("src.realm.DepthSorter")
-local shadowProjection = require("src.realm.shadowProjection")
+local DepthSorter = require("src.tilemap.render.DepthSorter")
+local shadowProjection = require("src.tilemap.render.shadowProjection")
 
 ---@class RenderGroup
 ---@field vessel? Vessel Single Vessel to draw (e.g. player or translucent editor ghost).
@@ -25,7 +25,6 @@ local shadowProjection = require("src.realm.shadowProjection")
 ---@field shadowMaskEnabled boolean Toggle GPU shadow mask clipping (default true).
 ---@field sortedBatches table<string, love.SpriteBatch> Static SpriteBatches for `sorter.staticPool` tiles.
 ---@field visiblePool RenderEntry[] Camera-culled slice of `sorter.mergedPool`.
----@field visibleCount integer
 ---@field lastBatchRunCount integer Number of `SpriteBatch:setDrawRange` submissions in the last `draw()`.
 ---@field cullingEnabled boolean Toggle camera culling (default true; disable to verify order parity).
 ---@field batchingEnabled boolean Toggle `setDrawRange` batching (default true; disable to verify order parity).
@@ -119,35 +118,6 @@ local function buildFlatBatches(records)
     return batches
 end
 
----Build static `SpriteBatch`es grouped by `(layer, tileset)` in `MapData.TERRAIN_LAYERS` order so
----higher height-0 paint layers always draw over lower layers even across different tilesets.
----@param records CompiledTileRecord[]
----@return {tileset: string, batch: love.SpriteBatch}[]
-local function buildFlatTerrainBatches(records)
-    local batches = {}
-    if not records or #records == 0 then
-        return batches
-    end
-
-    for li = 1, #MapData.TERRAIN_LAYERS do
-        local layerName = MapData.TERRAIN_LAYERS[li]
-        local layerRecords = {}
-        for i = 1, #records do
-            if records[i].layer == layerName then
-                layerRecords[#layerRecords + 1] = records[i]
-            end
-        end
-        if #layerRecords > 0 then
-            local sub = buildFlatBatches(layerRecords)
-            for si = 1, #sub do
-                batches[#batches + 1] = sub[si]
-            end
-        end
-    end
-
-    return batches
-end
-
 ---Rebuild all static batches, sorted elevated static pool, `SpriteBatch` slot indexes,
 ---and the GPU surface mask used for shadow clipping.
 ---@param compiled CompiledMap
@@ -158,11 +128,27 @@ function TileRenderer:build(compiled, groundBlock, platforms)
     self.compiled = compiled
     self.groundBlock = groundBlock
     self.flatGroundBatches = buildFlatBatches(compiled.flatGroundTiles)
-    self.flatTerrainBatches = buildFlatTerrainBatches(compiled.flatGroundTerrain)
+    self.flatTerrainBatches = buildFlatBatches(compiled.flatGroundTerrain)
     self.flatStickerBatches = buildFlatBatches(compiled.flatGroundStickers)
     self.overheadBatches = buildFlatBatches(compiled.overheadTiles)
 
-    local staticPool, count = self.sorter:buildStatic(compiled)
+    self:buildSortedBatches()
+    self:rebuildSurfaceMask(platforms)
+end
+
+---Paint and stickers share the sorted stream but never change the shadow mask.
+function TileRenderer:refreshOverlay(tool)
+    local compiled = self.compiled
+    if tool == "terrain" then
+        self.flatTerrainBatches = buildFlatBatches(compiled.flatGroundTerrain)
+    else
+        self.flatStickerBatches = buildFlatBatches(compiled.flatGroundStickers)
+    end
+    self:buildSortedBatches()
+end
+
+function TileRenderer:buildSortedBatches()
+    local staticPool, count = self.sorter:buildStatic(self.compiled)
 
     local countsByTileset = {}
     for i = 1, count do
@@ -185,7 +171,6 @@ function TileRenderer:build(compiled, groundBlock, platforms)
     end
 
     self.sortedBatches = sortedBatches
-    self.surfaceMask:build(compiled, staticPool, count, groundBlock, platforms)
 end
 
 ---Rebuild only the GPU surface mask (e.g. when a platform Husk is spawned/removed without changing block tiles).
@@ -195,53 +180,62 @@ function TileRenderer:rebuildSurfaceMask(platforms)
     if not self.compiled then
         return
     end
-    self.surfaceMask:build(self.compiled, self.sorter.staticPool, self.sorter.staticCount, self.groundBlock, platforms)
+    self.surfaceMask:build(self.compiled, self.sorter.staticPool, #self.sorter.staticPool, self.groundBlock, platforms)
 end
 
----Cull tile entries in `mergedPool[1..mergedCount]` against padded camera bounds into `visiblePool`.
----@param mergedPool RenderEntry[]
----@param mergedCount integer
----@param minX number
----@param minY number
----@param maxX number
----@param maxY number
----@return nil
-function TileRenderer:buildVisiblePool(mergedPool, mergedCount, minX, minY, maxX, maxY)
-    local vPool = self.visiblePool
-    local vCount = 0
+local function drawFlat(batches)
+    for _, item in ipairs(batches) do
+        love.graphics.draw(item.batch, 0, 0)
+    end
+end
 
-    if not self.cullingEnabled then
-        for i = 1, mergedCount do
-            vCount = vCount + 1
-            vPool[vCount] = mergedPool[i]
-        end
-    else
-        local padMinX = minX - CULL_PADDING
-        local padMinY = minY - CULL_PADDING
-        local padMaxX = maxX + CULL_PADDING
-        local padMaxY = maxY + CULL_PADDING
-
-        for i = 1, mergedCount do
-            local entry = mergedPool[i]
-            if
-                entry.kind ~= "tile"
-                or (
-                    entry.x + entry.width >= padMinX
-                    and entry.x <= padMaxX
-                    and entry.y + entry.height >= padMinY
-                    and entry.y <= padMaxY
-                )
-            then
-                vCount = vCount + 1
-                vPool[vCount] = entry
-            end
+-- The dynamic entries have already passed the camera check.
+function TileRenderer:buildVisiblePool(merged, left, top, right, bottom)
+    local pool, count = self.visiblePool, 0
+    for _, entry in ipairs(merged) do
+        if
+            not self.cullingEnabled
+            or entry.kind ~= "tile"
+            or (
+                entry.x + entry.width >= left
+                and entry.x <= right
+                and entry.y + entry.height >= top
+                and entry.y <= bottom
+            )
+        then
+            count = count + 1
+            pool[count] = entry
         end
     end
-
-    for i = vCount + 1, #vPool do
-        vPool[i] = nil
+    for i = count + 1, #pool do
+        pool[i] = nil
     end
-    self.visibleCount = vCount
+    return pool, count
+end
+
+-- Bound the entire draw group, including rotation about an off-center pivot
+-- and all shadow projections between the ground and the supporting surface.
+local function visible(vessel, left, top, right, bottom)
+    local x, y = vessel:getDrawPosition()
+    local w, h = vessel.width, vessel.height
+    if vessel.overhang then
+        w = math.max(w, vessel.overhang.sprite:getWidth())
+        h = math.max(h, vessel.overhang.sprite:getHeight())
+    end
+    local dx = math.max(w, math.abs(vessel.originX or 0), math.abs(w - (vessel.originX or 0)))
+    local dy = math.max(h, math.abs(vessel.originY or 0), math.abs(h - (vessel.originY or 0)))
+    local radius = math.sqrt(dx * dx + dy * dy) * vessel.scale
+    if x + radius >= left and x - radius <= right and y + radius >= top and y - radius <= bottom then
+        return true
+    end
+    local shadow = vessel.shadow
+    if not shadow then
+        return false
+    end
+    x, y = vessel.x + shadow.offsetX, vessel.y + shadow.offsetY
+    local hw = shadow.sprite:getWidth() * shadow.scale / 2
+    local hh = shadow.sprite:getHeight() * shadow.scale / 2
+    return x + hw >= left and x - hw <= right and y + hh >= top and y - vessel.elevation - hh <= bottom
 end
 
 ---Render all three passes (flat ground, merged Y-sorted stream, flat overhead) for `drawGroups`.
@@ -256,43 +250,39 @@ function TileRenderer:draw(drawGroups, mapQuery, camMinX, camMinY, camMaxX, camM
     Util.safeDraw(function()
         love.graphics.setColor(1, 1, 1, 1)
 
-        -- Pass 1: height-0 flat ground fill, flat ground tiles, height-0 dual-grid terrain, and height-0 stickers.
-        for i = 1, #self.flatGroundBatches do
-            love.graphics.draw(self.flatGroundBatches[i].batch, 0, 0)
-        end
-        for i = 1, #self.flatTerrainBatches do
-            love.graphics.draw(self.flatTerrainBatches[i].batch, 0, 0)
-        end
-        for i = 1, #self.flatStickerBatches do
-            love.graphics.draw(self.flatStickerBatches[i].batch, 0, 0)
-        end
+        -- Flat ground, paint and stickers.
+        drawFlat(self.flatGroundBatches)
+        drawFlat(self.flatTerrainBatches)
+        drawFlat(self.flatStickerBatches)
 
+        local left, top = camMinX - CULL_PADDING, camMinY - CULL_PADDING
+        local right, bottom = camMaxX + CULL_PADDING, camMaxY + CULL_PADDING
         -- Pass 2: gather dynamic draw groups, resolve occlusion, sort & merge with static elevated pool, cull, draw.
         local sorter = self.sorter
         sorter:beginDynamicFrame()
 
         local shadowMaskEnabled = self.shadowMaskEnabled
-        for gi = 1, #drawGroups do
-            local group = drawGroups[gi]
-            local priority = group.priority
-            local alpha = group.alpha
-            if group.vessel then
-                sorter:addVessel(group.vessel, priority, alpha, mapQuery, shadowMaskEnabled)
-            elseif group.vessels then
-                local list = group.vessels
-                for vi = 1, #list do
-                    sorter:addVessel(list[vi], priority, alpha, mapQuery, shadowMaskEnabled)
+        local function gather(vessel, group)
+            if not vessel or vessel:isRemoved() then
+                return
+            end
+            if self.cullingEnabled and not visible(vessel, left, top, right, bottom) then
+                return
+            end
+            sorter:addVessel(vessel, group.priority, group.alpha, shadowMaskEnabled and mapQuery)
+        end
+        for _, group in ipairs(drawGroups) do
+            if group.vessels then
+                for _, vessel in ipairs(group.vessels) do
+                    gather(vessel, group)
                 end
+            else
+                gather(group.vessel, group)
             end
         end
 
-        sorter:resolveDynamicOcclusion()
-        sorter:sortDynamic()
-        local mergedPool, mergedCount = sorter:mergePools()
-        self:buildVisiblePool(mergedPool, mergedCount, camMinX, camMinY, camMaxX, camMaxY)
-
-        local vPool = self.visiblePool
-        local vCount = self.visibleCount
+        local merged = sorter:mergePools()
+        local vPool, vCount = self:buildVisiblePool(merged, left, top, right, bottom)
         local batchRunCount = 0
 
         local shadowPass = self.shadowPass
@@ -329,29 +319,17 @@ function TileRenderer:draw(drawGroups, mapQuery, camMinX, camMinY, camMaxX, camM
                 end
             elseif isShadow then
                 shadowProjection.bindForEntry(shadowPass, entry)
-                if entry.kind == "proxyShadow" then
-                    entry.vessel:drawShadow(entry.shadowTargetElev, entry.shadowProjectionDrop)
-                else
-                    entry.vessel:drawShadow()
-                end
+                entry.vessel:drawShadow(entry.shadowTargetElev, entry.shadowProjectionDrop)
                 love.graphics.setColor(1, 1, 1, 1)
-                i = i + 1
-            elseif entry.kind == "overhang" then
-                if entry.previewAlpha then
-                    love.graphics.setColor(1, 1, 1, entry.previewAlpha)
-                    entry.overhang:draw()
-                    love.graphics.setColor(1, 1, 1, 1)
-                else
-                    entry.overhang:draw()
-                end
                 i = i + 1
             else
                 if entry.previewAlpha then
                     love.graphics.setColor(1, 1, 1, entry.previewAlpha)
-                    entry.vessel:draw()
+                end
+                local sprite = entry.overhang or entry.vessel
+                sprite:draw()
+                if entry.previewAlpha then
                     love.graphics.setColor(1, 1, 1, 1)
-                else
-                    entry.vessel:draw()
                 end
                 i = i + 1
             end
@@ -361,13 +339,11 @@ function TileRenderer:draw(drawGroups, mapQuery, camMinX, camMinY, camMaxX, camM
         self.lastBatchRunCount = batchRunCount
 
         -- Pass 3: overhead flat layer (always above elevated geometry and Vessels).
-        for k = 1, #self.overheadBatches do
-            love.graphics.draw(self.overheadBatches[k].batch, 0, 0)
-        end
+        drawFlat(self.overheadBatches)
     end)
 end
 
----Toggle camera tile culling (useful for verifying draw-order parity).
+---Toggle camera culling for tiles and actors (useful for verifying draw-order parity).
 ---@param enabled boolean
 ---@return nil
 function TileRenderer:setCullingEnabled(enabled)
@@ -405,7 +381,7 @@ end
 ---@return RenderEntry[] entries
 ---@return integer count
 function TileRenderer:getVisibleEntries()
-    return self.visiblePool, self.visibleCount
+    return self.visiblePool, #self.visiblePool
 end
 
 ---Return the number of `SpriteBatch:setDrawRange` submissions performed in the most recent `draw()`.
@@ -426,31 +402,17 @@ function TileRenderer:clear()
     self.sortedBatches = {}
     self.surfaceMask:clear()
     self.sorter:clear()
-    self.visibleCount = 0
+    self.visiblePool = {}
     self.lastBatchRunCount = 0
-    for i = 1, #self.visiblePool do
-        self.visiblePool[i] = nil
-    end
 end
 
----Create a new `TileRenderer`.
----@return TileRenderer
 function TileRenderer.new()
     local self = setmetatable({}, TileRenderer)
-    self.compiled = nil
-    self.groundBlock = nil
     self.sorter = DepthSorter.new()
-    self.flatGroundBatches = {}
-    self.flatTerrainBatches = {}
-    self.flatStickerBatches = {}
-    self.overheadBatches = {}
-    self.sortedBatches = {}
     self.surfaceMask = SurfaceMask.new()
+    self:clear()
     self.shadowPass = shadowProjection.newShaderPass(self.surfaceMask)
     self.shadowMaskEnabled = true
-    self.visiblePool = {}
-    self.visibleCount = 0
-    self.lastBatchRunCount = 0
     self.cullingEnabled = true
     self.batchingEnabled = true
     return self

@@ -8,9 +8,11 @@ local spawnTool = require("src.state.game.editor.spawnTool")
 ---@alias EditorStrokeMode "place"|"remove"
 ---@alias EditorTarget BlockEditorTarget|TerrainEditorTarget|StickerEditorTarget|SpawnEditorTarget
 
+---@alias EditorSnapshot {tool: EditorTool, map: MapDef}
+
 ---@class EditorStroke
 ---@field mode EditorStrokeMode
----@field preSnapshot MapDef Plain `MapData:toTable()` snapshot captured before the stroke began.
+---@field preSnapshot EditorSnapshot Plain `MapData:toTable()` snapshot captured before the stroke began.
 ---@field mutated boolean True once at least one mutation succeeded during this stroke.
 ---@field lastTargetKey? string Last applied anchor key so stationary drags do not re-apply.
 
@@ -45,8 +47,8 @@ local spawnTool = require("src.state.game.editor.spawnTool")
 ---@field showGrid boolean Whether to draw the working-plane tile grid.
 ---@field camX number Free-pan camera X in world pixels.
 ---@field camY number Free-pan camera Y in world pixels.
----@field undoStack MapDef[] Plain `MapDef` table snapshots for undo.
----@field redoStack MapDef[] Plain `MapDef` table snapshots for redo.
+---@field undoStack EditorSnapshot[] Plain `MapDef` table snapshots for undo.
+---@field redoStack EditorSnapshot[] Plain `MapDef` table snapshots for redo.
 ---@field activeStroke EditorStroke? Currently held click-or-drag stroke.
 ---@field ghostCache table<string, EditorGhostRecord> Cached inert Vessels for real sorted spawn ghosts.
 ---@field statusMessage string Brief status feedback shown in the compact HUD.
@@ -177,11 +179,15 @@ end
 ---@return boolean mutated
 function EditorState:commitTarget(target)
     local handler = assert(self.tools[target.tool], "Unknown editor tool: " .. tostring(target.tool))
-    return handler.commit(self, target)
+    if not handler.commit(self, target) then
+        return false
+    end
+    self.realm:refreshEdit(target.tool)
+    return true
 end
 
 ---Push a pre-edit `MapDef` snapshot onto the undo stack, capping stack depth.
----@param snapshot MapDef
+---@param snapshot EditorSnapshot
 ---@return nil
 function EditorState:pushUndoSnapshot(snapshot)
     self.undoStack[#self.undoStack + 1] = snapshot
@@ -191,46 +197,28 @@ function EditorState:pushUndoSnapshot(snapshot)
     self.redoStack = {}
 end
 
----Restore a plain `MapDef` table snapshot into the live `Realm`.
----@param snapshot MapDef
----@return nil
-function EditorState:restoreSnapshot(snapshot)
-    local restored = MapData.new(snapshot, self.realm.mapData.name)
-    self.realm:replaceMapData(restored)
+local function restore(editor, from, to, action)
+    local snapshot = table.remove(from)
+    if not snapshot then
+        editor:setStatus("Nothing to " .. action:lower())
+        return false
+    end
+    local realm = editor.realm
+    to[#to + 1] = { tool = snapshot.tool, map = realm.mapData:toTable() }
+    realm.mapData = MapData.new(snapshot.map, realm.mapData.name)
+    realm:refreshEdit(snapshot.tool)
+    editor:setStatus(action)
+    return true
 end
 
----Undo the most recent editor stroke.
----@return boolean undone
 function EditorState:undo()
     self:endStroke()
-    if #self.undoStack == 0 then
-        self:setStatus("Nothing to undo")
-        return false
-    end
-
-    local current = self.realm.mapData:toTable()
-    local prev = table.remove(self.undoStack)
-    self.redoStack[#self.redoStack + 1] = current
-    self:restoreSnapshot(prev)
-    self:setStatus("Undo")
-    return true
+    return restore(self, self.undoStack, self.redoStack, "Undo")
 end
 
----Redo the most recently undone editor stroke.
----@return boolean redone
 function EditorState:redo()
     self:endStroke()
-    if #self.redoStack == 0 then
-        self:setStatus("Nothing to redo")
-        return false
-    end
-
-    local current = self.realm.mapData:toTable()
-    local nextSnap = table.remove(self.redoStack)
-    self.undoStack[#self.undoStack + 1] = current
-    self:restoreSnapshot(nextSnap)
-    self:setStatus("Redo")
-    return true
+    return restore(self, self.redoStack, self.undoStack, "Redo")
 end
 
 ---Begin a coalesced click-or-drag edit stroke.
@@ -240,7 +228,7 @@ function EditorState:beginStroke(mode)
     self:endStroke()
     self.activeStroke = {
         mode = mode,
-        preSnapshot = self.realm.mapData:toTable(),
+        preSnapshot = { tool = self.tool, map = self.realm.mapData:toTable() },
         mutated = false,
         lastTargetKey = nil,
     }
@@ -255,6 +243,10 @@ function EditorState:applyActiveStroke()
         return
     end
 
+    if self.tool ~= stroke.preSnapshot.tool then
+        self:endStroke()
+        return
+    end
     local target = self:resolveTarget(stroke.mode)
     if target.key == stroke.lastTargetKey then
         return

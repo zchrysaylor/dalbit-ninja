@@ -1,6 +1,6 @@
 ---Editor tool for painting and erasing height-aware dual-grid terrain vertices.
 
-local tileRules = require("src.realm.tileRules")
+local tileRules = require("src.tilemap.tileRules")
 
 ---@class TerrainEditorTarget
 ---@field tool "terrain"
@@ -140,9 +140,6 @@ function terrainTool.commit(editor, target)
         if mapData:setTerrainVertex(v.vx, v.vy, target.workApex, target.layer, value) then
             mutated = true
         end
-    end
-    if mutated then
-        editor.realm:rebuildMap()
     end
     return mutated
 end

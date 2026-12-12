@@ -79,6 +79,15 @@ for _, f in ipairs(devFiles) do
     table.insert(allFiles, f)
 end
 
+-- A case-insensitive checkout can hide broken imports in a .love archive.
+local modules, filesOnDisk = {}, {}
+for _, path in ipairs(srcFiles) do
+    filesOnDisk[path] = true
+end
+for _, path in ipairs(listLuaFiles("git ls-files --cached --others --exclude-standard -- src")) do
+    modules[path] = true
+end
+
 -- 2. Syntax check via luac -p
 for _, path in ipairs(allFiles) do
     local ok = os.execute(string.format("luac -p \"%s\" >/dev/null 2>&1", path))
@@ -142,6 +151,13 @@ for _, path in ipairs(srcFiles) do
 
     for i, rawLine in ipairs(lines) do
         local code = stripComment(rawLine)
+
+        for name in code:gmatch("require%(\"(src%.[^\"]+)\"%)") do
+            local modulePath = name:gsub("%.", "/") .. ".lua"
+            if not modules[modulePath] or not filesOnDisk[modulePath] then
+                fail(path, i, "Missing module or incorrect filename case: " .. modulePath)
+            end
+        end
 
         -- 4b. No pcall/xpcall in game runtime code
         if code:match("%f[%w_]x?pcall%s*%(") then

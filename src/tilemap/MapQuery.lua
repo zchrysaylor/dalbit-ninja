@@ -2,6 +2,8 @@
 ---Keeps compiled cluster IDs, wall faces, top overhang, and runtime bridge platforms off `MapData`,
 ---and serves as the single read-only query interface for `Height`, `NavGraph`, `Lens`, `TileRenderer`, and `EditorState`.
 
+local terrainTiles = require("src.tilemap.terrainTiles")
+
 ---@class PlatformRecord
 ---@field left number Ground-plane left X in pixels.
 ---@field right number Ground-plane right X in pixels.
@@ -78,36 +80,59 @@ function MapQuery:getPixelDimensions()
     return self.mapData:getPixelDimensions()
 end
 
----Return the highest walkable cell surface at `(col, row)` whose top is at or below `maxApex`.
----Returns `(0, nil)` for ground level or out-of-bounds cells.
----@param col integer
----@param row integer
----@param maxApex integer
----@return integer apex Surface height in `TILE_Z` steps (0 for ground).
----@return integer? clusterId Supporting cluster ID, or nil for ground.
-function MapQuery:surfaceAt(col, row, maxApex)
-    local cell = self.mapData:getCell(col, row)
-    if not cell then
-        return 0, nil
-    end
+local function contains(deck, x, y)
+    return x >= deck.left and x < deck.right and y >= deck.top and y < deck.bottom
+end
 
-    local bestApex = 0
-    local layers = cell.layers
-    for i = 1, #layers do
-        local top = layers[i].top
-        if top <= maxApex and top > bestApex then
-            bestApex = top
+---Layers are ordered from bottom to top. Zero is a floor, nil is void.
+---@return integer? apex
+---@return integer? clusterId
+function MapQuery:surfaceAt(col, row, maxApex)
+    local cell = self:getCell(col, row)
+    if not cell then
+        return nil
+    end
+    for i = #cell.layers, 1, -1 do
+        local top = cell.layers[i].top
+        if top <= maxApex then
+            return top, self.compiledMap.surfaceClusterIds[row][col][top]
         end
     end
-
-    if bestApex == 0 then
-        return 0, nil
+    if maxApex >= 0 and self.mapData:hasGround(col, row) then
+        return 0
     end
+    return nil
+end
 
-    local surfaceClusterIds = self.compiledMap.surfaceClusterIds
-    local rowMap = surfaceClusterIds[row]
-    local colMap = rowMap and rowMap[col]
-    return bestApex, colMap and colMap[bestApex] or nil
+---Find the nearest ceiling above a point. Footprint samples touching a wall
+---can still jump alongside it, but a nav node cannot stand inside it.
+---@return number ceiling
+---@return boolean insideSolid
+function MapQuery:ceilingAt(x, y, z)
+    local cell = self:getCell(self:worldToCell(x, y))
+    local ceiling, inside = math.huge, false
+    if cell then
+        for _, layer in ipairs(cell.layers) do
+            local base = Height.toPixels(layer.bottom)
+            if base > z then
+                ceiling = base
+                break
+            end
+            if Height.toPixels(layer.top) > z then
+                inside = true
+            end
+        end
+    end
+    for _, deck in ipairs(self.platforms) do
+        if contains(deck, x, y) and deck.elevation > z then
+            if deck.underside <= z then
+                inside = true
+            else
+                ceiling = math.min(ceiling, deck.underside)
+            end
+        end
+    end
+    return ceiling, inside
 end
 
 ---Return the highest walkable surface at ground-plane pixel `(worldX, worldY)` reachable from `currentZ` up to `maxZ`.
@@ -116,14 +141,14 @@ end
 ---@param worldY number
 ---@param maxZ number Maximum surface elevation in pixels (e.g. `worldZ + stepUp`).
 ---@param currentZ? number Actor's current `worldZ` in pixels; defaults to `maxZ`.
----@return number elevationPx Highest reachable surface elevation in pixels (0 for ground).
+---@return number? elevationPx Highest reachable elevation in pixels, or nil over void.
 ---@return integer? clusterId Supporting block cluster ID, or nil for ground/platform.
 ---@return PlatformRecord? platform Supporting platform deck when standing on a bridge, or nil.
 function MapQuery:surfaceAtPoint(worldX, worldY, maxZ, currentZ)
     local curZ = currentZ ~= nil and currentZ or maxZ
     local col, row = self.mapData:worldToCell(worldX, worldY)
     local cellApex, cellClusterId = self:surfaceAt(col, row, Height.floorSteps(maxZ))
-    local bestElev = Height.toPixels(cellApex)
+    local bestElev = cellApex and Height.toPixels(cellApex)
     local bestClusterId = cellClusterId
     local bestPlatform = nil
 
@@ -131,14 +156,11 @@ function MapQuery:surfaceAtPoint(worldX, worldY, maxZ, currentZ)
     for i = 1, #platforms do
         local plat = platforms[i]
         if
-            worldX >= plat.left
-            and worldX < plat.right
-            and worldY >= plat.top
-            and worldY < plat.bottom
+            contains(plat, worldX, worldY)
             and plat.elevation <= maxZ
             and (not plat.surfaceOnly or curZ >= plat.elevation - STEP_UP)
         then
-            if plat.elevation > bestElev then
+            if not bestElev or plat.elevation > bestElev then
                 bestElev = plat.elevation
                 bestClusterId = nil
                 bestPlatform = plat
@@ -157,88 +179,44 @@ end
 function MapQuery:pickSurfaceAt(worldX, worldY)
     local mapData = self.mapData
     local topHit = nil
+    local col = math.floor(worldX / mapData.tileWidth) + 1
     for apex = mapData.maxApex, 0, -1 do
-        local col = math.floor(worldX / mapData.tileWidth) + 1
         local row = math.floor((worldY + Height.toPixels(apex)) / mapData.tileHeight) + 1
-        if mapData:inBounds(col, row) then
-            if apex == 0 then
-                topHit = { col = col, row = row, apex = 0, clusterId = nil }
-                break
-            end
-            local surfaceApex, clusterId = self:surfaceAt(col, row, apex)
-            if surfaceApex == apex then
-                topHit = { col = col, row = row, apex = apex, clusterId = clusterId }
-                break
+        local surface, clusterId = self:surfaceAt(col, row, apex)
+        if surface == apex then
+            topHit = { col = col, row = row, apex = apex, clusterId = clusterId }
+            break
+        end
+    end
+
+    local topElev = topHit and Height.toPixels(topHit.apex) or -math.huge
+    for _, deck in ipairs(self.platforms) do
+        local groundY = worldY + deck.elevation
+        if deck.elevation > topElev and contains(deck, worldX, groundY) then
+            local _, row = self:worldToCell(worldX, groundY)
+            if self:inBounds(col, row) then
+                topHit = { col = col, row = row, apex = Height.fromPixels(deck.elevation), platform = deck }
+                topElev = deck.elevation
             end
         end
     end
 
-    local platforms = self.platforms
-    for i = 1, #platforms do
-        local plat = platforms[i]
-        local groundY = worldY + plat.elevation
-        if worldX >= plat.left and worldX < plat.right and groundY >= plat.top and groundY < plat.bottom then
-            local col, row = mapData:worldToCell(worldX, groundY)
-            if mapData:inBounds(col, row) then
-                local topElev = topHit
-                        and (topHit.platform and topHit.platform.elevation or Height.toPixels(topHit.apex))
-                    or -math.huge
-                if not topHit or plat.elevation > topElev then
-                    topHit = {
-                        col = col,
-                        row = row,
-                        apex = Height.fromPixels(plat.elevation),
-                        clusterId = nil,
-                        platform = plat,
-                    }
-                end
+    -- Faces are sorted north to south, then by apex. The last matching face
+    -- wins unless a cap or deck is farther south or higher on the same row.
+    local faces = self.compiledMap.wallFaces[col] or {}
+    for i = #faces, 1, -1 do
+        local face = faces[i]
+        if face.top <= worldY and worldY < face.bottom then
+            if
+                not topHit
+                or face.row > topHit.row
+                or (face.row == topHit.row and Height.toPixels(face.apex) > topElev)
+            then
+                return { col = col, row = face.row, apex = face.apex, clusterId = face.clusterId, wallFace = face }
             end
+            break
         end
     end
-
-    local wallFaces = self.compiledMap.wallFaces
-    if wallFaces then
-        local col = math.floor(worldX / mapData.tileWidth) + 1
-        local faces = wallFaces[col]
-        if faces then
-            local bestFace = nil
-            for i = 1, #faces do
-                local face = faces[i]
-                if face.top <= worldY and worldY < face.bottom then
-                    if
-                        not bestFace
-                        or face.row > bestFace.row
-                        or (face.row == bestFace.row and face.apex > bestFace.apex)
-                    then
-                        bestFace = face
-                    end
-                end
-            end
-
-            if bestFace then
-                -- A top surface draws in front of a wall face only when it lies farther south,
-                -- or on the same row at an equal or greater pixel height.
-                local topElev = topHit
-                        and (topHit.platform and topHit.platform.elevation or Height.toPixels(topHit.apex))
-                    or -math.huge
-                local topInFront = topHit ~= nil
-                    and (
-                        topHit.row > bestFace.row
-                        or (topHit.row == bestFace.row and topElev >= Height.toPixels(bestFace.apex))
-                    )
-                if not topInFront then
-                    return {
-                        col = col,
-                        row = bestFace.row,
-                        apex = bestFace.apex,
-                        clusterId = bestFace.clusterId,
-                        wallFace = bestFace,
-                    }
-                end
-            end
-        end
-    end
-
     return topHit
 end
 
@@ -248,7 +226,7 @@ end
 ---@param z integer
 ---@return boolean
 function MapQuery:canCellReceiveTerrain(col, row, z)
-    return MapCompiler.canCellReceiveTerrain(self.mapData, self.compiledMap, col, row, z)
+    return terrainTiles.receiver(self.mapData, self.compiledMap, col, row, z) ~= nil
 end
 
 ---Return true if painting dual-grid vertex `(vx, vy)` at height `z` touches at least one receiving cell.
@@ -257,7 +235,10 @@ end
 ---@param z integer
 ---@return boolean
 function MapQuery:canVertexReceiveTerrain(vx, vy, z)
-    return MapCompiler.canVertexReceiveTerrain(self.mapData, self.compiledMap, vx, vy, z)
+    return self:canCellReceiveTerrain(vx - 1, vy - 1, z)
+        or self:canCellReceiveTerrain(vx, vy - 1, z)
+        or self:canCellReceiveTerrain(vx, vy, z)
+        or self:canCellReceiveTerrain(vx - 1, vy, z)
 end
 
 ---Create a runtime `MapQuery` facade over `(mapData, compiledMap, platforms)`.

@@ -61,7 +61,7 @@ function ProjectileSpawner.spawn(physics, projectileDef, mapQuery)
     if projectileDef.isDownhill and projectileDef.targetWorldZ and projectileDef.targetDist then
         local remainingDist = projectileDef.targetDist - offset
         if remainingDist > 0 then
-            dropStartDist = Height.findPlateauRimDistance(
+            dropStartDist = ProjectileFlight.findPlateauRimDistance(
                 mapQuery,
                 spawnX,
                 spawnY,
@@ -73,7 +73,7 @@ function ProjectileSpawner.spawn(physics, projectileDef, mapQuery)
             )
             local dropRun = remainingDist - dropStartDist
             if dropRun > 0 then
-                dropCoeff = Height.computeDownhillDropCoeff(launchWorldZ, projectileDef.targetWorldZ, dropRun)
+                dropCoeff = ProjectileFlight.computeDownhillDropCoeff(launchWorldZ, projectileDef.targetWorldZ, dropRun)
             end
         end
     end

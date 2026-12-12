@@ -46,26 +46,31 @@ function dbg.drawSortInspector(entries, count, alpha)
         ---@type {x: number, y: number, w: number, h: number}[]
         local placedBoxes = {}
         local labelH = 18
+        local left, top, right, bottom = Lens.getVisibleBounds()
 
         for i = 1, count do
             local entry = entries[i]
             if entry.kind == "vessel" or entry.kind == "overhang" then
                 local vessel = entry.vessel
                 local sortY = entry.sortY
-                local visualY = sortY - vessel.elevation
+                local visualY = sortY - entry.worldZ
                 local halfW = vessel.colliderWidth / 2
-                local line1 = string.format("#%d y=%.0f e=%.2f", i, sortY, entry.effectiveSortY)
-                local meta = { string.format("d=%.0f", entry.depthSortY) }
+                local line1 = string.format("#%d %s y%.0f z%.0f", i, entry.sortReason or "base", sortY, entry.worldZ)
+                local meta = { string.format("%.7g/%.7g", entry.effectiveSortY, entry.depthSortY) }
                 if entry.clusterId then
-                    meta[#meta + 1] = "sup=" .. tostring(entry.clusterId)
+                    meta[#meta + 1] = "s" .. entry.clusterId
                 end
                 if entry.columnRun then
-                    meta[#meta + 1] = string.format("run=c%d:%d", entry.columnRun.clusterId, entry.columnRun.col)
+                    meta[#meta + 1] = string.format("c%d:%d", entry.columnRun.clusterId, entry.columnRun.col)
                 end
-                local line2 = table.concat(meta, " | ")
+                local line2 = table.concat(meta, " ")
                 local labelW = math.max(font:getWidth(line1), font:getWidth(line2))
                 local labelX = math.floor(vessel.x + halfW + 2)
-                local labelY = math.floor(visualY - 8)
+                if labelX + labelW > right then
+                    labelX = math.floor(vessel.x - halfW - labelW - 2)
+                end
+                labelX = math.max(labelX, math.ceil(left + 1))
+                local labelY = math.max(math.floor(visualY - 8), math.ceil(top + 1))
 
                 -- Nudge vertically when another actor's debug label occupies the same box.
                 for bi = 1, #placedBoxes do
@@ -79,17 +84,16 @@ function dbg.drawSortInspector(entries, count, alpha)
                         labelY = box.y + box.h + 1
                     end
                 end
+                labelY = math.min(labelY, math.floor(bottom - labelH))
                 placedBoxes[#placedBoxes + 1] = { x = labelX, y = labelY, w = labelW, h = labelH }
 
-                if vessel.elevation > 0 then
+                if entry.worldZ > 0 then
                     love.graphics.setColor(love.math.colorFromBytes(232, 193, 112, alpha * 110))
                     love.graphics.line(vessel.x, visualY, vessel.x, sortY)
                 end
 
-                love.graphics.setColor(0, 0, 0, alpha * 0.85)
-                love.graphics.print(line1, labelX + 1, labelY + 1)
-                love.graphics.print(line2, labelX + 1, labelY + 10)
-
+                love.graphics.setColor(0, 0, 0, alpha * 0.78)
+                love.graphics.rectangle("fill", labelX - 1, labelY - 1, labelW + 2, labelH + 1)
                 love.graphics.setColor(love.math.colorFromBytes(232, 193, 112, alpha * 255))
                 love.graphics.line(vessel.x - halfW, visualY, vessel.x + halfW, visualY)
                 love.graphics.print(line1, labelX, labelY)

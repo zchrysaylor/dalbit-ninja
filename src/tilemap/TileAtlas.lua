@@ -2,7 +2,7 @@
 ---Loads declarative tileset, material, sticker, and dual-grid terrain definitions from `tileAtlasDefs.lua`
 ---when `tileAtlas.init()` is called during dependency setup (after `GArt` is loaded).
 
-local tileAtlasDefs = require("src.realm.tileAtlasDefs")
+local tileAtlasDefs = require("src.tilemap.tileAtlasDefs")
 
 ---@class TileAtlasSet
 ---@field id string Unique tileset ID (e.g. `"cap.sod"`, `"wall.clay"`).

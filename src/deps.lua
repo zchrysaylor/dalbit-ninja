@@ -27,10 +27,11 @@ Transition = require("src.engine.transition")
 
 -- graphics and user interface-related requires
 NineSlice = require("src.graphics.nineSlice")
-SurfaceMask = require("src.graphics.surfaceMask")
 MenuView = require("src.ui.MenuView")
 
 -- combat-related requires
+RangedAim = require("src.combat.rangedAim")
+ProjectileFlight = require("src.combat.projectileFlight")
 Damage = require("src.combat.damage")
 Hitbox = require("src.combat.Hitbox")
 HurtBox = require("src.combat.HurtBox")
@@ -61,20 +62,23 @@ Projectile = require("src.vessel.husk.Projectile")
 SoulRegistry = require("src.vessel.soul.soulRegistry")
 HuskRegistry = require("src.vessel.husk.huskRegistry")
 
--- realm-related requires
-MapData = require("src.realm.MapData")
-MapQuery = require("src.realm.MapQuery")
-TileAtlas = require("src.realm.tileAtlas")
-MapCompiler = require("src.realm.mapCompiler")
+-- tilemap
+SurfaceMask = require("src.tilemap.render.surfaceMask")
+MapData = require("src.tilemap.MapData")
+MapQuery = require("src.tilemap.MapQuery")
+TileAtlas = require("src.tilemap.TileAtlas")
+MapCompiler = require("src.tilemap.MapCompiler")
+TileRenderer = require("src.tilemap.render.TileRenderer")
+
+-- realm
 NavGraph = require("src.realm.NavGraph")
-TileRenderer = require("src.realm.TileRenderer")
 Realm = require("src.realm.Realm")
 MapTransitions = require("src.realm.mapTransitions")
-WallSpawner = require("src.realm.WallSpawner")
-WarpSpawner = require("src.realm.WarpSpawner")
-SoulSpawner = require("src.realm.SoulSpawner")
-HuskSpawner = require("src.realm.HuskSpawner")
-ProjectileSpawner = require("src.realm.ProjectileSpawner")
+WallSpawner = require("src.realm.spawners.WallSpawner")
+WarpSpawner = require("src.realm.spawners.WarpSpawner")
+SoulSpawner = require("src.realm.spawners.SoulSpawner")
+HuskSpawner = require("src.realm.spawners.HuskSpawner")
+ProjectileSpawner = require("src.realm.spawners.ProjectileSpawner")
 
 -- state machine-related requires
 StateStack = require("src.state.StateStack")

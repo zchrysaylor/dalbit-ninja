@@ -2,7 +2,7 @@
 ---Shares autotile classification (`tileRules`) with the map tile builder and merges adjacent
 ---same-apex same-capTileset neighbor cells so previews match compiled caps, inner corners, and walls.
 
-local tileRules = require("src.realm.tileRules")
+local tileRules = require("src.tilemap.tileRules")
 
 ---@class BlockPlaceCell
 ---@field col integer
@@ -33,7 +33,7 @@ local tileRules = require("src.realm.tileRules")
 ---@field removeBoxes BlockRemoveBox[]
 
 local MAX_ZSPAN = 8
-local inLookup = tileRules.inLookup
+local inLookup = require("src.tilemap.grid").contains
 
 local blockTool = {
     id = "block",
@@ -206,9 +206,6 @@ function blockTool.commit(editor, target)
         end
     end
 
-    if mutated then
-        editor.realm:rebuildMap()
-    end
     return mutated
 end
 
@@ -295,20 +292,7 @@ local function drawBlockPlacePreview(editor, target)
 
     for i = 1, #target.placeCells do
         local c, r = target.placeCells[i].col, target.placeCells[i].row
-        local mask = 0
-        if inLookup(capLookup, c, r - 1) then
-            mask = mask + 1
-        end
-        if inLookup(capLookup, c + 1, r) then
-            mask = mask + 2
-        end
-        if inLookup(capLookup, c, r + 1) then
-            mask = mask + 4
-        end
-        if inLookup(capLookup, c - 1, r) then
-            mask = mask + 8
-        end
-        local tileId = tileRules.classifyCapTile(capLookup, capSet, c, r, mask)
+        local tileId = tileRules.classifyCapTile(capLookup, capSet, c, r)
         local quad = TileAtlas.getQuad(mat.capTileset, tileId)
         love.graphics.draw(capSet.image, quad, (c - 1) * tileW, (r - 1) * tileH - elev)
     end

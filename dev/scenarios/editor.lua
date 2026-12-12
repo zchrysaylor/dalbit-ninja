@@ -213,7 +213,9 @@ return function(s)
     editor().camX, editor().camY = Lens.panTo(128, 128, realm.mapQuery)
     s.wait(1)
 
-    -- Sticker placement + undo
+    -- Feet clear the step, but a full collider rebuild here used to lift the player.
+    placeAtHeight(player, 232, 178, 0)
+    local collider = realm.blockColliders[1]
     local stickerCountBefore = #realm.mapData.stickers
     s.tap("2")
     s.aim(56, 176)
@@ -224,6 +226,11 @@ return function(s)
     s.tap("z")
     s.wait(1)
     s.expect(#realm.mapData.stickers == stickerCountBefore, "undo removes placed sticker")
+
+    s.expect(
+        realm.blockColliders[1] == collider and not player.isAirborne and player.z == 0 and player.elevation == 0,
+        "sticker edit and undo preserve physics beside a step"
+    )
 
     -- Husk tool: verify real sorted ghost on plateau (workApex = 4) and commit
     s.aim(120, 72)

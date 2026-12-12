@@ -9,15 +9,8 @@
 ---       - Support bump: entries sitting on a supporting cluster `C` bump `effectiveSortY` to
 ---         `clusterMax[C] + SUPPORT_BUMP_EPS` so they draw after `C` while sorting against each
 ---         other by ground-plane `depthSortY`.
----       - Cliff column rules: dynamic sprites overlapping a taller cluster's column run are
----         nudged behind (`first - CLIFF_RULE_EPS`) or in front (`last + CLIFF_RULE_EPS`),
----         recording a `coverEffY`/`coverDepthY` ceiling when forced behind a cliff.
----       - Platform deck pass: decks (bridges) sort after actors underneath their footprint and
----         before actors on/above their deck (with `PLATFORM_DECK_MARGIN_PX` edge allowance),
----         respecting any cliff-cover ceiling.
----       - Pairwise dynamic overlap pass: resolves overlapping dynamic bodies ordered by
----         `(sortY, typePriority)` while obeying the cliff-cover veto.
----       - Primary shadow clamp: ensures a Vessel's own shadow never draws in front of its owner.
+---       - Occlusion keeps actors above their visible floor and below covering cliffs,
+---         then resolves decks, overlapping bodies and primary shadows within those bounds.
 ---  3. Overhead pass: flat overhead layer (static SpriteBatches drawn above everything).
 
 ---@class drawLayers
@@ -31,9 +24,6 @@ drawLayers.CLIFF_RULE_EPS = 0.0005
 
 ---Horizontal/vertical margin (px) around a platform deck where on-deck actors stay ordered above the deck.
 drawLayers.PLATFORM_DECK_MARGIN_PX = 6
-
----Secondary `depthSortY` forcing flat surface decals (elevated stickers) below actors/stacked blocks on the same plateau.
-drawLayers.DECAL_DEPTH_SORT_Y = -math.huge
 
 ---Ordered tie-break priorities (`typePriority`) within equal `(effectiveSortY, depthSortY)`.
 drawLayers.PRIORITY = {

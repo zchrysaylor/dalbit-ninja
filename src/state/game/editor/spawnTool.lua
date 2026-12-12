@@ -82,23 +82,11 @@ function spawnTool.new(kind)
         end
 
         local mapData = editor.realm.mapData
-        local mutated
-        if target.mode == "place" then
-            mapData:addSpawn(spawnKey, {
-                id = target.id,
-                x = target.x,
-                y = target.y,
-                apex = target.apex,
-            })
-            mutated = true
-        else
-            mutated = mapData:removeSpawnNear(spawnKey, target.x, target.y, target.apex, ERASE_RADIUS)
+        if target.mode == "remove" then
+            return mapData:removeSpawnNear(spawnKey, target.x, target.y, target.apex, ERASE_RADIUS)
         end
-
-        if mutated then
-            editor.realm:syncSpawnsFromMapData()
-        end
-        return mutated
+        mapData:addSpawn(spawnKey, target)
+        return true
     end
 
     ---Sync the cached inert preview ghost onto `Realm` so it sorts accurately with cliffs.

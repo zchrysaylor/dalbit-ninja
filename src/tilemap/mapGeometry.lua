@@ -2,6 +2,8 @@
 ---Derives clusters, support links, ground-plane block colliders, north-to-south column runs,
 ---surface cluster lookups, and exposed south cliff wall faces directly from `MapData`.
 
+local grid = require("src.tilemap.grid")
+
 ---@class CompiledCluster
 ---@field id integer Local 1-based cluster ID (rebuilt on every compile; never saved).
 ---@field base integer Bottom height in `TILE_Z` steps.
@@ -17,14 +19,9 @@
 ---@class ColumnRun
 ---@field clusterId integer Owning cluster ID.
 ---@field col integer 1-based column.
----@field minRow integer Northmost row in the contiguous strip.
----@field maxRow integer Southmost row in the contiguous strip.
----@field left number Ground-plane left X in pixels.
----@field right number Ground-plane right X in pixels.
 ---@field top number Ground-plane top Y in pixels.
 ---@field bottom number Ground-plane bottom Y in pixels.
 ---@field elevation number Surface elevation in pixels (`apex * TILE_Z`).
----@field base number Bottom height in pixels (`base * TILE_Z`).
 
 ---@class BlockColliderRect
 ---@field x number Ground-plane top-left X in pixels.
@@ -56,28 +53,13 @@
 ---@field clusters CompiledCluster[]
 ---@field surfaceClusterIds table<integer, table<integer, table<integer, integer>>>
 ---@field colliders BlockColliderRect[]
----@field columnRuns ColumnRun[]
 ---@field wallFaces table<integer, WallFaceRecord[]> Exposed cliff faces indexed by 1-based column.
 ---@field southFacesByCluster table<integer, table<integer, table<integer, SouthFaceCell>>> `[clusterId][row][col] = SouthFaceCell`.
 
 ---@class mapGeometry
 local mapGeometry = {}
 
-local CARDINAL_OFFSETS = {
-    { 0, -1 },
-    { 1, 0 },
-    { 0, 1 },
-    { -1, 0 },
-}
-
----Return true if `(col, row)` is in `lookup`.
----@param lookup table<integer, table<integer, boolean>>
----@param col integer
----@param row integer
----@return boolean
-local function inLookup(lookup, col, row)
-    return lookup[row] ~= nil and lookup[row][col] == true
-end
+local CARDINAL_OFFSETS = grid.cardinalOffsets
 
 ---Find a layer in `(col, row)` matching `(bottom, top, type, variant)`.
 ---@param mapData MapData
@@ -162,18 +144,12 @@ local function findStackBase(mapData, col, row, base)
         return base
     end
 
+    -- Each lower layer can meet the current base at most once.
     local current = base
-    local changed = true
-    while changed and current > 0 do
-        changed = false
-        local layers = cell.layers
-        for i = 1, #layers do
-            local layer = layers[i]
-            if layer.top == current then
-                current = layer.bottom
-                changed = true
-                break
-            end
+    for i = #cell.layers, 1, -1 do
+        local layer = cell.layers[i]
+        if layer.top == current then
+            current = layer.bottom
         end
     end
     return current
@@ -256,18 +232,9 @@ local function buildClusters(mapData)
                         surfaceClusterIds[cr][cc] = surfaceClusterIds[cr][cc] or {}
                         surfaceClusterIds[cr][cc][cluster.apex] = cluster.id
 
-                        if cc < cluster.bounds.minC then
-                            cluster.bounds.minC = cc
-                        end
-                        if cc > cluster.bounds.maxC then
-                            cluster.bounds.maxC = cc
-                        end
-                        if cr < cluster.bounds.minR then
-                            cluster.bounds.minR = cr
-                        end
-                        if cr > cluster.bounds.maxR then
-                            cluster.bounds.maxR = cr
-                        end
+                        local bounds = cluster.bounds
+                        bounds.minC, bounds.maxC = math.min(bounds.minC, cc), math.max(bounds.maxC, cc)
+                        bounds.minR, bounds.maxR = math.min(bounds.minR, cr), math.max(bounds.maxR, cr)
 
                         for oi = 1, 4 do
                             local nc = cc + CARDINAL_OFFSETS[oi][1]
@@ -293,9 +260,7 @@ local function buildClusters(mapData)
             for ci = 1, #cluster.cells do
                 local pair = cluster.cells[ci]
                 local cc, cr = pair[1], pair[2]
-                local rowMap = surfaceClusterIds[cr]
-                local colMap = rowMap and rowMap[cc]
-                local lowerId = colMap and colMap[cluster.base]
+                local lowerId = grid.atHeight(surfaceClusterIds, cc, cr, cluster.base)
                 if lowerId and lowerId ~= cluster.id then
                     cluster.supportClusterIds[lowerId] = true
                 end
@@ -317,7 +282,7 @@ local function buildColliders(mapData, clusters)
 
     for i = 1, #clusters do
         local cluster = clusters[i]
-        local rects = MapData.packRectangles(cluster.lookup)
+        local rects = grid.packRectangles(cluster.lookup)
         local basePx = Height.toPixels(cluster.base)
         local topPx = Height.toPixels(cluster.apex)
 
@@ -341,53 +306,30 @@ end
 ---Build contiguous north-to-south column runs for every cluster (shared by reference across tiles).
 ---@param mapData MapData
 ---@param clusters CompiledCluster[]
----@return ColumnRun[]
 local function buildColumnRuns(mapData, clusters)
-    local tileW = mapData.tileWidth
-    local tileH = mapData.tileHeight
-    local allRuns = {}
-
-    for i = 1, #clusters do
-        local cluster = clusters[i]
-        local b = cluster.bounds
-        local elevation = Height.toPixels(cluster.apex)
-        local basePx = Height.toPixels(cluster.base)
-
-        for c = b.minC, b.maxC do
-            local r = b.minR
-            while r <= b.maxR do
-                if cluster.lookup[r] and cluster.lookup[r][c] then
-                    local rStart = r
-                    while r + 1 <= b.maxR and cluster.lookup[r + 1] and cluster.lookup[r + 1][c] do
-                        r = r + 1
-                    end
-                    local rEnd = r
-
-                    local run = {
-                        clusterId = cluster.id,
-                        col = c,
-                        minRow = rStart,
-                        maxRow = rEnd,
-                        left = (c - 1) * tileW,
-                        right = c * tileW,
-                        top = (rStart - 1) * tileH,
-                        bottom = rEnd * tileH,
-                        elevation = elevation,
-                        base = basePx,
-                    }
-                    allRuns[#allRuns + 1] = run
-
-                    for rr = rStart, rEnd do
-                        cluster.columnRuns[rr] = cluster.columnRuns[rr] or {}
-                        cluster.columnRuns[rr][c] = run
-                    end
+    local height = mapData.tileHeight
+    for _, cluster in ipairs(clusters) do
+        local bounds = cluster.bounds
+        for c = bounds.minC, bounds.maxC do
+            local run
+            for r = bounds.minR, bounds.maxR do
+                if grid.contains(cluster.lookup, c, r) then
+                    run = run
+                        or {
+                            clusterId = cluster.id,
+                            col = c,
+                            top = (r - 1) * height,
+                            elevation = Height.toPixels(cluster.apex),
+                        }
+                    run.bottom = r * height
+                    cluster.columnRuns[r] = cluster.columnRuns[r] or {}
+                    cluster.columnRuns[r][c] = run
+                else
+                    run = nil
                 end
-                r = r + 1
             end
         end
     end
-
-    return allRuns
 end
 
 ---Derive exposed south cliff faces for every cluster (used by both wall tile emission and editor wall picking).
@@ -412,7 +354,7 @@ local function buildWallFaces(mapData, clusters)
                 for c = cluster.bounds.minC, cluster.bounds.maxC do
                     if
                         rowLookup[c]
-                        and not inLookup(lookup, c, r + 1)
+                        and not grid.contains(lookup, c, r + 1)
                         and not hasFlushWallAbove(mapData, c, r, cluster.apex)
                     then
                         local stackBase = findStackBase(mapData, c, r, cluster.base)
@@ -462,7 +404,7 @@ end
 function mapGeometry.compile(mapData)
     local clusters, surfaceClusterIds = buildClusters(mapData)
     local colliders = buildColliders(mapData, clusters)
-    local columnRuns = buildColumnRuns(mapData, clusters)
+    buildColumnRuns(mapData, clusters)
     local wallFaces, southFacesByCluster = buildWallFaces(mapData, clusters)
 
     return {
@@ -474,7 +416,6 @@ function mapGeometry.compile(mapData)
         clusters = clusters,
         surfaceClusterIds = surfaceClusterIds,
         colliders = colliders,
-        columnRuns = columnRuns,
         wallFaces = wallFaces,
         southFacesByCluster = southFacesByCluster,
     }

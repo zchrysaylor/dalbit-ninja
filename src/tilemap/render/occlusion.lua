@@ -1,0 +1,238 @@
+---Resolve depth constraints before merging actors with the pre-sorted tile stream.
+local layers = require("src.tilemap.drawLayers")
+local EPS = layers.CLIFF_RULE_EPS
+local occlusion = {}
+
+-- The same total order is used for static sorting, dynamic sorting and the final merge.
+---@param a RenderEntry
+---@param b RenderEntry
+function occlusion.before(a, b)
+    if a.effectiveSortY ~= b.effectiveSortY then
+        return a.effectiveSortY < b.effectiveSortY
+    end
+    if a.depthSortY ~= b.depthSortY then
+        return a.depthSortY < b.depthSortY
+    end
+    if a.typePriority ~= b.typePriority then
+        return a.typePriority < b.typePriority
+    end
+    if a.tilesetOrder ~= b.tilesetOrder then
+        return a.tilesetOrder < b.tilesetOrder
+    end
+    if a.sortY ~= b.sortY then
+        return a.sortY < b.sortY
+    end
+    return a.drawId < b.drawId
+end
+
+local before = occlusion.before
+
+-- Index the projected tiles of each cliff in draw order.
+function occlusion.index(tiles)
+    local columns, byRun = {}, {}
+    for _, tile in ipairs(tiles) do
+        local run = tile.columnRun
+        if run then
+            local strip = byRun[run]
+            if not strip then
+                strip = {}
+                byRun[run] = strip
+                local column = columns[run.col] or {}
+                columns[run.col] = column
+                column[#column + 1] = strip
+            end
+            strip[#strip + 1] = tile
+        end
+    end
+    return columns
+end
+
+local function overlappingTiles(strip, entry)
+    local first, last
+    for _, tile in ipairs(strip) do
+        if
+            tile.y < entry.spriteBottom
+            and tile.y + tile.height > entry.spriteTop
+            and tile.x < entry.spriteRight
+            and tile.x + tile.width > entry.spriteLeft
+        then
+            first = first or tile
+            last = tile
+        end
+    end
+    return first, last
+end
+
+-- Bounds stay attached to the entry so later deck and actor passes cannot
+-- undo the cliff decision. If the interval is empty, the floor wins.
+local function move(entry, y, depth, reason)
+    local oldY, oldDepth = entry.effectiveSortY, entry.depthSortY
+    entry.effectiveSortY, entry.depthSortY = y, depth
+    if
+        (entry.floorTile and not before(entry.floorTile, entry))
+        or (entry.coverTile and not before(entry, entry.coverTile))
+    then
+        entry.effectiveSortY, entry.depthSortY = oldY, oldDepth
+        return
+    end
+    entry.sortReason = reason
+end
+
+local EMPTY = {}
+
+---@param sorter DepthSorter
+---@param entry RenderEntry
+function occlusion.place(sorter, entry)
+    local z = entry.worldZ
+    local top = z + (entry.kind == "shadow" and 1 or entry.vessel.zHeight)
+    local support = entry.clusterId and sorter.clusterMax[entry.clusterId]
+    if support then
+        entry.effectiveSortY = support + layers.SUPPORT_BUMP_EPS
+        entry.sortReason = "support"
+    end
+    local width = sorter.compiled.tileWidth
+    local left = math.floor(entry.spriteLeft / width) + 1
+    local right = math.ceil(entry.spriteRight / width)
+    local floor, cover, front
+    for col = left, right do
+        for _, strip in ipairs(sorter.columns[col] or EMPTY) do
+            local run = strip[1].columnRun
+            local own = run.clusterId == entry.clusterId
+            if own or (run.elevation > z and run.bottom > entry.sortY) then
+                local first, last = overlappingTiles(strip, entry)
+                if first then
+                    if own then
+                        if not floor or before(floor, last) then
+                            floor = last
+                        end
+                    elseif entry.sortY <= run.top or top <= run.elevation then
+                        -- Ground actors can tuck behind the whole run. On a
+                        -- raised floor only the overlapping part may cover us.
+                        local limit = support and first or strip[1]
+                        if not cover or before(limit, cover) then
+                            cover = limit
+                        end
+                    elseif not front or before(front, last) then
+                        front = last
+                    end
+                end
+            end
+        end
+    end
+
+    entry.floorTile = floor
+    entry.coverTile = cover
+    if cover and not before(entry, cover) then
+        -- Keep foot order for actors behind the same cliff. When a stack
+        -- shares one primary key, the secondary key separates its rows.
+        if floor and floor.effectiveSortY == cover.effectiveSortY then
+            move(entry, cover.effectiveSortY, cover.depthSortY - EPS, "behind")
+        else
+            move(entry, cover.effectiveSortY - EPS, entry.sortY, "behind")
+        end
+        if before(entry, cover) then
+            entry.columnRun = cover.columnRun
+        else
+            entry.coverTile = nil
+            entry.sortReason = "floor"
+        end
+    elseif front and before(entry, front) then
+        move(entry, front.effectiveSortY, front.depthSortY + EPS, "front")
+        entry.columnRun = front.columnRun
+    end
+end
+
+local function overlap(a, b)
+    return a.spriteRight > b.spriteLeft
+        and a.spriteLeft < b.spriteRight
+        and a.spriteBottom > b.spriteTop
+        and a.spriteTop < b.spriteBottom
+end
+
+local function orderDeck(deck, entries)
+    local owner = deck.vessel
+    local p = owner.platform
+    local function onDeck(e, margin)
+        return math.abs(e.vessel.x - owner.x) <= p.width / 2 + margin
+            and math.abs(e.vessel.y - owner.y) <= p.height / 2 + margin
+    end
+    -- First settle the deck above everyone underneath it.
+    for _, e in ipairs(entries) do
+        if
+            not e.isPlatform
+            and e.worldZ < deck.worldZ
+            and before(deck, e)
+            and (onDeck(e, 0) or (e.sortY <= owner.y + p.height / 2 and overlap(e, deck)))
+        then
+            move(deck, e.effectiveSortY + EPS, deck.sortY, "over actor")
+        end
+    end
+    -- Then place riders and their shadows above the final deck position.
+    for _, e in ipairs(entries) do
+        if
+            not e.isPlatform
+            and e.worldZ >= deck.worldZ
+            and before(e, deck)
+            and (onDeck(e, layers.PLATFORM_DECK_MARGIN_PX) or overlap(e, deck))
+        then
+            move(e, deck.effectiveSortY + layers.SUPPORT_BUMP_EPS, e.sortY, "on deck")
+        end
+    end
+end
+
+local function byHeight(a, b)
+    if a.worldZ ~= b.worldZ then
+        return a.worldZ < b.worldZ
+    end
+    return a.drawId < b.drawId
+end
+
+local function byFeet(a, b)
+    if a.sortY ~= b.sortY then
+        return a.sortY < b.sortY
+    end
+    if a.typePriority ~= b.typePriority then
+        return a.typePriority < b.typePriority
+    end
+    return a.drawId < b.drawId
+end
+
+---@param entries RenderEntry[]
+function occlusion.resolve(entries)
+    local decks, bodies = {}, {}
+    for _, e in ipairs(entries) do
+        if e.isPlatform then
+            decks[#decks + 1] = e
+        elseif e.kind == "vessel" or e.kind == "overhang" then
+            bodies[#bodies + 1] = e
+        end
+    end
+    table.sort(decks, byHeight)
+    for _, deck in ipairs(decks) do
+        orderDeck(deck, entries)
+    end
+
+    table.sort(bodies, byFeet)
+    for i, back in ipairs(bodies) do
+        for j = i + 1, #bodies do
+            local front = bodies[j]
+            if
+                front.vessel ~= back.vessel
+                and front.worldZ >= back.worldZ
+                and overlap(back, front)
+                and before(front, back)
+            then
+                move(front, back.effectiveSortY, math.max(front.depthSortY, back.depthSortY + EPS), "overlap")
+            end
+        end
+    end
+
+    for _, e in ipairs(entries) do
+        local owner = e.ownerEntry
+        if owner and before(owner, e) then
+            e.effectiveSortY, e.depthSortY = owner.effectiveSortY, owner.depthSortY
+        end
+    end
+end
+
+return occlusion

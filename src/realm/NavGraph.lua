@@ -7,14 +7,12 @@
 
 ---@class NavNode
 ---@field id integer 1-based node index.
----@field key integer Deterministic integer cell+apex key.
 ---@field col integer 1-based column.
 ---@field row integer 1-based row.
 ---@field apex integer Surface height in `TILE_Z` steps.
 ---@field elevation number Surface elevation in pixels (`apex * TILE_Z`).
 ---@field x number Ground-plane cell center X in pixels.
 ---@field y number Ground-plane cell center Y in pixels.
----@field isPlatform boolean True when node represents a runtime platform deck.
 ---@field edges {to: NavNode, cost: number, kind: "walk"|"step"|"drop"}[]
 
 ---@class NavWaypoint
@@ -43,7 +41,6 @@ NavGraph.__index = NavGraph
 local MIN_HEADROOM_PX = 16
 local MAX_DROP_PX = 32
 local MAX_EXPANSIONS = 2000
-local DIAG_SQRT2 = math.sqrt(2)
 local STEP_COST_MULT = 1.15
 local DROP_COST_MULT = 1.35
 
@@ -60,17 +57,6 @@ local DIAG_DIRS = {
     { -1, 1 },
     { -1, -1 },
 }
-
----Compute a deterministic integer key for `(col, row, apex)`.
----@param col integer
----@param row integer
----@param apex integer
----@param width integer
----@param height integer
----@return integer
-local function makeNodeKey(col, row, apex, width, height)
-    return (apex * (height + 2) + row) * (width + 2) + col
-end
 
 ---Push `(nodeId, fScore)` onto a parallel-array binary min-heap.
 ---Storing `f` per entry prevents later score decreases from corrupting older entries still in the heap.
@@ -140,36 +126,6 @@ local function heapPop(heapIds, heapFs)
         idx = smallest
     end
     return topId, topF
-end
-
----Check whether `(px, py)` at height `elev` has at least `MIN_HEADROOM_PX` of clearance under blocks and platforms.
----@param cell MapCell
----@param platforms PlatformRecord[]
----@param px number
----@param py number
----@param elev number
----@return boolean
-local function hasHeadroom(cell, platforms, px, py, elev)
-    local headTop = elev + MIN_HEADROOM_PX
-    local layers = cell.layers
-    for i = 1, #layers do
-        local basePx = Height.toPixels(layers[i].bottom)
-        local topPx = Height.toPixels(layers[i].top)
-        if basePx < headTop and topPx > elev then
-            return false
-        end
-    end
-
-    for i = 1, #platforms do
-        local plat = platforms[i]
-        if px >= plat.left and px < plat.right and py >= plat.top and py < plat.bottom then
-            if plat.underside > elev and plat.underside < headTop then
-                return false
-            end
-        end
-    end
-
-    return true
 end
 
 ---Check whether cell center `(px, py)` at `[elev, elev + MIN_HEADROOM_PX)` is blocked by a static barrier or solid Husk.
@@ -251,7 +207,6 @@ function NavGraph:build()
     local height = mapData.height
     local tileW = mapData.tileWidth
     local tileH = mapData.tileHeight
-    local platforms = mapQuery:getPlatforms()
     local barriers = (mapData.spawns and mapData.spawns.barriers) or {}
 
     local solidHusks = {}
@@ -284,117 +239,85 @@ function NavGraph:build()
 
     local nodes = {}
     local nodesByCell = {}
-    local hasGround = mapData.groundBlock ~= nil and mapData.groundBlock ~= "none"
-
     for r = 1, height do
-        local cellRow = mapData.matrix[r]
-        local nodeRow = {}
-        nodesByCell[r] = nodeRow
-        local cy = (r - 0.5) * tileH
-
+        nodesByCell[r] = {}
+        local y = (r - 0.5) * tileH
         for c = 1, width do
-            local cell = cellRow[c]
-            local cx = (c - 0.5) * tileW
-            local candidates = {}
-            local candidateFlags = {}
-
-            if hasGround then
-                candidates[0] = true
-            end
-            local layers = cell.layers
-            for li = 1, #layers do
-                candidates[layers[li].top] = true
-            end
-            for pi = 1, #platforms do
-                local plat = platforms[pi]
-                if cx >= plat.left and cx < plat.right and cy >= plat.top and cy < plat.bottom then
-                    local platApex = Height.fromPixels(plat.elevation)
-                    candidates[platApex] = true
-                    candidateFlags[platApex] = true
-                end
-            end
-
-            local candidateApexes = {}
-            for apex in pairs(candidates) do
-                candidateApexes[#candidateApexes + 1] = apex
-            end
-            table.sort(candidateApexes)
-
-            local colNodes = nil
-            for ci = 1, #candidateApexes do
-                local apex = candidateApexes[ci]
-                local elev = Height.toPixels(apex)
+            local x = (c - 0.5) * tileW
+            -- Walk down through all supports, including decks and the floor beneath them.
+            local elev = mapQuery:surfaceAtPoint(x, y, math.huge)
+            while elev do
+                local ceiling, inside = mapQuery:ceilingAt(x, y, elev)
                 if
-                    hasHeadroom(cell, platforms, cx, cy, elev)
-                    and not isBlockedByStaticObstacle(cx, cy, elev, barriers, solidHusks)
+                    not inside
+                    and ceiling >= elev + MIN_HEADROOM_PX
+                    and not isBlockedByStaticObstacle(x, y, elev, barriers, solidHusks)
                 then
-                    local id = #nodes + 1
+                    local apex = Height.fromPixels(elev)
                     local node = {
-                        id = id,
-                        key = makeNodeKey(c, r, apex, width, height),
+                        id = #nodes + 1,
                         col = c,
                         row = r,
                         apex = apex,
                         elevation = elev,
-                        x = cx,
-                        y = cy,
-                        isPlatform = candidateFlags[apex] == true,
+                        x = x,
+                        y = y,
                         edges = {},
                     }
-                    nodes[id] = node
-                    if not colNodes then
-                        colNodes = {}
-                        nodeRow[c] = colNodes
-                    end
-                    colNodes[apex] = node
+                    nodes[node.id] = node
+                    nodesByCell[r][c] = nodesByCell[r][c] or {}
+                    nodesByCell[r][c][apex] = node
                 end
+                if elev == 0 then
+                    break
+                end
+                elev = mapQuery:surfaceAtPoint(x, y, elev - 1)
             end
         end
     end
 
-    -- Connect 4-way walk/step/drop edges and 4-way diagonal walk edges (no corner cutting).
-    for i = 1, #nodes do
-        local a = nodes[i]
-        local edges = a.edges
-        local c, r, apexA, elevA = a.col, a.row, a.apex, a.elevation
+    -- Pick the same landing as the feet before checking obstacles. An
+    -- occupied deck must not become a shortcut to the floor below it.
+    local function landing(a, c, r)
+        local column = nodesByCell[r] and nodesByCell[r][c]
+        if not column then
+            return nil
+        end
+        local x, y = (c - 0.5) * tileW, (r - 0.5) * tileH
+        local z = mapQuery:surfaceAtPoint(x, y, a.elevation + STEP_UP, a.elevation)
+        if not z or a.elevation - z > MAX_DROP_PX then
+            return nil
+        end
+        if z < a.elevation and mapQuery:ceilingAt(x, y, z) < a.elevation + MIN_HEADROOM_PX then
+            return nil
+        end
+        return column[Height.fromPixels(z)]
+    end
 
-        for di = 1, 4 do
-            local nc = c + ORTHO_DIRS[di][1]
-            local nr = r + ORTHO_DIRS[di][2]
-            local nCol = nodesByCell[nr] and nodesByCell[nr][nc]
-            if nCol then
-                local neighborApexes = {}
-                for apexB in pairs(nCol) do
-                    neighborApexes[#neighborApexes + 1] = apexB
+    local diagonalCost = math.sqrt(tileW * tileW + tileH * tileH)
+    for _, a in ipairs(nodes) do
+        local c, r, edges = a.col, a.row, a.edges
+        for _, dir in ipairs(ORTHO_DIRS) do
+            local b = landing(a, c + dir[1], r + dir[2])
+            if b then
+                local cost = dir[1] == 0 and tileH or tileW
+                local delta = b.elevation - a.elevation
+                local kind = "walk"
+                if delta > 0 then
+                    kind, cost = "step", cost * STEP_COST_MULT
+                elseif delta < 0 then
+                    kind, cost = "drop", cost * DROP_COST_MULT - delta * 0.25
                 end
-                table.sort(neighborApexes)
-                for ni = 1, #neighborApexes do
-                    local b = nCol[neighborApexes[ni]]
-                    local deltaPx = b.elevation - elevA
-                    if deltaPx == 0 then
-                        edges[#edges + 1] = { to = b, cost = tileW, kind = "walk" }
-                    elseif deltaPx > 0 and deltaPx <= STEP_UP then
-                        edges[#edges + 1] = { to = b, cost = tileW * STEP_COST_MULT, kind = "step" }
-                    elseif deltaPx < 0 and deltaPx >= -MAX_DROP_PX then
-                        edges[#edges + 1] = {
-                            to = b,
-                            cost = tileW * DROP_COST_MULT + math.abs(deltaPx) * 0.25,
-                            kind = "drop",
-                        }
-                    end
-                end
+                edges[#edges + 1] = { to = b, cost = cost, kind = kind }
             end
         end
-
-        for di = 1, 4 do
-            local dc, dr = DIAG_DIRS[di][1], DIAG_DIRS[di][2]
-            local nc, nr = c + dc, r + dr
-            local diagNode = nodesByCell[nr] and nodesByCell[nr][nc] and nodesByCell[nr][nc][apexA]
-            if diagNode then
-                local sideX = nodesByCell[r] and nodesByCell[r][nc] and nodesByCell[r][nc][apexA]
-                local sideY = nodesByCell[nr] and nodesByCell[nr][c] and nodesByCell[nr][c][apexA]
-                if sideX and sideY then
-                    edges[#edges + 1] = { to = diagNode, cost = tileW * DIAG_SQRT2, kind = "walk" }
+        for _, dir in ipairs(DIAG_DIRS) do
+            local nc, nr = c + dir[1], r + dir[2]
+            local b = landing(a, nc, nr)
+            if b and b.apex == a.apex then
+                local sideX, sideY = landing(a, nc, r), landing(a, c, nr)
+                if sideX and sideY and sideX.apex == a.apex and sideY.apex == a.apex then
+                    edges[#edges + 1] = { to = b, cost = diagonalCost, kind = "walk" }
                 end
             end
         end
@@ -496,34 +419,26 @@ function NavGraph:isWalkableLine(startX, startY, startElev, endX, endY, endElev)
 
     local stepSize = math.min(self.tileWidth, self.tileHeight) * 0.5
     local steps = math.max(1, math.ceil(dist / stepSize))
-    local curElev = startNode.elevation
-
+    local current = startNode
     for i = 1, steps do
         local t = i / steps
-        local sx = startX + dx * t
-        local sy = startY + dy * t
-        local col, row = self.mapQuery:worldToCell(sx, sy)
-        local colNodes = self.nodesByCell[row] and self.nodesByCell[row][col]
-        if not colNodes then
-            return false
-        end
-
-        local bestNode = nil
-        local bestDz = math.huge
-        for _, node in pairs(colNodes) do
-            local dz = math.abs(node.elevation - curElev)
-            if dz <= STEP_UP and dz < bestDz then
-                bestDz = dz
-                bestNode = node
+        local col, row = self:worldToCell(startX + dx * t, startY + dy * t)
+        if col ~= current.col or row ~= current.row then
+            local nextNode
+            for _, edge in ipairs(current.edges) do
+                local node = edge.to
+                if node.col == col and node.row == row and math.abs(node.elevation - current.elevation) <= STEP_UP then
+                    nextNode = node
+                    break
+                end
             end
+            if not nextNode then
+                return false
+            end
+            current = nextNode
         end
-        if not bestNode then
-            return false
-        end
-        curElev = bestNode.elevation
     end
-
-    return math.abs(curElev - goalNode.elevation) <= STEP_UP
+    return current == goalNode
 end
 
 ---Solve a height-aware path from `(startX, startY, startElev)` to `(goalX, goalY, goalElev)` using bounded A*.
@@ -577,8 +492,8 @@ function NavGraph:findPath(startX, startY, startElev, goalX, goalY, goalElev, op
     local function heuristic(node)
         local dx = goalNode.x - node.x
         local dy = goalNode.y - node.y
-        local dz = math.abs(goalNode.elevation - node.elevation)
-        return math.sqrt(dx * dx + dy * dy) + dz * 0.5
+        -- Every edge costs at least its planar length, even on stairs.
+        return math.sqrt(dx * dx + dy * dy)
     end
 
     local startF = heuristic(startNode)

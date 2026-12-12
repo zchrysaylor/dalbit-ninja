@@ -1,6 +1,8 @@
 ---Shared autotile classification rules used by both the map tile builder and editor previews.
 ---Keeping all cap, wall, and dual-grid terrain bitmask rules here guarantees preview == commit.
 
+local grid = require("src.tilemap.grid")
+
 ---@class tileRules
 local tileRules = {}
 
@@ -45,15 +47,6 @@ tileRules.TERRAIN_MASK_NAMES = {
     [15] = "groundX",
 }
 
----Return true if `(col, row)` is present in a sparse `[row][col]` boolean lookup.
----@param lookup table<integer, table<integer, boolean>>
----@param col integer
----@param row integer
----@return boolean
-function tileRules.inLookup(lookup, col, row)
-    return lookup[row] ~= nil and lookup[row][col] == true
-end
-
 ---Choose the stage-1/stage-2 cap tile ID for cell `(c, r)` inside `capLookup`.
 ---Resolves concave inner corners (`capXcNW/NE/SW/SE`) when all 4 cardinal neighbors are present
 ---and a diagonal neighbor is missing.
@@ -61,17 +54,30 @@ end
 ---@param capSet TileAtlasSet
 ---@param c integer
 ---@param r integer
----@param mask integer 4-bit cardinal mask (N=1, E=2, S=4, W=8).
+---@param southLip? boolean A synthetic south lip extends this cap.
 ---@return string
-function tileRules.classifyCapTile(capLookup, capSet, c, r, mask)
+function tileRules.classifyCapTile(capLookup, capSet, c, r, southLip)
+    local mask = 0
+    if grid.contains(capLookup, c, r - 1) then
+        mask = mask + 1
+    end
+    if grid.contains(capLookup, c + 1, r) then
+        mask = mask + 2
+    end
+    if southLip or grid.contains(capLookup, c, r + 1) then
+        mask = mask + 4
+    end
+    if grid.contains(capLookup, c - 1, r) then
+        mask = mask + 8
+    end
     if mask == 15 then
-        if not tileRules.inLookup(capLookup, c - 1, r - 1) and capSet.quads.capXcNW then
+        if not grid.contains(capLookup, c - 1, r - 1) and capSet.quads.capXcNW then
             return "capXcNW"
-        elseif not tileRules.inLookup(capLookup, c + 1, r - 1) and capSet.quads.capXcNE then
+        elseif not grid.contains(capLookup, c + 1, r - 1) and capSet.quads.capXcNE then
             return "capXcNE"
-        elseif not tileRules.inLookup(capLookup, c - 1, r + 1) and capSet.quads.capXcSW then
+        elseif not grid.contains(capLookup, c - 1, r + 1) and capSet.quads.capXcSW then
             return "capXcSW"
-        elseif not tileRules.inLookup(capLookup, c + 1, r + 1) and capSet.quads.capXcSE then
+        elseif not grid.contains(capLookup, c + 1, r + 1) and capSet.quads.capXcSE then
             return "capXcSE"
         end
     end

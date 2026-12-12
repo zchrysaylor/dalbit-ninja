@@ -46,6 +46,20 @@ local function makeKeyComparator(keyOrder)
     end
 end
 
+local keywords = {}
+local reserved =
+    "and break do else elseif end false for function goto if in local nil not or repeat return then true until while"
+for word in reserved:gmatch("%S+") do
+    keywords[word] = true
+end
+
+local function formatKey(k)
+    if type(k) == "string" and k:match("^[%a_][%w_]*$") and not keywords[k] then
+        return k
+    end
+    return "[" .. formatScalar(k) .. "]"
+end
+
 ---Format a flat scalar-only record onto one compact line.
 ---@param tbl table
 ---@param compareKeys fun(a: any, b: any): boolean
@@ -65,7 +79,7 @@ local function tryFormatFlatRecord(tbl, compareKeys)
     local parts = {}
     for i = 1, #keys do
         local k = keys[i]
-        parts[i] = k .. " = " .. formatScalar(tbl[k])
+        parts[i] = formatKey(k) .. " = " .. formatScalar(tbl[k])
     end
     return true, "{ " .. table.concat(parts, ", ") .. " }"
 end
@@ -116,8 +130,7 @@ local function formatValue(value, indent, compareKeys)
     local lines = { "{" }
     for i = 1, #keys do
         local k = keys[i]
-        local keyStr = type(k) == "string" and k:match("^[%a_][%w_]*$") and k or ("[" .. formatScalar(k) .. "]")
-        lines[#lines + 1] = nextIndent .. keyStr .. " = " .. formatValue(value[k], nextIndent, compareKeys) .. ","
+        lines[#lines + 1] = nextIndent .. formatKey(k) .. " = " .. formatValue(value[k], nextIndent, compareKeys) .. ","
     end
     lines[#lines + 1] = indent .. "}"
     return table.concat(lines, "\n")

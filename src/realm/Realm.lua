@@ -1,4 +1,4 @@
-local drawLayers = require("src.realm.drawLayers")
+local drawLayers = require("src.tilemap.drawLayers")
 
 ---@class Realm
 ---@field bgColor number[] Background color of empty tiles (from `mapData.properties.bgColor` or black default).
@@ -22,7 +22,7 @@ local drawLayers = require("src.realm.drawLayers")
 ---@field editorGhost Vessel? Optional inert preview Vessel included in Pass 2 when editing.
 ---@field editorGhostAlpha number Opacity used for `editorGhost`.
 ---@field renderGroups RenderGroup[] Reused draw-group list passed to `TileRenderer:draw`.
----@field rangedTargetGroups Vessel[][] Reused candidate target list passed to `Height.resolveRangedAim`.
+---@field rangedTargetGroups Vessel[][] Reused candidate target list passed to `RangedAim.resolve`.
 ---@field heraldGroup HeraldMuster Realm-scoped event subscriptions.
 ---@field hitstopTimer number Seconds left of the post-hit freeze; the world does not advance meanwhile.
 local Realm = {}
@@ -35,25 +35,6 @@ local PRIORITY = drawLayers.PRIORITY
 local IMPACT_SHAKE_DURATION = 0.1
 local IMPACT_SHAKE_INTENSITY = 1
 local IMPACT_SHAKE_SPEED = 0.02
-
----Return true when two authored spawn point arrays have identical `(id, x, y, apex)` entries.
----@param a SpawnPointSpec[]?
----@param b SpawnPointSpec[]?
----@return boolean
-local function spawnPointListsEqual(a, b)
-    local lenA = a and #a or 0
-    local lenB = b and #b or 0
-    if lenA ~= lenB then
-        return false
-    end
-    for i = 1, lenA do
-        local ea, eb = a[i], b[i]
-        if ea.id ~= eb.id or ea.x ~= eb.x or ea.y ~= eb.y or (ea.apex or 0) ~= (eb.apex or 0) then
-            return false
-        end
-    end
-    return true
-end
 
 ---Build the `SoulSpawnContext` passed to `SoulSpawner.spawn` for this Realm.
 ---@return SoulSpawnContext
@@ -162,82 +143,77 @@ function Realm:collectPlatforms()
     return platforms
 end
 
----Sync active platform decks onto `self.mapQuery`, rebind `self.navGraph`,
----and optionally refresh `SurfaceMask` without recompiling static map tiles.
----@param rebuildMask boolean
----@return PlatformRecord[] platforms
-function Realm:syncPlatforms(rebuildMask)
-    local platforms = self:collectPlatforms()
-    if self.mapQuery then
-        self.mapQuery:setPlatforms(platforms)
-    end
-    self.navGraph:bind(self.mapQuery, self.husks)
-    if rebuildMask and self.tileRenderer then
-        self.tileRenderer:rebuildSurfaceMask(platforms)
-    end
-    return platforms
-end
-
----Rebuild live husks and souls from `self.mapData.spawns` so live entities stay in sync with authored records.
----@param rebuildMask? boolean Rebuild `SurfaceMask` immediately (defaults to true; pass false when `rebuildMap` follows).
----@return nil
-function Realm:syncSpawnsFromMapData(rebuildMask)
-    assert(self.mapData, "Realm:syncSpawnsFromMapData requires a loaded MapData")
-
-    SoulSpawner.destroyAll(self.souls)
-    self.souls = {}
-    HuskSpawner.destroyAll(self.husks)
-    self.husks = {}
-
-    local spawns = self.mapData.spawns
-    local soulCtx = self:getSoulSpawnContext()
-    for i = 1, #spawns.souls do
-        local soul = SoulSpawner.spawn(soulCtx, spawns.souls[i])
-        if soul then
-            self.souls[#self.souls + 1] = soul
+local function spawnAll(spawner, context, records)
+    local list = {}
+    for _, record in ipairs(records) do
+        local vessel = spawner.spawn(context, record)
+        if vessel then
+            list[#list + 1] = vessel
         end
     end
-    for i = 1, #spawns.husks do
-        local husk = HuskSpawner.spawn(self.physics, spawns.husks[i])
-        if husk then
-            self.husks[#self.husks + 1] = husk
-        end
-    end
-
-    self:syncPlatforms(rebuildMask ~= false)
-
-    for i = 1, #self.husks do
-        self:refreshVesselSupport(self.husks[i])
-    end
-    for i = 1, #self.souls do
-        self:refreshVesselSupport(self.souls[i])
-    end
-
-    self:refreshMapDirty()
+    return list
 end
 
----Replace `self.mapData` (e.g. from editor undo/redo or scenario setup), re-sync authored spawns only
----when spawn records actually changed, and rebuild compiled geometry/batches once.
----@param newMapData MapData
----@param opts? {markClean?: boolean}
----@return nil
-function Realm:replaceMapData(newMapData, opts)
-    local prevMap = self.mapData
-    local spawnsChanged = not prevMap
-        or not spawnPointListsEqual(prevMap.spawns.husks, newMapData.spawns.husks)
-        or not spawnPointListsEqual(prevMap.spawns.souls, newMapData.spawns.souls)
-
-    self.mapData = newMapData
-    self.bgColor = (newMapData.properties and newMapData.properties.bgColor) or DEFAULT_BG_COLOR
-
-    if spawnsChanged then
-        self:syncSpawnsFromMapData(false)
-    end
+---Full room installation. Edits and undo use refreshEdit below.
+function Realm:replaceMapData(map, opts)
+    self:destroyAll()
+    self.mapData = map
+    self.bgColor = map.properties.bgColor or DEFAULT_BG_COLOR
+    local spawns = map.spawns
+    self.walls = spawnAll(WallSpawner, self.physics, spawns.barriers)
+    self.warps = spawnAll(WarpSpawner, self.physics, spawns.warps)
+    self.souls = spawnAll(SoulSpawner, self:getSoulSpawnContext(), spawns.souls)
+    self.husks = spawnAll(HuskSpawner, self.physics, spawns.husks)
     self:rebuildMap()
-
     if opts and opts.markClean then
         self:markMapClean()
     end
+end
+
+local function refreshFooting(realm)
+    Height.updateFooting(realm.player, realm.mapQuery)
+    for _, soul in ipairs(realm.souls) do
+        Height.updateFooting(soul, realm.mapQuery)
+    end
+    for _, projectile in ipairs(realm.projectiles) do
+        ProjectileFlight.updateSurface(projectile, realm.mapQuery)
+    end
+end
+
+---Apply the same invalidation rules to a stroke, its undo and its redo.
+---@param tool EditorTool
+function Realm:refreshEdit(tool)
+    if tool == "block" then
+        self:rebuildMap()
+        return
+    end
+
+    local map = self.mapData
+    self.mapQuery.mapData = map
+    if tool == "terrain" or tool == "sticker" then
+        MapCompiler.refreshOverlay(map, self.compiledMap, tool)
+        self.tileRenderer:refreshOverlay(tool)
+    elseif tool == "soul" then
+        SoulSpawner.destroyAll(self.souls)
+        self.souls = spawnAll(SoulSpawner, self:getSoulSpawnContext(), map.spawns.souls)
+        for _, soul in ipairs(self.souls) do
+            Height.updateFooting(soul, self.mapQuery)
+        end
+    elseif tool == "husk" then
+        HuskSpawner.destroyAll(self.husks)
+        self.husks = spawnAll(HuskSpawner, self.physics, map.spawns.husks)
+        for _, husk in ipairs(self.husks) do
+            self:refreshVesselSupport(husk)
+        end
+        self.navGraph:bind(self.mapQuery, self.husks)
+        local decks = self:collectPlatforms()
+        if #decks > 0 or #self.mapQuery:getPlatforms() > 0 then
+            self.mapQuery:setPlatforms(decks)
+            self.tileRenderer:rebuildSurfaceMask(decks)
+            refreshFooting(self)
+        end
+    end
+    self:refreshMapDirty()
 end
 
 ---Compile `self.mapData`, build `self.mapQuery`, rebuild z-ranged block colliders and static render batches,
@@ -261,18 +237,13 @@ function Realm:rebuildMap()
     self.tileRenderer:build(compiled, self.mapData.groundBlock, platforms)
 
     Height.liftEnclosedVessel(self.player, self.mapQuery)
-    Height.updateFooting(self.player, self.mapQuery)
-    for i = 1, #self.souls do
-        Height.liftEnclosedVessel(self.souls[i], self.mapQuery)
-        Height.updateFooting(self.souls[i], self.mapQuery)
+    for _, soul in ipairs(self.souls) do
+        Height.liftEnclosedVessel(soul, self.mapQuery)
     end
-    for i = 1, #self.husks do
-        self:refreshVesselSupport(self.husks[i])
+    for _, husk in ipairs(self.husks) do
+        self:refreshVesselSupport(husk)
     end
-    for i = 1, #self.projectiles do
-        Height.updateProjectileSurface(self.projectiles[i], self.mapQuery)
-    end
-
+    refreshFooting(self)
     self:refreshMapDirty()
 end
 
@@ -285,38 +256,10 @@ end
 ---@param destApex? integer Player spawn surface height in `TILE_Z` steps (optional)
 ---@return nil
 function Realm:loadMap(mapName, destX, destY, destApex)
-    self:destroyAll()
-
-    -- TODO: capture loaded map for save state
-    -- loadedMap = mapName
-
-    self.mapData = MapData.load(mapName)
-    self.bgColor = (self.mapData.properties and self.mapData.properties.bgColor) or DEFAULT_BG_COLOR
-
-    local spawns = self.mapData.spawns
-    for i = 1, #spawns.barriers do
-        self.walls[#self.walls + 1] = WallSpawner.spawn(self.physics, spawns.barriers[i])
-    end
-    for i = 1, #spawns.warps do
-        self.warps[#self.warps + 1] = WarpSpawner.spawn(self.physics, spawns.warps[i])
-    end
-    local soulCtx = self:getSoulSpawnContext()
-    for i = 1, #spawns.souls do
-        local soul = SoulSpawner.spawn(soulCtx, spawns.souls[i])
-        if soul then
-            self.souls[#self.souls + 1] = soul
-        end
-    end
-    for i = 1, #spawns.husks do
-        local husk = HuskSpawner.spawn(self.physics, spawns.husks[i])
-        if husk then
-            self.husks[#self.husks + 1] = husk
-        end
-    end
-
-    local spawnX = destX or self.mapData.defaultSpawn.x
-    local spawnY = destY or self.mapData.defaultSpawn.y
-    local spawnApex = destApex or ((destX and destY) and 0 or (self.mapData.defaultSpawn.apex or 0))
+    local map = MapData.load(mapName)
+    local spawnX = destX or map.defaultSpawn.x
+    local spawnY = destY or map.defaultSpawn.y
+    local spawnApex = destApex or ((destX and destY) and 0 or (map.defaultSpawn.apex or 0))
     self.player:setPosition(spawnX, spawnY)
     self.player:syncPosition()
     self.player.elevation = Height.toPixels(spawnApex)
@@ -328,8 +271,7 @@ function Realm:loadMap(mapName, destX, destY, destApex)
     self.player:setLinearVelocity(0, 0)
     self.player:changeState(PlayerIdleState.STATE_NAME)
 
-    self:rebuildMap()
-    self:markMapClean()
+    self:replaceMapData(map, { markClean = true })
     Lens.snapTo(self.player, self.mapQuery)
 end
 
@@ -357,16 +299,7 @@ function Realm:resolveRangedAim(shooter, mouseX, mouseY, launchOffsetZ, fallback
     local groups = self.rangedTargetGroups
     groups[1] = self.souls
     groups[2] = self.husks
-    return Height.resolveRangedAim(
-        shooter,
-        mouseX,
-        mouseY,
-        self.mapQuery,
-        groups,
-        launchOffsetZ,
-        fallbackDirX,
-        fallbackDirY
-    )
+    return RangedAim.resolve(shooter, mouseX, mouseY, self.mapQuery, groups, launchOffsetZ, fallbackDirX, fallbackDirY)
 end
 
 ---Spawn and register a projectile in this realm.
@@ -375,7 +308,7 @@ end
 function Realm:fireProjectile(projectileDef)
     local spawnedProjectile = ProjectileSpawner.spawn(self.physics, projectileDef, self.mapQuery)
     if spawnedProjectile then
-        Height.updateProjectileSurface(spawnedProjectile, self.mapQuery)
+        ProjectileFlight.updateSurface(spawnedProjectile, self.mapQuery)
         table.insert(self.projectiles, spawnedProjectile)
     end
 end
@@ -458,7 +391,7 @@ function Realm:update(dt)
 
     for _, projectile in pairs(self.projectiles) do
         projectile:syncPosition()
-        Height.updateProjectileSurface(projectile, mapQuery)
+        ProjectileFlight.updateSurface(projectile, mapQuery)
     end
 
     -- Apply hitbox/hurtbox overlaps recorded during the physics step, after positions are synced

@@ -306,4 +306,51 @@ return function(s)
     local sameOccupancy, occReason = mapData:hasSameOccupancy(reloadedData)
     s.expect(sameOccupancy, "load -> pack -> reload preserves identical occupancy: " .. tostring(occReason))
     s.expect(reloadedData:serialize() == serialized1, "serialization is deterministic across reload")
+
+    -- A long, taller neighbor used to pull the player behind their own floor.
+    realm:replaceMapData(MapData.new({
+        version = 1,
+        width = 40,
+        height = 18,
+        blocks = {
+            { type = "clay", x = 5, y = 3, xSpan = 4, ySpan = 8, zSpan = 1 },
+            { type = "stone", x = 9, y = 3, xSpan = 4, ySpan = 8, zSpan = 4 },
+        },
+        stickers = { { sprite = "flowers", x = 120, y = 120, apex = 1 } },
+        spawns = { husks = { { id = "pointChest", x = 600, y = 112 } } },
+    }))
+    s.place(player, 122, 120)
+    player.elevation = 8
+    Height.updateFooting(player, realm.mapQuery)
+    Lens.snapTo(player, realm.mapQuery)
+    s.wait(3)
+    local floor, decal, cliff
+    local entries = renderer:getMergedEntries()
+    for i, e in ipairs(entries) do
+        if e.tileId == "flowers" then
+            decal = i
+        elseif e.x == 112 and e.y == 104 then
+            floor = i
+        end
+        if e.x == 128 and e.y == 96 then
+            cliff = i
+        end
+    end
+    local body = findMergedIndex("vessel", player)
+    local shadow = findMergedIndex("shadow", player)
+    s.expect(
+        floor and shadow and body and cliff and floor < shadow and shadow < body and body < cliff,
+        "player and shadow stay above their own floor and behind the overlapping stone"
+    )
+    s.expect(decal and floor < decal and decal < shadow, "stickers stay on the floor under the shadow")
+    s.screenshot("adjacent-cliffs")
+    s.wait()
+    local culled = renderPixels(true, true)
+    s.expect(not findMergedIndex("vessel", realm.husks[1]), "offscreen chest skipped before sorting")
+    local full = renderPixels(false, true)
+    s.expect(
+        findMergedIndex("vessel", realm.husks[1]) ~= nil and full == culled,
+        "offscreen actor culling preserves every pixel"
+    )
+    renderer:setCullingEnabled(true)
 end

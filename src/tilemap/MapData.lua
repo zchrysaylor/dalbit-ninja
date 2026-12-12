@@ -3,6 +3,8 @@
 ---optional flat height-0/overhead layers, stickers, authored spawn records, and room properties.
 ---Pure saved/authored state only: compiled geometry and runtime platforms live in `MapQuery`.
 
+local grid = require("src.tilemap.grid")
+local terrain = require("src.tilemap.terrain")
 local serialize = require("src.engine.serialize")
 
 ---@class BlockSpec
@@ -22,6 +24,7 @@ local serialize = require("src.engine.serialize")
 ---@field variant integer 1-based material variant.
 
 ---@class MapCell
+---@field floorTile? boolean An explicit height-zero tile exists here.
 ---@field apex integer Highest `top` across `layers`, or 0 when empty.
 ---@field layers BlockLayer[] Non-overlapping vertical intervals sorted ascending by `bottom`.
 
@@ -125,16 +128,7 @@ MapData.__index = MapData
 
 local DEFAULT_TILE_SIZE = 16
 
----Ordered dual-grid terrain paint layers drawn from bottom to top on a receiving surface.
----@type string[]
-MapData.TERRAIN_LAYERS = { "floor", "grit", "turf", "accent" }
-
-local TERRAIN_LAYER_ORDER = {
-    floor = 1,
-    grit = 2,
-    turf = 3,
-    accent = 4,
-}
+MapData.TERRAIN_LAYERS = terrain.layers
 
 local PREFERRED_KEY_ORDER = {
     version = 1,
@@ -186,18 +180,6 @@ local PREFERRED_KEY_ORDER = {
 ---@return boolean
 local function intervalsOverlap(b1, t1, b2, t2)
     return b1 < t2 and t1 > b2
-end
-
----Sort integer keys of a table ascending and return them in an array.
----@param tbl table<integer, any>
----@return integer[]
-local function sortedIntKeys(tbl)
-    local keys = {}
-    for k in pairs(tbl) do
-        keys[#keys + 1] = k
-    end
-    table.sort(keys)
-    return keys
 end
 
 ---Recursively copy a plain data value (tables and scalars) for map metadata isolation.
@@ -267,66 +249,6 @@ local function copySpawnsSection(spawns)
     }
 end
 
----Greedily pack a sparse boolean `[row][col] = true` lookup into non-overlapping rectangles.
----Deterministic: scans rows ascending, columns ascending, extending right then down.
----@param lookup table<integer, table<integer, boolean>>
----@return PackedRect[]
-function MapData.packRectangles(lookup)
-    local visited = {}
-    local rects = {}
-    local rows = sortedIntKeys(lookup)
-
-    for ri = 1, #rows do
-        local r = rows[ri]
-        local cols = sortedIntKeys(lookup[r])
-        for ci = 1, #cols do
-            local c = cols[ci]
-            if not (visited[r] and visited[r][c]) then
-                local cEnd = c
-                while lookup[r][cEnd + 1] and not (visited[r] and visited[r][cEnd + 1]) do
-                    cEnd = cEnd + 1
-                end
-
-                local rEnd = r
-                while true do
-                    local nextR = rEnd + 1
-                    local nextRow = lookup[nextR]
-                    if not nextRow then
-                        break
-                    end
-                    local canExtend = true
-                    for cc = c, cEnd do
-                        if not nextRow[cc] or (visited[nextR] and visited[nextR][cc]) then
-                            canExtend = false
-                            break
-                        end
-                    end
-                    if not canExtend then
-                        break
-                    end
-                    rEnd = nextR
-                end
-
-                for rr = r, rEnd do
-                    visited[rr] = visited[rr] or {}
-                    for cc = c, cEnd do
-                        visited[rr][cc] = true
-                    end
-                end
-
-                rects[#rects + 1] = {
-                    x = c,
-                    y = r,
-                    xSpan = cEnd - c + 1,
-                    ySpan = rEnd - r + 1,
-                }
-            end
-        end
-    end
-
-    return rects
-end
-
 ---Recompute `self.maxApex` across the entire cell matrix.
 ---@return nil
 function MapData:recomputeMaxApex()
@@ -358,172 +280,19 @@ function MapData:inVertexBounds(vx, vy)
     return vx >= 1 and vx <= self.width + 1 and vy >= 1 and vy <= self.height + 1
 end
 
----Return the terrain type painted at vertex `(vx, vy)` on `(z, layer)`, or nil if unpainted.
----@param vx integer
----@param vy integer
----@param z? integer Defaults to 0.
----@param layer? string Defaults to `"floor"`.
----@return string?
+---An indoor room has a floor only where the author placed ground tiles.
+function MapData:hasGround(col, row)
+    local cell = self:getCell(col, row)
+    return cell ~= nil and (self.groundBlock ~= "none" or cell.floorTile == true)
+end
+
 function MapData:getTerrainVertex(vx, vy, z, layer)
-    local byZ = self.terrain[z or 0]
-    local byLayer = byZ and byZ[layer or "floor"]
-    local byVy = byLayer and byLayer[vy]
-    return byVy and byVy[vx] or nil
+    return terrain.get(self.terrain, vx, vy, z or 0, layer or "floor")
 end
 
----Set (or clear with `nil`) the terrain type at vertex `(vx, vy)` on `(z, layer)`.
----Prunes empty intermediate subtables and returns whether the vertex changed.
----@param vx integer
----@param vy integer
----@param z integer
----@param layer string
----@param terrainType? string
----@return boolean changed
-function MapData:setTerrainVertex(vx, vy, z, layer, terrainType)
-    assert(
-        self:inVertexBounds(vx, vy),
-        string.format(
-            "Terrain vertex (%d, %d) is outside vertex bounds (%dx%d)",
-            vx,
-            vy,
-            self.width + 1,
-            self.height + 1
-        )
-    )
-    assert(z >= 0, "Terrain z must be >= 0")
-    assert(TERRAIN_LAYER_ORDER[layer], "Unknown terrain layer: " .. tostring(layer))
-
-    local byZ = self.terrain[z]
-    if terrainType == nil then
-        local byLayer = byZ and byZ[layer]
-        local byVy = byLayer and byLayer[vy]
-        if not byVy or byVy[vx] == nil then
-            return false
-        end
-        byVy[vx] = nil
-        if next(byVy) == nil then
-            byLayer[vy] = nil
-            if next(byLayer) == nil then
-                byZ[layer] = nil
-                if next(byZ) == nil then
-                    self.terrain[z] = nil
-                end
-            end
-        end
-        return true
-    end
-
-    if not byZ then
-        byZ = {}
-        self.terrain[z] = byZ
-    end
-    local byLayer = byZ[layer]
-    if not byLayer then
-        byLayer = {}
-        byZ[layer] = byLayer
-    end
-    local byVy = byLayer[vy]
-    if not byVy then
-        byVy = {}
-        byLayer[vy] = byVy
-    end
-    if byVy[vx] == terrainType then
-        return false
-    end
-    byVy[vx] = terrainType
-    return true
-end
-
----Expand a `TerrainSpec` vertex rectangle into `self.terrain`.
----@param spec TerrainSpec
----@return nil
-function MapData:addTerrainRect(spec)
-    local vxSpan = spec.vxSpan or 1
-    local vySpan = spec.vySpan or 1
-    local z = spec.z or 0
-    local layer = spec.layer or "floor"
-
-    assert(spec.type, "Terrain spec must specify a terrain type")
-    assert(vxSpan >= 1 and vySpan >= 1, "Terrain vxSpan and vySpan must be >= 1")
-    assert(z >= 0, "Terrain z must be >= 0")
-    assert(TERRAIN_LAYER_ORDER[layer], "Unknown terrain layer: " .. tostring(layer))
-
-    for vy = spec.vy, spec.vy + vySpan - 1 do
-        for vx = spec.vx, spec.vx + vxSpan - 1 do
-            self:setTerrainVertex(vx, vy, z, layer, spec.type)
-        end
-    end
-end
-
----Pack the sparse terrain vertex store into deterministic `TerrainSpec` rectangles (omitting defaults).
----@return TerrainSpec[]
-function MapData:collectTerrain()
-    ---@type table<string, {z: integer, layer: string, type: string, lookup: table<integer, table<integer, boolean>>}>
-    local buckets = {}
-
-    for z, byLayer in pairs(self.terrain) do
-        for layer, byVy in pairs(byLayer) do
-            for vy, byVx in pairs(byVy) do
-                for vx, terrainType in pairs(byVx) do
-                    local key = string.format("%d:%s:%s", z, layer, terrainType)
-                    local bucket = buckets[key]
-                    if not bucket then
-                        bucket = { z = z, layer = layer, type = terrainType, lookup = {} }
-                        buckets[key] = bucket
-                    end
-                    bucket.lookup[vy] = bucket.lookup[vy] or {}
-                    bucket.lookup[vy][vx] = true
-                end
-            end
-        end
-    end
-
-    local terrain = {}
-    for _, bucket in pairs(buckets) do
-        local rects = MapData.packRectangles(bucket.lookup)
-        for i = 1, #rects do
-            local rect = rects[i]
-            local spec = {
-                vx = rect.x,
-                vy = rect.y,
-                type = bucket.type,
-            }
-            if rect.xSpan > 1 then
-                spec.vxSpan = rect.xSpan
-            end
-            if rect.ySpan > 1 then
-                spec.vySpan = rect.ySpan
-            end
-            if bucket.z > 0 then
-                spec.z = bucket.z
-            end
-            if bucket.layer ~= "floor" then
-                spec.layer = bucket.layer
-            end
-            terrain[#terrain + 1] = spec
-        end
-    end
-
-    table.sort(terrain, function(a, b)
-        local az, bz = a.z or 0, b.z or 0
-        if az ~= bz then
-            return az < bz
-        end
-        local al = TERRAIN_LAYER_ORDER[a.layer or "floor"] or 99
-        local bl = TERRAIN_LAYER_ORDER[b.layer or "floor"] or 99
-        if al ~= bl then
-            return al < bl
-        end
-        if a.vy ~= b.vy then
-            return a.vy < b.vy
-        end
-        if a.vx ~= b.vx then
-            return a.vx < b.vx
-        end
-        return a.type < b.type
-    end)
-
-    return terrain
+function MapData:setTerrainVertex(vx, vy, z, layer, value)
+    assert(self:inVertexBounds(vx, vy), "Terrain vertex outside map")
+    return terrain.set(self.terrain, vx, vy, z, layer, value)
 end
 
 ---Return the `MapCell` at `(col, row)`, or nil if out of bounds.
@@ -691,7 +460,7 @@ function MapData:collectBlocks()
     local blocks = {}
     for _, bucket in pairs(buckets) do
         local meta = bucket.meta
-        local rects = MapData.packRectangles(bucket.lookup)
+        local rects = grid.packRectangles(bucket.lookup)
         for i = 1, #rects do
             local rect = rects[i]
             local spec = {
@@ -759,7 +528,7 @@ function MapData:toTable()
         },
         groundBlock = self.groundBlock,
         blocks = self:collectBlocks(),
-        terrain = self:collectTerrain(),
+        terrain = terrain.pack(self.terrain),
         layers = copyLayersSection(self.layers),
         stickers = copyRecordList(self.stickers, copyStickerRecord),
         spawns = copySpawnsSection(self.spawns),
@@ -809,55 +578,7 @@ function MapData:addSticker(spec)
     self.stickers[#self.stickers + 1] = copyStickerRecord(spec)
 end
 
----Remove the closest sticker at `apex` within `radius` pixels of `(x, y)`.
----@param x number
----@param y number
----@param apex integer
----@param radius number
----@return boolean removed
-function MapData:removeStickerNear(x, y, apex, radius)
-    local bestIdx = nil
-    local bestDistSq = radius * radius
-    for i = 1, #self.stickers do
-        local s = self.stickers[i]
-        if (s.apex or 0) == apex then
-            local distSq = Util.distanceSquared(s.x, s.y, x, y)
-            if distSq <= bestDistSq then
-                bestDistSq = distSq
-                bestIdx = i
-            end
-        end
-    end
-    if not bestIdx then
-        return false
-    end
-    table.remove(self.stickers, bestIdx)
-    return true
-end
-
----Append an authored spawn record (`"husks"` or `"souls"`) to `self.spawns`.
----@param kind "husks"|"souls"
----@param spec SpawnPointSpec
----@return nil
-function MapData:addSpawn(kind, spec)
-    local list = assert(self.spawns[kind], "Unknown spawn kind: " .. tostring(kind))
-    list[#list + 1] = {
-        id = spec.id,
-        x = spec.x,
-        y = spec.y,
-        apex = spec.apex or 0,
-    }
-end
-
----Remove the closest authored spawn record of `kind` at `apex` within `radius` pixels of `(x, y)`.
----@param kind "husks"|"souls"
----@param x number
----@param y number
----@param apex integer
----@param radius number
----@return boolean removed
-function MapData:removeSpawnNear(kind, x, y, apex, radius)
-    local list = assert(self.spawns[kind], "Unknown spawn kind: " .. tostring(kind))
+local function removeNearest(list, x, y, apex, radius)
     local bestIdx = nil
     local bestDistSq = radius * radius
     for i = 1, #list do
@@ -877,7 +598,31 @@ function MapData:removeSpawnNear(kind, x, y, apex, radius)
     return true
 end
 
----Write deterministic Lua source to `maps/<mapName>.lua` (in the workspace in dev mode, or LÖVE save dir when fused).
+function MapData:removeStickerNear(x, y, apex, radius)
+    return removeNearest(self.stickers, x, y, apex, radius)
+end
+
+---Append an authored spawn record (`"husks"` or `"souls"`) to `self.spawns`.
+---@param kind "husks"|"souls"
+---@param spec SpawnPointSpec
+---@return nil
+function MapData:addSpawn(kind, spec)
+    local list = self.spawns[kind]
+    list[#list + 1] = { id = spec.id, x = spec.x, y = spec.y, apex = spec.apex or 0 }
+end
+
+---Remove the closest authored spawn record of `kind` at `apex` within `radius` pixels of `(x, y)`.
+---@param kind "husks"|"souls"
+---@param x number
+---@param y number
+---@param apex integer
+---@param radius number
+---@return boolean removed
+function MapData:removeSpawnNear(kind, x, y, apex, radius)
+    return removeNearest(self.spawns[kind], x, y, apex, radius)
+end
+
+---Write deterministic Lua source to `maps/<mapName>.lua` (in the workspace for source runs, or LÖVE save dir when packaged).
 ---@param mapName? string Defaults to `self.name`.
 ---@return boolean ok
 ---@return string pathOrErr
@@ -887,21 +632,33 @@ function MapData:save(mapName)
     local content = self:serialize()
     local relPath = "maps/" .. targetName .. ".lua"
 
-    if not love.filesystem.isFused() then
-        local absPath = love.filesystem.getSource() .. "/" .. relPath
-        local file, err = io.open(absPath, "w")
-        if not file then
-            return false, tostring(err)
-        end
-        file:write(content)
-        file:close()
-        return true, relPath
+    local chunk, syntaxError = loadstring(content, "@" .. relPath)
+    if not chunk then
+        return false, tostring(syntaxError)
     end
 
-    love.filesystem.createDirectory("maps")
-    local ok, err = love.filesystem.write(relPath, content)
-    if not ok then
+    local root = love.filesystem.getSource()
+    if love.filesystem.isFused() or root:match("%.love$") then
+        love.filesystem.createDirectory("maps")
+        root = love.filesystem.getSaveDirectory()
+    end
+    -- Replace the previous map only after the new file is fully written and closed.
+    local path = root .. "/" .. relPath
+    local tmp = path .. ".tmp"
+    local file, err = io.open(tmp, "wb")
+    if not file then
         return false, tostring(err)
+    end
+    local written, writeError = file:write(content)
+    local closed, closeError = file:close()
+    if not written or not closed then
+        os.remove(tmp)
+        return false, tostring(writeError or closeError)
+    end
+    local ok, renameError = os.rename(tmp, path)
+    if not ok then
+        os.remove(tmp)
+        return false, tostring(renameError)
     end
     return true, relPath
 end
@@ -937,32 +694,9 @@ function MapData:hasSameOccupancy(other)
         end
     end
 
-    local maxZ = math.max(self.maxApex, other.maxApex)
-    for z in pairs(self.terrain) do
-        if z > maxZ then
-            maxZ = z
-        end
+    if serialize.lua(self.terrain) ~= serialize.lua(other.terrain) then
+        return false, "terrain differs"
     end
-    for z in pairs(other.terrain) do
-        if z > maxZ then
-            maxZ = z
-        end
-    end
-    for z = 0, maxZ do
-        for li = 1, #MapData.TERRAIN_LAYERS do
-            local layer = MapData.TERRAIN_LAYERS[li]
-            for vy = 1, self.height + 1 do
-                for vx = 1, self.width + 1 do
-                    local aType = self:getTerrainVertex(vx, vy, z, layer)
-                    local bType = other:getTerrainVertex(vx, vy, z, layer)
-                    if aType ~= bType then
-                        return false, string.format("terrain mismatch at (%d, %d, z=%d, %s)", vx, vy, z, layer)
-                    end
-                end
-            end
-        end
-    end
-
     return true, nil
 end
 
@@ -1016,13 +750,16 @@ function MapData.new(def, name)
     end
 
     self.terrain = {}
-    if def.terrain then
-        for i = 1, #def.terrain do
-            self:addTerrainRect(def.terrain[i])
+    for _, spec in ipairs(def.terrain or {}) do
+        terrain.addRect(self, spec)
+    end
+    self.layers = copyLayersSection(def.layers)
+    for _, tile in ipairs(self.layers.ground) do
+        local cell = self:getCell(tile.col, tile.row)
+        if cell then
+            cell.floorTile = true
         end
     end
-
-    self.layers = copyLayersSection(def.layers)
     self.stickers = copyRecordList(def.stickers, copyStickerRecord)
     self.spawns = copySpawnsSection(def.spawns)
 

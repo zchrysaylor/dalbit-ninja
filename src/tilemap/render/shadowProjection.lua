@@ -54,7 +54,7 @@ function shadowProjection.collectOverhangTargets(mapQuery, clusterCapGroup, cent
         local px = centerX + SAMPLE_DX[i] * halfW
         local py = centerY + SAMPLE_DY[i] * halfH
         local lowerElev, lowerCid = mapQuery:surfaceAtPoint(px, py, casterElev, casterElev)
-        if lowerElev < casterElev then
+        if lowerElev and lowerElev < casterElev then
             local lowerGroup = (lowerElev > 0 and lowerCid and clusterCapGroup)
                     and (clusterCapGroup[lowerCid] or lowerCid)
                 or 0
