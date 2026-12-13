@@ -1,0 +1,536 @@
+---Shared 208 x 136 instrument panel. Hit testing uses the very same regions
+---as drawing and only follows a real cursor movement, never a parked pointer.
+local Flight = require("src.game.hanok.Flight")
+local interior = require("src.game.hanok.interior")
+local monitor = require("src.ui.views.hanokMonitor")
+local fittings = require("src.vessel.husk.scantlings.hanok")
+local view = {}
+local g = love.graphics
+local W, H = 208, 136
+local frame, controls, seals, rings, stand, crests
+local skins = {}
+local groupSize = Flight.SKINS_PER_GROUP
+local skinTabs = { "Playful", "Traditional" }
+local pages = {}
+
+local function sheetFrames(key, w, h)
+    local width, height = GArt[key]:getDimensions()
+    local grid = Anim8.newGrid(w, h, width, height)
+    return grid(("1-%d"):format(width / w), ("1-%d"):format(height / h))
+end
+
+local function init()
+    if frame then
+        return
+    end
+    frame = NineSlice.new(GArt["hanok-frame"], 7, 7, 7, 7)
+    controls = sheetFrames("hanok-controls", 32, 24)
+    seals = sheetFrames("hanok-seals", 32, 24)
+    rings = sheetFrames("hanok-rings", 36, 36)
+    local w, h = GArt["hanok-stand"]:getDimensions()
+    stand = g.newQuad(0, 0, 80, 80, w, h)
+    -- One crest per design followed by the fan on the main menu.
+    crests = Anim8.newGrid(16, 16, w, h)(("1-%d"):format(#Flight.consoles + 1), 6)
+    local shells = Anim8.newGrid(48, 48, GArt["hanok-disguises"]:getDimensions())
+    for i = 1, #Flight.skins do
+        skins[i] = shells(fittings.shellFrames(i), i)
+    end
+end
+
+local function transform()
+    local scale = math.min(View.getScale(), View.getWidth() / (W + 4))
+    scale = scale >= 1 and math.floor(scale) or scale
+    return math.floor((View.getWidth() - W * scale) / 2), math.floor((View.getHeight() - H * scale) / 2), scale
+end
+
+local function rect(x, y, w, h, color)
+    g.setColor(color)
+    g.rectangle("fill", x, y, w, h)
+end
+
+-- At eight pixels this font has a one-pixel space. Give words two extra
+-- pixels of separation before both wrapping and measuring the text.
+local function spaced(text)
+    return (text:gsub(" +", "%0  "))
+end
+
+local function line(text, x, y, color, width, align)
+    g.setColor(color)
+    if width then
+        local space = width - GFonts.ninjaSmall:getWidth(text)
+        x = x + (align == "right" and space or math.floor(space / 2))
+    end
+    g.print(text, x, y - 3)
+end
+
+local function label(text, x, y, color, width, align)
+    line(spaced(text), x, y, color, width, align)
+end
+
+local function image(sheet, ...)
+    g.setColor(1, 1, 1, 1)
+    g.draw(GArt[sheet], ...)
+end
+
+-- Buttons, hit areas and keyboard traversal share the same ordered grid.
+local function grid(n, columns, x, y, w, h, dx, dy)
+    local boxes = {}
+    for i = 0, n - 1 do
+        boxes[i + 1] = { x + (i % columns) * dx, y + math.floor(i / columns) * dy, w, h }
+    end
+    return boxes
+end
+
+local deckList = grid(#interior.decks, 2, 10, 36, 93, 12, 95, 13)
+table.insert(deckList, 1, { 10, 23, 188, 12 })
+local layouts = {
+    console = grid(6, 3, 10, 26, 61, 39, 63, 41),
+    primary = grid(6, 3, 10, 25, 61, 34, 63, 35),
+    designs = grid(#Flight.consoles, 1, 92, 21, 106, 17, 0, 17),
+    skins = grid(groupSize, 1, 84, 24, 112, 15, 0, 16),
+    guide = deckList,
+    lift = deckList,
+    rooms = grid(8, 2, 10, 25, 93, 20, 95, 22),
+    loft = grid(8, 2, 10, 24, 93, 16, 95, 18),
+    annexes = grid(2, 2, 62, 41, 40, 47, 44, 0),
+    lock = grid(3, 3, 33, 43, 44, 40, 49, 0),
+    survey = {},
+    map = {},
+}
+layouts.primary[7] = { 10, 95, 188, 14 }
+layouts.loft[9] = { 10, 96, 188, 16 }
+layouts.skins[-1] = { 134, 6, 48, 15 }
+layouts.skins[-2] = { 67, 6, 65, 15 }
+for i, site in ipairs(Flight.sites) do
+    layouts.map[i] = { site.u - 4, site.v + 11, 24, 22 }
+end
+local close = { { 14, 107, 180, 15 } }
+local dismiss = { 187, 7, 14, 13 }
+local function boxes(s)
+    if s.mode == "console" and s.point.primary then
+        return layouts.primary
+    elseif s.mode == "rooms" and interior.decks[s.level].loft then
+        return layouts.loft
+    end
+    return layouts[s.mode] or close
+end
+
+function view.count(s)
+    local mode = s.mode
+    return mode == "skins" and #Flight.skins or mode == "survey" and #interior.powerRooms or #boxes(s)
+end
+
+function view.hit(s, sx, sy)
+    local x, y, scale = transform()
+    local u, v = (sx - x) / scale, (sy - y) / scale
+    local items = boxes(s)
+    local skinsPage = s.mode == "skins"
+    for id = skinsPage and -#skinTabs or 0, #items do
+        local bx, by, bw, bh = unpack(id == 0 and dismiss or items[id])
+        if u >= bx and u < bx + bw and v >= by and v < by + bh then
+            if skinsPage and id > 0 then
+                return id + math.floor((s.focus - 1) / groupSize) * groupSize
+            end
+            if id > 0 and s.mode == "annexes" then
+                return id, v < by + bh / 2 and -1 or 1
+            end
+            return id
+        end
+    end
+    -- The etched outer edge is also clickable. Give the nearby tent and
+    -- campsite first claim on their own markers where the ring overlaps.
+    if s.mode == "map" and s.point.primary and s.flight.console > 1 then
+        local site = Flight.sites[s.focus]
+        if Util.distanceSquared(u, v, site.u + 8, site.v + 22) <= 18 * 18 then
+            return s.focus
+        end
+    end
+    if s.mode == "annexes" and u >= 10 and u < 198 and v >= 100 and v < 120 then
+        return s.focus
+    end
+    if s.mode == "survey" and u >= 12 and u < 196 and v >= 24 and v < 105 then
+        return u < 104 and -1 or -2
+    end
+end
+
+local function button(s, id)
+    local c = GTheme.colors
+    local slot = s.mode == "skins" and (id - 1) % groupSize + 1 or id
+    local x, y, w, h = unpack(boxes(s)[slot])
+    local active = s.focus == id
+    rect(x, y, w, h, active and c.instrumentGold or c.instrumentInk)
+    rect(x + 1, y + 1, w - 2, h - 2, active and c.instrumentFace or c.textShadow)
+    if active then
+        rect(x + 1, y + 1, 2, h - 2, c.instrumentGold)
+    end
+    return x, y + (s.pressed == id and 1 or 0), w, h, active and c.textFocused or c.text
+end
+
+local labels = { "Ignition", "Star map", "Throttle", "Handbrake", "Fast return", "Disguise" }
+local sealLabels = { "Awaken", "Star map", "", "Land", "Recall", "Disguise" }
+local tips = {
+    [7] = "Choose a main console.",
+    [6] = "Choose an exterior.",
+    demat = "Doors sealed. Entering the vortex.",
+    landing = "Materialising. Hold tight.",
+}
+local function hint(s, element)
+    local f, id = s.flight, s.focus
+    local message = s.notice or tips[id] or tips[f.phase]
+    if message then
+        return message
+    elseif f.phase == "flight" then
+        return f.brake and "Brake set. Landing on arrival."
+            or element and "Press Land to set the brake."
+            or "Pull the handbrake to land."
+    elseif f.phase == "landed" then
+        return element and "Touch the palm to awaken." or "Flip the ignition to begin."
+    elseif id == 1 then
+        return element and "Rest the altar and clear course." or "Switch off and clear course."
+    elseif id == 5 then
+        return f.previous and ("Plot return to " .. Flight.sites[f.previous].name) or "No previous landing yet."
+    elseif not f.target or id == 2 then
+        return element and "Turn the star ring to plot a stop." or "Select your destination."
+    elseif id == 4 then
+        return element and "The seal releases the brake." or "Throttle releases the brake."
+    elseif s.point.primary then
+        return "Esc to use the red lever by hand."
+    end
+    return element and ("Channel " .. element:lower() .. " to depart.") or "Open the throttle to depart."
+end
+
+function pages.console(s, c)
+    local f = s.flight
+    label(f:status(), 11, 11, c.instrumentGlow)
+    label(Flight.sites[f.target or f.berth].name, 11, 11, c.textFocused, 169, "right")
+    rect(10, 21, 188, 2, c.instrumentInk)
+    rect(10, 21, math.floor(188 * f:progress()), 2, c.instrumentGlow)
+    local lit = { f.phase ~= "landed", f.target ~= nil, f:inTransit(), f.brake, f.previous ~= nil, true }
+    local primary = s.point.primary
+    local design = Flight.consoles[f.console]
+    local element = primary and design.element
+    for i, name in ipairs(element and sealLabels or labels) do
+        local x, y, w, _, color = button(s, i)
+        if element then
+            local turn = (s.focus == i or f:inTransit()) and math.floor(s.hanok.clock * 5) % 4 or 0
+            local row = (f.console - 2) * 8 + (lit[i] and 4 or 0) + turn
+            image("hanok-seals", seals[row * 6 + i], x + 14, y + 1)
+            if i == 3 then
+                name = element .. " seal"
+            end
+        else
+            image("hanok-controls", controls[i + (lit[i] and 6 or 0)], x + 14, y + (primary and 1 or 3))
+        end
+        label(name, x, y + (primary and 25 or 29), color, w)
+        rect(x + w - 7, y + 4, 3, 3, lit[i] and c.instrumentOn or c.instrumentEdge)
+    end
+    if primary then
+        local x, y, w, _, color = button(s, 7)
+        image("hanok-stand", crests[#crests], x + 5, y - 1)
+        label("Console design", x + 24, y + 4, color)
+        label(design.name, x, y + 4, c.instrumentGlow, w - 14, "right")
+        for i = -3, 3 do
+            rect(x + w - 6 - math.abs(i), y + 7 + i, 2, 1, c.instrumentGold)
+        end
+    end
+    label(hint(s, element), 0, 111, c.instrumentGold, W)
+    label("E  Use     Arrows  Move     Esc  Close", 0, 121, c.instrumentGlow, W)
+end
+
+function pages.designs(s, c)
+    label("Console design", 11, 11, c.instrumentGold)
+    label("Flight preview", 10, 11, c.instrumentGlow, 170, "right")
+    image("hanok-stand", stand, 9, 22)
+    local art = fittings.consoleArt(s.focus)
+    local id = fittings.rotorFrame(s.focus, s.hanok.clock)
+    image(art.sheet, art.frames[id], 17, 25)
+    image(art.sheet, art.grips[#art.grips], 17, 25)
+    for i, item in ipairs(Flight.consoles) do
+        local x, y, w, _, color = button(s, i)
+        image("hanok-stand", crests[i], x + 5, y)
+        label(item.name, x + 24, y + 5, color)
+        if i == s.flight.console then
+            rect(x + w - 8, y + 7, 3, 3, c.instrumentOn)
+        end
+    end
+    label(Flight.consoles[s.focus].detail, 0, 108, c.text, W)
+    label("E  Apply     Esc  Cancel", 0, 120, c.instrumentGlow, W)
+end
+
+function pages.map(s, c)
+    local altar = s.point.primary and s.flight.console > 1
+    label("Star map", 11, 11, c.instrumentGold)
+    label("From " .. Flight.sites[s.flight.berth].name, 10, 11, c.instrumentGlow, 169, "right")
+    image("hanok-chart", 8, 22)
+    local here, to = Flight.sites[s.flight.berth], Flight.sites[s.focus]
+    local d = math.max(1, math.floor(math.sqrt(Util.distanceSquared(here.u, here.v, to.u, to.v)) / 5))
+    for i = 1, d - 1 do
+        local t = i / d
+        local x = math.floor(8 + here.u + (to.u - here.u) * t)
+        local y = math.floor(22 + here.v + (to.v - here.v) * t - 9 * math.sin(math.pi * t))
+        if not altar or Util.distanceSquared(x, y, 8 + to.u, 22 + to.v) > 18 * 18 then
+            rect(x - 1, y - 1, 3, 3, c.instrumentInk)
+            rect(x, y, 1, 1, c.textFocused)
+        end
+    end
+    for id, site in ipairs(Flight.sites) do
+        local u, v = 8 + site.u, 22 + site.v
+        local picked = id == s.focus
+        local color = picked and c.instrumentGold or c.textFocused
+        if id == s.flight.berth then
+            local y = v + (picked and altar and 17 or 8)
+            rect(u - 7, y, 15, 4, c.instrumentInk)
+            rect(u - 6, y + 1, 13, 2, c.instrumentGlow)
+        end
+        if picked and altar then
+            local turn = math.floor(s.hanok.clock * 8) % 12
+            image("hanok-rings", rings[(s.flight.console - 2) * 12 + turn + 1], u - 18, v - 18)
+        elseif picked then
+            for _, dx in ipairs({ -1, 1 }) do
+                for _, dy in ipairs({ -1, 1 }) do
+                    local x, y = u + dx * 11, v + dy * 10
+                    rect(x - 1, y - (dy > 0 and 5 or 1), 3, 7, c.instrumentInk)
+                    rect(x - (dx > 0 and 5 or 1), y - 1, 7, 3, c.instrumentInk)
+                    rect(x, y - (dy > 0 and 4 or 0), 1, 5, color)
+                    rect(x - (dx > 0 and 4 or 0), y, 5, 1, color)
+                end
+            end
+        end
+        if not (picked and altar) then
+            v = v - 9 - (picked and math.floor(1.5 + math.sin(s.hanok.clock * 6) * 1.5) or 0)
+            for j = 0, 3 do
+                rect(u - 3 + j, v + j, 7 - j * 2, 1, c.instrumentInk)
+            end
+            rect(u - 1, v, 3, 1, color)
+            rect(u, v + 1, 1, 1, color)
+        end
+    end
+    label(to.name, 0, 107, c.instrumentGold, W)
+    if altar then
+        -- Read-only ship time and door anchor. Pilots still choose a fixed berth.
+        local t = math.floor(s.hanok.clock)
+        local clock = ("T %02d:%02d:%02d"):format(math.floor(t / 3600) % 24, math.floor(t / 60) % 60, t % 60)
+        label(clock, 10, 107, c.instrumentGlow)
+        label(("X%d Y%d"):format(to.x, to.y), 10, 107, c.instrumentGlow, 188, "right")
+    end
+    local help = here == to and "Current berth" or "Arrows  Browse     E  Set course"
+    if s.flight.phase ~= "powered" then
+        help = "Arrows  Browse     E  Close"
+    end
+    label(s.notice or help, 0, 120, c.instrumentGlow, W)
+end
+
+function pages.skins(s, c)
+    label("Disguises", 11, 11, c.instrumentGold)
+    local group = math.ceil(s.focus / groupSize)
+    for i, tab in ipairs(skinTabs) do
+        local x, y, w, h = unpack(layouts.skins[-i])
+        local active = i == group
+        rect(x, y, w, h, active and c.instrumentFace or c.textShadow)
+        rect(x, y + h - 1, w, 1, active and c.instrumentGold or c.instrumentInk)
+        label(tab, x, y + (s.pressed == -i and 5 or 4), active and c.textFocused or c.text, w)
+    end
+    local t = s.hanok.clock % 4
+    local door = math.max(0, math.min(1, (t - 1.25) / 0.4, (2.95 - t) / 0.4))
+    local pose = fittings.shellFrame(s.focus, door, t >= 0.85 and t < 3.25, s.hanok.clock)
+    image("hanok-garden", 10, 24)
+    image("hanok-disguises", skins[s.focus][pose], 21, 30)
+    label(s.focus == s.flight.skin and "In use" or "Preview", 10, 91, c.instrumentGlow, 70)
+    for i = (group - 1) * groupSize + 1, group * groupSize do
+        local x, y, w, _, color = button(s, i)
+        label(Flight.skins[i].name, x, y + 4, color, w)
+        if i == s.flight.skin then
+            rect(x + w - 8, y + 6, 3, 3, c.instrumentOn)
+        end
+    end
+    label(Flight.skins[s.focus].detail, 0, 108, c.text, W)
+    label("E  Apply    Left / Right  Group    Esc  Back", 0, 120, c.instrumentGlow, W)
+end
+
+local function directory(s, c)
+    local rooms = s.mode == "rooms"
+    local title = rooms and interior.decks[s.level].name or (s.mode == "lift" and "Lift" or "Deck guide")
+    label(title, 11, 11, c.instrumentGold)
+    for id = 1, #boxes(s) do
+        local x, y, w, h, color = button(s, id)
+        local text
+        if rooms then
+            local deck = interior.decks[s.level]
+            local room = deck.rooms[id]
+            text = room and (room.secret and "Uncharted" or room.name) or (deck.loft .. "   /   Upstairs")
+        else
+            text = id == 1 and "Main console" or ("%02d %s"):format(id - 1, interior.decks[id - 1].name)
+        end
+        local _, lines = GFonts.ninjaSmall:getWrap(spaced(text), w - 6)
+        for i, part in ipairs(lines) do
+            line(part, x, y + math.floor((h - #lines * 8) / 2) + 1 + (i - 1) * 8, color, w)
+        end
+    end
+    local help = s.mode == "lift" and "E  Ride lift"
+        or (rooms or s.focus == 1) and "E  Guide me here"
+        or "E  View rooms"
+    label(help .. "     Esc  Back", 0, 119, c.instrumentGlow, W)
+end
+
+function pages.annexes(s, c)
+    label("Annex dial", 11, 11, c.instrumentGold)
+    label(interior.annexes[s.address].name, 0, 27, c.text, W)
+    local digits = ("%02d"):format(s.address)
+    for i = 1, 2 do
+        local x, y, w, _, color = button(s, i)
+        label("+", x, y + 5, color, w)
+        label(digits:sub(i, i), x, y + 20, c.instrumentGold, w)
+        label("-", x, y + 35, color, w)
+    end
+    label("Left / Right    Up / Down", 0, 93, c.instrumentGlow, W)
+    label(("E  Visit annex %02d"):format(s.address), 0, 108, c.instrumentGold, W)
+    label("Esc  Back", 0, 120, c.text, W)
+end
+
+function pages.info(s, c)
+    label(s.point.label, 11, 11, c.instrumentGold)
+    local _, lines = GFonts.ninjaSmall:getWrap(spaced(s.point.detail), 170)
+    for i, part in ipairs(lines) do
+        line(part, 0, 60 - #lines * 6 + i * 12, c.textFocused, W)
+    end
+    local x, y, w = button(s, 1)
+    label("E  Close", x, y + 4, c.instrumentGlow, w)
+end
+
+function pages.lock(s, c)
+    label("Time seal", 11, 11, c.instrumentGold)
+    label("Light all three seals", 0, 29, c.text, W)
+    for i = 1, 3 do
+        local x, y, w = button(s, i)
+        local color = s.switches[i] and c.instrumentOn or c.instrumentEdge
+        rect(x + 11, y + 12, 22, 16, color)
+        rect(x + 14, y + 9, 16, 22, color)
+        rect(x + 15, y + 12, 10, 2, c.instrumentGlow)
+        label(tostring(i), x, y + 17, c.instrumentInk, w)
+    end
+    label("Open the relic store", 0, 96, c.text, W)
+    label("E  Press     Esc  Back", 0, 117, c.instrumentGlow, W)
+end
+
+function pages.window(s, c)
+    local f = s.flight
+    local id = fittings.scannerFrame(f, s.hanok.clock)
+    label("Spyglass", 11, 11, c.instrumentGold)
+    rect(14, 22, 180, 84, c.instrumentInk)
+    image("hanok-scanner", fittings.scannerFrames[id], 16, 24, 0, 4)
+    local x, y, w = button(s, 1)
+    label(f:status() .. "    " .. Flight.sites[f.target or f.berth].name, x, y + 4, c.instrumentGlow, w)
+end
+
+function pages.survey(s, c)
+    if not s.feed or s.feed.id ~= s.focus then
+        s.feed = monitor.capture(s.focus)
+    end
+    label(("Watch mirrors    %02d / %02d"):format(s.focus, #interior.powerRooms), 11, 11, c.instrumentGold)
+    rect(46, 21, 116, 84, c.instrumentInk)
+    monitor.draw(s.feed, s.hanok)
+    for _, side in ipairs({ -1, 1 }) do
+        for i = -5, 5 do
+            rect(103 + side * (76 - math.abs(i)), 63 + i, 3, 1, c.instrumentGold)
+        end
+    end
+    label(s.feed.name, 0, 108, c.textFocused, W)
+    label("Arrows  Scan     Esc  Back", 0, 120, c.instrumentGlow, W)
+end
+
+pages.guide, pages.lift, pages.rooms = directory, directory, directory
+
+local function startPanel()
+    local x, y, scale = transform()
+    g.translate(x, y)
+    g.scale(scale, scale)
+    g.setFont(GFonts.ninjaSmall)
+    return GTheme.colors
+end
+
+function view.panel(s)
+    init()
+    Util.safeDraw(function()
+        rect(0, 0, View.getWidth(), View.getHeight(), GTheme.colors.backdrop)
+        local c = startPanel()
+        g.setColor(1, 1, 1, 1)
+        frame:draw(0, 0, W, H)
+        pages[s.mode](s, c)
+        label("X", 187, 11, c.text, 14)
+    end)
+end
+
+local function tag(text, x, y, color, align)
+    text = spaced(text)
+    local w = GFonts.ninjaSmall:getWidth(text) + 10
+    x = align == "right" and x - w or align == "center" and math.floor(x - w / 2) or x
+    rect(x, y, w, 13, GTheme.colors.instrumentShade)
+    line(text, x + 5, y + 3, color)
+end
+
+function view.hud(realm)
+    local hanok, player = realm.hanok, realm.player
+    local area, f, point = hanok.area, hanok.flight, hanok:nearby(player)
+    if not area and not point then
+        return
+    end
+    Util.safeDraw(function()
+        local c = startPanel()
+        if not area then
+            return tag("E  " .. point.label, 104, 122, c.instrumentGold, "center")
+        end
+
+        local bridge, flying = area.level == 0, f:inTransit()
+        local prompt = point and "E  " .. point.label
+        if point and point.kind == "info" then
+            prompt = "E  " .. (point.prompt or "Room notes")
+        end
+        local guide = "M  Guide"
+        if bridge then
+            if flying then
+                tag(f:status(), 0, 0, c.instrumentGlow)
+                tag(Flight.sites[f.target].name, W, 0, c.instrumentGlow, "right")
+            end
+            local brake, beside = hanok:brakePrompt(player, point)
+            local pointer = brake and fittings.onBrake(point, Lens.getMouseWorldPosition())
+            local click = pointer and (f.brake and "Click to release" or "Click to brake")
+            if point and point.kind == "console" then
+                prompt = beside and (click or "E  " .. brake) or "E  Console"
+            end
+            if brake and not beside then
+                guide = click or "B  " .. brake
+            elseif f.phase == "flight" and not brake then
+                guide = f.brake and "Brake set" or "Brake at desk"
+            end
+        else
+            local location = interior.location(area)
+            local status = flying and f:status() or guide
+            local font = GFonts.ninjaSmall
+            if font:getWidth(spaced(location)) + font:getWidth(spaced(status)) > W - 22 then
+                status = "In flight"
+            end
+            tag(location, 0, 0, c.textFocused)
+            tag(status, W, 0, c.instrumentGlow, "right")
+            guide = flying and (not point or point.kind == "info") and guide
+            local north, south = interior.door(area, player)
+            if north and not hanok.waypoint then
+                tag("N   " .. north, 104, 18, c.instrumentGlow, "center")
+                tag("S   " .. south, 104, 108, c.instrumentGlow, "center")
+            end
+        end
+        if guide then
+            tag(guide, W, 123, c.instrumentGlow, "right")
+        end
+        local route = hanok.waypoint and interior.guidance(hanok, player, point)
+        if route then
+            tag(route, 104, 16, c.instrumentGold, "center")
+        end
+        if flying and point and point.kind == "exit" then
+            tag(bridge and "Doors sealed" or "Doors sealed in flight", 0, 123, c.instrumentWarning)
+        elseif prompt then
+            tag(prompt, 0, 123, c.instrumentGold)
+        end
+    end)
+end
+
+return view

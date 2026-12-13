@@ -115,8 +115,10 @@ end
 ---@param player Soul Entity with x and y fields representing its center position
 ---@param map {width: number, height: number, tileWidth?: number, tileHeight?: number, topOverhangPx?: number} Map bounds (`MapQuery`)
 ---@param dt? number Delta time in seconds for elevation smoothing (defaults to `love.timer.getDelta()`).
+---@param focusX? number Optional room framing target
+---@param focusY? number
 ---@return nil
-function lens.follow(player, map, dt)
+function lens.follow(player, map, dt, focusX, focusY)
     local targetElev = player.elevation or 0
     local stepDt = dt or love.timer.getDelta()
     local elevDiff = targetElev - smoothedElevation
@@ -126,7 +128,7 @@ function lens.follow(player, map, dt)
         smoothedElevation = smoothedElevation + elevDiff * (1 - math.exp(-ELEVATION_SMOOTH_SPEED * stepDt))
     end
 
-    local targetX, targetY = clampToMap(player.x, player.y - smoothedElevation, map)
+    local targetX, targetY = clampToMap(focusX or player.x, (focusY or player.y) - smoothedElevation, map)
     local dx = targetX - cam.x
     local dy = targetY - cam.y
     local settleDistance = CAMERA_SETTLE_SCREEN_PIXELS / cam.scale
@@ -145,10 +147,12 @@ end
 ---Snap the camera immediately to the clamped target position.
 ---@param player Soul Entity with x and y fields representing its center position
 ---@param map {width: number, height: number, tileWidth?: number, tileHeight?: number, topOverhangPx?: number} Map bounds (`MapQuery`)
+---@param focusX? number
+---@param focusY? number
 ---@return nil
-function lens.snapTo(player, map)
+function lens.snapTo(player, map, focusX, focusY)
     smoothedElevation = player.elevation or 0
-    local targetX, targetY = clampToMap(player.x, player.y - smoothedElevation, map)
+    local targetX, targetY = clampToMap(focusX or player.x, (focusY or player.y) - smoothedElevation, map)
     cam:lookAt(targetX, targetY)
 end
 

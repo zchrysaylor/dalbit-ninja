@@ -1,4 +1,7 @@
 local drawLayers = require("src.tilemap.drawLayers")
+local Hanok = require("src.game.hanok.Hanok")
+local interior = require("src.game.hanok.interior")
+local overlays = require("src.game.hanok.overlays")
 
 ---@class Realm
 ---@field bgColor number[] Background color of empty tiles (from `mapData.properties.bgColor` or black default).
@@ -17,6 +20,9 @@ local drawLayers = require("src.tilemap.drawLayers")
 ---@field husks Husk[] Husks spawned from the current map's husk layer.
 ---@field projectiles Projectile[] Active projectiles in the current realm.
 ---@field player Player The player entity (persists across map loads).
+---@field hanok Hanok The Hanok persists across map loads.
+---@field weather? WeatherArea Active outdoor weather area from map.properties.weather.
+---@field weatherClock number Elapsed seconds driving outdoor weather animation.
 ---@field tileRenderer TileRenderer Height-aware tile and Vessel renderer.
 ---@field navGraph NavGraph Lazy height-aware navigation graph for NPC pathfinding.
 ---@field editorGhost Vessel? Optional inert preview Vessel included in Pass 2 when editing.
@@ -164,6 +170,9 @@ function Realm:replaceMapData(map, opts)
     self.warps = spawnAll(WarpSpawner, self.physics, spawns.warps)
     self.souls = spawnAll(SoulSpawner, self:getSoulSpawnContext(), spawns.souls)
     self.husks = spawnAll(HuskSpawner, self.physics, spawns.husks)
+    self.weather = map.properties.weather
+        and { kind = map.properties.weather, x = 0, y = 0, w = map.width * 16, h = map.height * 16 }
+    self.hanok:populate(self)
     self:rebuildMap()
     if opts and opts.markClean then
         self:markMapClean()
@@ -202,6 +211,7 @@ function Realm:refreshEdit(tool)
     elseif tool == "husk" then
         HuskSpawner.destroyAll(self.husks)
         self.husks = spawnAll(HuskSpawner, self.physics, map.spawns.husks)
+        self.hanok:populate(self)
         for _, husk in ipairs(self.husks) do
             self:refreshVesselSupport(husk)
         end
@@ -256,7 +266,15 @@ end
 ---@param destApex? integer Player spawn surface height in `TILE_Z` steps (optional)
 ---@return nil
 function Realm:loadMap(mapName, destX, destY, destApex)
-    local map = MapData.load(mapName)
+    self:enterMap(MapData.load(mapName), destX, destY, destApex)
+end
+
+---Install an authored map or a generated deck through the same physics and camera reset.
+---@param map MapData
+---@param destX? number
+---@param destY? number
+---@param destApex? integer
+function Realm:enterMap(map, destX, destY, destApex)
     local spawnX = destX or map.defaultSpawn.x
     local spawnY = destY or map.defaultSpawn.y
     local spawnApex = destApex or ((destX and destY) and 0 or (map.defaultSpawn.apex or 0))
@@ -271,8 +289,8 @@ function Realm:loadMap(mapName, destX, destY, destApex)
     self.player:setLinearVelocity(0, 0)
     self.player:changeState(PlayerIdleState.STATE_NAME)
 
-    self:replaceMapData(map, { markClean = true })
-    Lens.snapTo(self.player, self.mapQuery)
+    self:replaceMapData(map, { markClean = not map.properties.hanok })
+    Lens.snapTo(self.player, self.mapQuery, interior.focus(self.hanok.area, self.player))
 end
 
 ---Destroy and remove souls marked pending removal.
@@ -403,10 +421,14 @@ function Realm:update(dt)
         projectile:postPhysicsUpdate(dt)
     end
 
-    Lens.follow(self.player, mapQuery, dt)
+    Lens.follow(self.player, mapQuery, dt, interior.focus(self.hanok.area, self.player))
     Lens.update(dt)
 
     self:checkWarps()
+    if self.weather then
+        self.weatherClock = self.weatherClock + dt
+    end
+    self.hanok:update(self, dt)
 
     self:flushRemovedSouls()
     self:flushRemovedProjectiles()
@@ -434,7 +456,17 @@ function Realm:draw()
         end
 
         local minX, minY, maxX, maxY = Lens.getVisibleBounds()
+        local restingOffset = self.player.drawOffsetY
+        self.player.drawOffsetY = restingOffset + interior.float(self.hanok.area, self.player, self.hanok.clock)
         self.tileRenderer:draw(groups, self.mapQuery, minX, minY, maxX, maxY)
+        self.player.drawOffsetY = restingOffset
+        if self.weather then
+            Util.safeDraw(function()
+                love.graphics.setColor(1, 1, 1, 1)
+                Weather.draw(self.weather, self.weatherClock)
+            end)
+        end
+        overlays.draw(self.hanok, self.player)
 
         if Debug.showColliders then
             Debug.drawAll(self.world, 0.7)
@@ -449,6 +481,8 @@ end
 ---Destroy all map-scoped entities (walls, warps, souls, husks, projectiles) and reset map references.
 ---@return nil
 function Realm:destroyAll()
+    self.weather = nil
+    self.hanok:detach()
     WallSpawner.destroyAll(self.walls)
     self.walls = {}
 
@@ -495,6 +529,8 @@ end
 function Realm.new()
     local self = setmetatable({}, Realm)
     self.bgColor = DEFAULT_BG_COLOR
+    self.hanok = Hanok.new()
+    self.weatherClock = 0
 
     self.world = love.physics.newWorld(0, 0)
     self.physics = Physics.new(self.world)

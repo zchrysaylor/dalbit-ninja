@@ -16,6 +16,7 @@ local SUITES = {
     "combat",
     "height_and_map",
     "runtime_invariants",
+    "hanok",
 }
 
 local function formatVal(v)

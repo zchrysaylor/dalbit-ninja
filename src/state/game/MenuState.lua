@@ -154,6 +154,11 @@ function MenuState:buildControlsPage()
             { kind = "info", label = "Attack", value = "Click" },
             { kind = "info", label = "Throw", value = keyLabel(KEY_SECONDARY_ATTACK) },
             { kind = "info", label = "Interact", value = keyLabel(KEY_INTERACT) },
+            {
+                kind = "info",
+                label = "Guide / Brake",
+                value = keyLabel(KEY_DIRECTORY) .. " / " .. keyLabel(KEY_HANDBRAKE),
+            },
             { kind = "info", label = "Menu", value = keyLabel(KEY_MENU) },
             {
                 kind = "button",

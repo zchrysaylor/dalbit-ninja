@@ -194,5 +194,13 @@ return {
         { id = "tiles.floor", artKey = "tiles-floor" },
         { id = "tiles.nature", artKey = "tiles-nature" },
         { id = "tiles.camp", artKey = "tiles-camp" },
+        { id = "tiles.hanokBridge", artKey = "hanok-bridge" },
+        { id = "tiles.hanok", artKey = "hanok-trim" },
+        { id = "tiles.hanokShaft", artKey = "hanok-shaft" },
+        { id = "tiles.hanokTower", artKey = "hanok-tower" },
+        { id = "tiles.hanokGrounds", artKey = "hanok-grounds" },
+        { id = "tiles.hanokLibrary", artKey = "hanok-library" },
+        { id = "tiles.hanokLofts", artKey = "hanok-lofts" },
+        { id = "tiles.landings", artKey = "hanok-landings" },
     },
 }

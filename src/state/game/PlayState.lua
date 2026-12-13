@@ -1,4 +1,5 @@
 local BaseState = require("src.state.BaseState")
+local hanokView = require("src.ui.views.hanokView")
 
 ---Main gameplay state.
 ---@class PlayState : BaseState
@@ -57,20 +58,27 @@ function PlayState:handleInput(action, phase)
         return
     end
 
-    if action == Input.ACTION.TOGGLE_EDITOR and DEV_MODE and self.realm.mapData then
+    local hanok = self.realm.hanok
+    if action == Input.ACTION.TOGGLE_EDITOR and DEV_MODE and self.realm.mapData and not hanok.area then
         GStateStack:push(EditorState.new(self.realm))
         return
     end
 
     local player = self.realm.player
     if action == Input.ACTION.INTERACT then
-        player:interact()
+        if not hanok:interact(self.realm) then
+            player:interact()
+        end
+    elseif action == Input.ACTION.HANDBRAKE then
+        hanok:useLever(player)
+    elseif action == Input.ACTION.DIRECTORY and hanok.area then
+        GStateStack:push(HanokState.new(self.realm, "guide"))
     elseif action == Input.ACTION.JUMP then
         player:jump()
     elseif isAttack then
         if phase == Input.PHASE.RELEASED then
             player:releaseWeaponSlot(action)
-        else
+        elseif action ~= Input.ACTION.PRIMARY_ATTACK or not hanok:useLever(player, Lens.getMouseWorldPosition()) then
             player:pressWeaponSlot(action)
         end
     end
@@ -89,6 +97,9 @@ end
 ---@return nil
 function PlayState:draw()
     self.realm:draw()
+    if GStateStack:isTop(PlayState.STATE_NAME) then
+        hanokView.hud(self.realm)
+    end
     Transition.draw() -- must be drawn after realm's draw to take effect
 end
 

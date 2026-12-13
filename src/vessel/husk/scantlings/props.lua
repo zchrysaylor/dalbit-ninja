@@ -1,6 +1,7 @@
 ---Declarative Husk scantlings for world props.
 ---All offsets are expressed relative to the ground-contact anchor `(obj.x, obj.y)` (see `huskFactory.lua`).
 local huskFactory = require("src.vessel.husk.huskFactory")
+local spriteCompose = require("src.engine.spriteCompose")
 
 ---@type table<string, HuskScantling>
 local props = {}
@@ -202,5 +203,24 @@ props.woodBridgeV = huskFactory.define({
         surfaceOnly = true,
     },
 })
+
+---Compose reusable bridge prop sprites from `art/tiles/water.png` into `artTable` (`GArt`).
+---@param artTable table<string, love.Image>
+---@return nil
+function props.loadArt(artTable)
+    local waterData = love.image.newImageData("art/tiles/water.png")
+    -- 48x32 horizontal bridge (3x2 tiles): open east/west ends connect seamlessly to adjacent plateaus.
+    artTable["bridge-wood-h"] = spriteCompose.composeTiles(waterData, {
+        { { 2, 13 }, { 2, 13 }, { 2, 13 } },
+        { { 2, 15 }, { 2, 15 }, { 2, 15 } },
+    })
+    -- 32x48 vertical bridge (2x3 tiles): side rails on west/east, open north/south ends.
+    artTable["bridge-wood-v"] = spriteCompose.composeTiles(waterData, {
+        { { 1, 14 }, { 3, 14 } },
+        { { 1, 14 }, { 3, 14 } },
+        { { 1, 15 }, { 3, 15 } },
+    })
+    waterData:release()
+end
 
 return props

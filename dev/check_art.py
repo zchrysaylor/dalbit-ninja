@@ -5,7 +5,7 @@ Checks:
 1. All PNGs under art/sprites/, art/tiles/, art/ui/ use lowercase kebab-case names.
 2. Every non-legacy PNG has a paired .aseprite source beside it.
 3. Every non-legacy PNG uses only the 46 colors in art/apollo.gpl (0 out-of-palette pixels).
-4. Every GTheme.colors entry in src/graphics/theme.lua uses an exact Apollo color with a matching hex comment.
+4. Every GTheme.colors entry in src/ui/theme.lua uses an exact Apollo color with a matching hex comment.
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ import sys
 from PIL import Image
 
 PALETTE_PATH = "art/apollo.gpl"
-THEME_PATH = "src/graphics/theme.lua"
+THEME_PATH = "src/ui/theme.lua"
 ART_ROOTS = ("art/sprites", "art/tiles", "art/ui")
 
 # Untouched third-party PNG-only assets; on first edit they must gain a paired .aseprite and move to Apollo.

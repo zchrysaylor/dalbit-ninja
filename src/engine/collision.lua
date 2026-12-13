@@ -25,7 +25,7 @@ end
 ---@param bx number
 ---@param by number
 ---@return number
-local function distanceSquaredToSegment(px, py, ax, ay, bx, by)
+function collision.distanceSquaredToSegment(px, py, ax, ay, bx, by)
     local abx = bx - ax
     local aby = by - ay
     local apx = px - ax
@@ -98,7 +98,7 @@ local function circleIntersectsPolygon(cx, cy, radius, vertices)
         local ay = vertices[i + 1]
         local bx = vertices[j]
         local by = vertices[j + 1]
-        if distanceSquaredToSegment(cx, cy, ax, ay, bx, by) <= radiusSq then
+        if collision.distanceSquaredToSegment(cx, cy, ax, ay, bx, by) <= radiusSq then
             return true
         end
     end

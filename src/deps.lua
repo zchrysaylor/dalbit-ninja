@@ -14,6 +14,7 @@ require("src.constants")
 Util = require("src.util")
 
 -- engine-related requires
+Audio = require("src.engine.audio")
 Collision = require("src.engine.collision")
 Events = require("src.engine.events")
 Input = require("src.engine.input")
@@ -24,9 +25,10 @@ Height = require("src.engine.height")
 Herald = require("src.engine.herald")
 Debug = require("src.engine.dbg") -- depends on Herald & Events; must be loaded after
 Transition = require("src.engine.transition")
+Weather = require("src.engine.weather")
 
--- graphics and user interface-related requires
-NineSlice = require("src.graphics.nineSlice")
+-- user interface-related requires
+NineSlice = require("src.ui.nineSlice")
 MenuView = require("src.ui.MenuView")
 
 -- combat-related requires
@@ -87,6 +89,7 @@ StartState = require("src.state.game.StartState")
 PlayState = require("src.state.game.PlayState")
 MenuState = require("src.state.game.MenuState")
 EditorState = require("src.state.game.EditorState")
+HanokState = require("src.state.game.HanokState")
 
 -- UI theme art; point at another folder under art/ui/ to reskin every menu
 local UI_ART_DIR = "art/ui/wood/"
@@ -148,6 +151,23 @@ GArt = {
     ["ui-arrow-right-hover"] = love.graphics.newImage(UI_ART_DIR .. "arrow-right-hover.png"),
 }
 
+local function hanokArt(dir, names)
+    for _, name in ipairs(names) do
+        GArt["hanok-" .. name] = love.graphics.newImage("art/" .. dir .. name .. ".png")
+    end
+end
+hanokArt("tiles/hanok-", { "bridge", "shaft", "tower", "grounds", "library", "lofts", "landings" })
+hanokArt("sprites/hanok/", { "disguises", "console", "altars", "relay", "fittings", "motes", "scanner", "landmarks" })
+hanokArt("ui/hanok/", { "controls", "seals" })
+GArt["hanok-models"] = love.graphics.newImage("art/sprites/hanok/shell-models.png")
+GArt["hanok-seal"] = love.graphics.newImage("art/sprites/hanok/door-seal.png")
+GArt["hanok-trim"] = love.graphics.newImage("art/tiles/hanok.png")
+GArt["hanok-rings"] = love.graphics.newImage("art/ui/hanok/coordinate-rings.png")
+GArt["hanok-stand"] = love.graphics.newImage("art/ui/hanok/console-stand.png")
+GArt["hanok-garden"] = love.graphics.newImage("art/ui/hanok/disguise-garden.png")
+GArt["hanok-frame"] = love.graphics.newImage("art/ui/hanok/instrument-case.png")
+GArt["hanok-chart"] = love.graphics.newImage("art/ui/hanok/astral-map.png")
+
 ---@type table<string, love.Font> Global font table.
 GFonts = {
     ["debug"] = love.graphics.newFont("fonts/ninja-font.ttf", 24),
@@ -159,7 +179,16 @@ GFonts = {
     ["startPrompt"] = love.graphics.newFont("fonts/ninja-font.ttf", 20 * 2),
 }
 
-GTheme = require("src.graphics.theme")
-GShaders = require("src.graphics.shaders")
+GTheme = require("src.ui.theme")
+GShaders = require("src.engine.shaders")
+Weather.configure(GArt["hanok-motes"], 16, {
+    rain = { first = 17, count = 40, speed = 110, drift = -25 },
+    petals = { first = 9, count = 14, speed = 12, drift = 6, sway = true },
+    snow = { first = 13, count = 30, speed = 18, drift = 3 },
+    stars = { first = 25, count = 23, speed = -3, drift = 0 },
+    butterflies = { first = 29, count = 8, speed = -9, drift = 16, sway = true, fps = 11 },
+    ripples = { first = 21, count = 10, speed = 0, drift = 2 },
+})
 TileAtlas.init()
-require("src.graphics.spriteCompose").populateBridgeSprites(GArt)
+require("src.vessel.husk.scantlings.scenery").loadArt(GArt)
+require("src.vessel.husk.scantlings.props").loadArt(GArt)
