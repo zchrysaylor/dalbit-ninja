@@ -9,12 +9,12 @@ local assets = {}
 ---@param registry table<string, HuskScantling>
 ---@return nil
 function scenery.register(registry)
-    -- Entries are {name, width, depth, walkable, extraColliders} in sprite sheet order.
+    -- Entries are {name, width, depth, walkable, opts} in sprite sheet order.
     -- Start each strip at an explicit tile so changes stay local.
     local function sheet(key, size, columns, cutoff, wide)
         return function(first, ...)
             for i, item in ipairs({ ... }) do
-                local id, w, h, sensor, extraColliders = unpack(item)
+                local id, w, h, sensor, opts = unpack(item)
                 local tile = first + i - 2
                 local col = tile % columns + 1
                 local shadow = w > cutoff and wide or "medium"
@@ -25,7 +25,8 @@ function scenery.register(registry)
                     colliderWidth = w,
                     colliderHeight = h,
                     sensor = sensor,
-                    extraColliders = extraColliders,
+                    extraColliders = opts and opts.extraColliders,
+                    sortOffsetY = opts and opts.sortOffsetY,
                     animOpts = { frames = col .. "-" .. col, row = math.floor(tile / columns) + 1, interval = 1 },
                     shadow = not sensor and { spriteKey = "shadow-wide-" .. shadow, offsetY = -2 } or nil,
                     hiddenInEditor = true,
@@ -34,13 +35,13 @@ function scenery.register(registry)
         end
     end
 
-    -- The Torii lintel is walkable; only its two base posts are solid.
-    local toriiPosts = {
+    -- Gate lintels are walkable; only their two base posts are solid.
+    local gatePosts = {
         { offsetX = -10.5, offsetY = -2.5, width = 5, height = 5, sensor = false },
         { offsetX = 10.5, offsetY = -2.5, width = 5, height = 5, sensor = false },
     }
     local landmark = sheet("landmarks", 64, 6, 30, "xlarge")
-    landmark(1, { "Shrine", 60, 24 }, { "TeaHouse", 60, 24 }, { "Torii", 32, 2, true, toriiPosts })
+    landmark(1, { "Shrine", 60, 24 }, { "TeaHouse", 60, 24 }, { "Torii", 32, 2, true, { extraColliders = gatePosts } })
     landmark(4, { "SnowPine", 22, 10 }, { "Cherry", 22, 10 }, { "Pine", 22, 10 })
     landmark(7, { "Tree", 22, 10 }, { "BareTree", 22, 10 }, { "RootTree", 22, 10 })
     landmark(10, { "SnowTree", 22, 10 }, { "Bamboo", 26, 10 }, { "Ruins", 56, 15 })
@@ -62,6 +63,10 @@ function scenery.register(registry)
     fittings(53, { "Beam", 30, 10, true }, { "Palm", 24, 11 }, { "Ladder", 19, 7 }, { "Cube", 31, 11 })
     fittings(57, { "SacredStone", 38, 13 }, { "Gauge", 33, 11 }, { "Gears", 24, 11 }, { "Clock", 22, 11 })
     fittings(61, { "Lamp", 12, 8 }, { "Scroll", 29, 10 }, { "Gate", 31, 11 }, { "BlueRobe", 26, 7 })
+    fittings(65, { "MoonJar", 15, 8 }, { "Soban", 26, 12 }, { "Bandaji", 35, 12 }, { "Seoan", 35, 12 })
+    -- A floor cushion sorts at its far edge so the player can stand on it.
+    fittings(69, { "Bangseok", 22, 10, true, { sortOffsetY = -16 } }, { "Onggi", 35, 11 }, { "Bookcase", 18, 9 })
+    fittings(72, { "GiwaGate", 32, 2, true, { extraColliders = gatePosts } })
 
     -- Extracted objects use the whole image. Each adds its sprite filename.
     local function objects(...)

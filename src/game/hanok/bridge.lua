@@ -15,6 +15,7 @@ function bridge.build()
     end
     map:sides(129, 96, 15)
     map:wall(96, 141, 32, 3)
+    map:place(RoomBuilder.props.MoonJar(24, 82), RoomBuilder.props.Bookcase(200, 89))
 
     map:arrival("gallery", 40, 48)
     map:arrival("lift", 184, 48)

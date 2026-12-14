@@ -13,15 +13,15 @@ local LOFTS = {
         prompt = "Read the scroll",
         label = "Unfinished scroll",
         story = "A ninja climbs the spiral stair and unrolls a scroll. It describes this very loft, right down to the wet ink on this line.",
-        props = { p.Lectern(81, 93), p.Scroll(39, 85), p.Lamp(116, 82), p.OpenBook(43, 120) },
+        props = { p.Seoan(81, 93), p.Scroll(39, 85), p.Lamp(121, 97), p.Bangseok(81, 119), p.OpenBook(43, 120) },
     },
     [5] = {
         offset = 10,
-        detail = "Paper robes for rainy days, fox masks for the moon festival and a very convincing log costume. Someone has watered it.",
+        detail = "Silk robes, Hahoe masks for the village dance and a very convincing log costume. Someone has watered it.",
         prompt = "Read the tag",
         label = "Festival robe",
         story = "Hand wash in moonlight. Hang out to dry before sunrise. If a fox steals the sash, leave two rice cakes on the windowsill.",
-        props = { p.RedRobe(81, 93), p.BlueRobe(38, 85), p.Armour(121, 85), p.Trunk(46, 119), p.Linen(117, 120) },
+        props = { p.RedRobe(81, 93), p.BlueRobe(38, 96), p.Bandaji(122, 103), p.Trunk(46, 119) },
     },
 }
 

@@ -20,6 +20,53 @@ return function(t)
         t.eq(f.berth, 3)
     end)
 
+    t.test("disguise navigation visits every skin and clamps to the shorter tab", function()
+        local realm = Realm.new()
+        local panel = HanokState.new(realm, "skins")
+        local home, seen = panel.focus, {}
+        for _ = 1, #Flight.skins do
+            local id = panel.focus
+            t.ok(Flight.skins[id] and not seen[id], "one visit per disguise")
+            seen[id] = true
+            panel:move(0, 1)
+            panel:move(0, -1)
+            t.eq(panel.focus, id, "back across a page boundary")
+            panel:move(0, 1)
+        end
+        t.eq(panel.focus, home)
+        local playful, traditional = unpack(Flight.skinGroups)
+        panel:open("skins", traditional[#traditional])
+        panel:move(1, 0)
+        t.eq(panel.focus, playful[#playful])
+        panel:move(-1, 0)
+        t.eq(panel.focus, traditional[#playful])
+        realm:destroy()
+    end)
+
+    t.test("every disguise has a matching sprite row and a single place in the hall", function()
+        local realm = Realm.new()
+        local hanok = realm.hanok
+        local count = #Flight.skins
+        t.eq(GArt["hanok-disguises"]:getHeight(), count * 48)
+        t.eq(GArt["hanok-models"]:getHeight(), count * 32)
+        realm:enterMap(interior.build(9, 3))
+        local before = #realm.husks
+        for id = 1, count do
+            local pad = hanok.area.pads[id]
+            for other = 1, id - 1 do
+                local previous = hanok.area.pads[other]
+                t.ok(pad.y ~= previous.y or math.abs(pad.x - previous.x) >= 18, "separate model footprints")
+            end
+            hanok:disguise(realm, id)
+            hanok:disguise(realm, id)
+        end
+        -- The starting house was already on display.
+        t.eq(#realm.husks, before + count - 1)
+        realm:enterMap(interior.build(9, 3))
+        t.eq(#realm.husks, before + count - 1, "full hall after re-entry")
+        realm:destroy()
+    end)
+
     t.test("the archives connect to a separate loft and a gallery flanked by two stores", function()
         local realm = Realm.new()
         local hanok = realm.hanok

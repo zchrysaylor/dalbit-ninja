@@ -111,10 +111,10 @@ deck(
     ),
 
     room(
-        "Quick onsen",
+        "Quick bath",
         "aqua",
         {},
-        "A quick soak for ninjas who cannot spare the walk to Onsen 14. A very small automatic barber naps under the sink.",
+        "A quick soak for ninjas who cannot spare the walk to Bath 14. A very small automatic barber naps under the sink.",
         p.Basin(24, 65),
         p.Sink(57, 68),
         p.Screen(153, 55),
@@ -125,7 +125,7 @@ deck(
         "Builder's lodge",
         "ivory",
         {},
-        "Behind each round wall lamp is a little panel. The builders use them to find their way home when a hallway moves.",
+        "Behind each paper window is a little panel. The builders use them to find their way home when a hallway moves.",
         p.Files(40, 55),
         p.BlueRobe(157, 63),
         p.Desk(88, 98),
@@ -242,66 +242,67 @@ deck(
     "cedar",
     nil,
     room(
-        "Tea lounge",
+        "Sarangbang",
         "cedar",
-        { rug = true },
-        "Take the corner seat by the tea tray. Tell the empty room what happened on your mission and the diary will take notes.",
-        p.Books(30, 57),
-        p.Television(96, 56),
-        p.Lamp(151, 64),
-        p.Sofa(46, 104),
-        p.Table(103, 84),
-        p.Chair(151, 99),
-        p.pointPottedPlant(165, 51)
+        { ondol = true },
+        "Sit by the tea table and tell the scholar about your journey. Even when he is away, his brush takes notes.",
+        p.Bookcase(29, 77),
+        p.Screen(95, 60),
+        p.MoonJar(154, 77),
+        p.Seoan(94, 87),
+        p.Bangseok(94, 103),
+        p.Soban(53, 101),
+        p.Bangseok(53, 118),
+        p.Lamp(130, 115)
     ),
     room(
-        "Bunk room",
+        "Guest room",
         "cedar",
-        {},
-        "The beds fold into the walls. A light sensor follows the dreams of whoever fell asleep first.",
-        p.BlueBed(37, 83),
-        p.RedBed(155, 83),
-        p.Nightstand(64, 65),
-        p.Nightstand(127, 65),
-        p.Dresser(45, 129, annex("Bunk rooms", 19, 24, 0)),
-        p.Lamp(153, 126)
+        { ondol = true },
+        "The ondol keeps the floor warm till dawn. Fold the quilts onto the chest before the house wakes up.",
+        p.BlueBed(38, 82),
+        p.RedBed(154, 82),
+        p.Lamp(68, 72),
+        p.Soban(133, 126),
+        p.Bandaji(48, 130, annex("Guest rooms", 19, 24, 0))
     ),
 
     room(
         "Master's room",
         "rose",
-        { rug = true },
-        "Each master has a private onsen and a bedding cupboard big enough to sleep in. Eighteen keys hang from this hook.",
-        p.RedBed(43, 76),
-        p.Lamp(72, 53),
-        p.Screen(146, 58),
-        p.Dresser(37, 113, annex("Master suites", 1, 24, 0)),
+        { ondol = true },
+        "Eighteen keys hang inside the chest. Each opens a suite with its own bath, and each is warm to the touch.",
+        p.RedBed(43, 75),
+        p.Lamp(71, 68),
+        p.Screen(146, 61),
+        p.Bandaji(38, 122, annex("Master suites", 1, 24, 0)),
         p.Basin(118, 93),
-        p.Spa(153, 106, link("Cedar onsen", 3, 4, "onsen"))
+        p.Spa(153, 106, link("Cedar bath", 3, 4, "bath"))
     ),
     room(
-        "Cedar onsen",
+        "Cedar bath",
         "aqua",
         {},
         "The shower sends water up. The basin sends it back down. A wooden bucket has been supplied in case of disagreement.",
         p.Sink(41, 68),
         p.Screen(152, 67),
-        p.WaterTray(34, 111, annex("Onsen 1 to 13", 55)),
+        p.WaterTray(34, 111, annex("Baths 1 to 13", 55)),
         p.Spa(132, 121),
         p.Water(163, 116),
-        p.Gate(66, 134, link("Master's room", 3, 3, "onsen", 21, -2))
+        p.Gate(66, 134, link("Master's room", 3, 3, "bath", 21, -2))
     ),
 
     room(
         "Elder's suite",
         "cedar",
-        { rug = true },
+        { ondol = true },
         "The brass sign says NO ENTRY. The guest book is full of paw prints and someone has ordered another bowl of noodles.",
-        p.RedBed(36, 81),
-        p.Screen(100, 52),
-        p.RedRobe(159, 57),
-        p.Lamp(61, 53),
-        p.Lectern(141, 109),
+        p.RedBed(36, 84),
+        p.Screen(100, 59),
+        p.RedRobe(159, 68),
+        p.Lamp(64, 61),
+        p.Seoan(137, 106),
+        p.Bangseok(138, 121),
         p.Sign(62, 114)
     ),
     room(
@@ -323,25 +324,26 @@ deck(
         "cedar",
         {},
         "The cook here remembers a few quadrillion recipes. Every one comes out looking like a white wafer.",
-        p.Books(32, 57),
-        p.Sofa(84, 62),
+        p.Onggi(34, 62),
+        p.Onggi(75, 58),
         p.FoodMachine(153, 67, control("food", "Order a snack")),
-        p.Billiards(50, 112),
-        p.Table(126, 100),
-        p.Chair(153, 104)
+        p.Soban(50, 98),
+        p.Bangseok(50, 115),
+        p.Soban(138, 104),
+        p.Bangseok(138, 121)
     ),
     room(
         "Noodle pantry",
         "cedar",
         {},
-        "Just enough room for a pot and two bowls. The moon gate leads to the ramen kitchen, where the noodles are made by hand.",
-        p.Fridge(33, 65),
-        p.Sink(62, 65),
+        "Just enough room for a pot and two bowls. The moon gate leads to the guksu kitchen, where the noodles are made by hand.",
+        p.Onggi(34, 64),
+        p.Sink(69, 65),
         p.Hearth(132, 60),
         p.Stove(160, 59),
-        p.Desk(57, 105),
-        p.Chair(88, 113),
-        p.Gate(153, 130, link("Ramen kitchen", 6, 7, "pantry", -23, -2))
+        p.Soban(57, 105),
+        p.Bangseok(57, 122),
+        p.Gate(153, 130, link("Guksu kitchen", 6, 7, "pantry", -23, -2))
     )
 )
 
@@ -398,16 +400,16 @@ deck(
     room(
         "Dream chamber",
         "sky",
-        { rug = true },
+        { ondol = true },
         "The charm above the pillow has eight settings. On the last setting even the clock stops dreaming.",
         p.BlueBed(62, 82),
         p.Dampener(112, 68),
         p.Clock(155, 61),
-        p.Nightstand(32, 74),
+        p.Lamp(32, 74),
         p.Screen(143, 113)
     ),
     room(
-        "Onsen 14",
+        "Bath 14",
         "aqua",
         { pool = true },
         "Swimming pool. The water is so buoyant that a dropped coin comes straight back up. The gravity dial has its own lifeguard.",
@@ -418,7 +420,7 @@ deck(
     ),
 
     room(
-        "Floating onsen",
+        "Floating bath",
         "aqua",
         {},
         "The bubbles escape from the tubs and hover at eye level. Good luck catching your towel.",
@@ -449,23 +451,23 @@ deck(
     room(
         "Robe hall",
         "cedar",
-        { rug = true },
-        "Robes are sorted by world, then by era. The spiral stair leads to the costume loft. No one can find the left sandals.",
-        p.RedRobe(36, 61),
-        p.BlueRobe(88, 61),
+        {},
+        "A silk hanbok and a scholar's black gat are ready for the festival. Take the spiral stair to the costume loft.",
+        p.RedRobe(36, 70),
+        p.BlueRobe(88, 70),
         p.Spiral(151, 70, control("loft", "Up to costume loft", "spiral")),
-        p.Screen(46, 114),
-        p.Dresser(145, 117)
+        p.Screen(46, 117),
+        p.Bandaji(124, 119)
     ),
     room(
         "Dressing room",
         "rose",
-        { rug = true },
+        { ondol = true },
         "Behind the screen, a young ninja once changed into a log. The tailor is still waiting for the log to change back.",
         p.Screen(42, 65),
-        p.BlueRobe(152, 65),
-        p.Dresser(41, 118),
-        p.Linen(67, 123),
+        p.BlueRobe(152, 71),
+        p.Bandaji(41, 118),
+        p.Linen(69, 123),
         p.RedRobe(139, 124),
         p.pointBoots(164, 119)
     ),
@@ -619,30 +621,31 @@ deck(
     ),
 
     room(
-        "Ramen kitchen",
+        "Guksu kitchen",
         "cedar",
         {},
         "A bowl sealed here stays hot for a thousand years. The moon gate leads to the noodle pantry in the clan house.",
-        p.Fridge(30, 61),
-        p.Fridge(57, 61),
+        p.Onggi(33, 64),
+        p.Onggi(72, 64),
         p.Sink(112, 58),
         p.Gate(157, 67, link("Noodle pantry", 3, 8, "pantry")),
         p.Cauldron(36, 106),
         p.Stove(59, 107),
-        p.Desk(136, 107),
-        p.Chair(167, 110)
+        p.Soban(136, 101),
+        p.Bangseok(136, 118)
     ),
     room(
-        "Sake cellar",
+        "Rice wine cellar",
         "foundry",
         {},
-        "The oldest bottle has a harvest date later than tomorrow. The newest has been ageing for six centuries.",
-        p.Bottles(34, 62),
-        p.Bottles(149, 62),
+        "The oldest jar bears a harvest date later than tomorrow. The newest has been ageing for six centuries.",
+        p.Onggi(34, 65),
+        p.Onggi(74, 65),
+        p.Onggi(149, 64),
         p.Barrel(38, 96),
         p.Barrel(62, 97),
         p.Pitcher(93, 122),
-        p.Bottles(151, 127),
+        p.Onggi(151, 127),
         p.Barrel(33, 132)
     )
 )
@@ -694,13 +697,13 @@ deck(
         p.Easel(39, 62),
         p.Screen(150, 62),
         p.Echo(125, 91),
-        p.Chair(74, 99),
-        p.Desk(45, 131),
-        p.Jar(150, 134)
+        p.Bangseok(48, 134),
+        p.Seoan(48, 116),
+        p.MoonJar(155, 134)
     ),
 
     room(
-        "Training dojo",
+        "Training hall",
         "slate",
         { rug = true },
         "The floor can call up a pitch for any sport in the archives. Today it has picked billiards, much to the relief of the windows.",
@@ -811,9 +814,9 @@ deck(
         "A spring breeze runs through the flowering trees. The gardener has tied a tiny prayer to every branch.",
         p.Cherry(32, 69),
         p.Cherry(144, 64),
-        p.Tanuki(60, 96),
+        p.Soban(61, 96),
         p.StoneBench(37, 116),
-        p.Lantern(98, 60)
+        p.Lamp(98, 60)
     ),
     room(
         "Frost grove",
@@ -861,7 +864,7 @@ deck(
         "Annex hall",
         "foundry",
         { grate = true },
-        "The dial opens the guest quarters and onsen. Turn to 68 for the cedar store, 69 for the planet scrolls or 70 for the relic store.",
+        "The dial opens the guest quarters and baths. Turn to 68 for the cedar store, 69 for the planet scrolls or 70 for the relic store.",
         p.Crates(40, 62),
         p.Terminal(96, 70, control("annexes", "Annex dial", "annex")),
         p.Crates(152, 62),
@@ -1057,10 +1060,10 @@ deck(
         "cedar",
         { rug = true },
         "Two ways up. Take the spiral stair on the right to the scroll loft. The brass ladder on the left leads to the scrolls of other worlds.",
-        p.Books(30, 57),
-        p.Books(63, 57),
+        p.Bookcase(30, 64),
+        p.Bookcase(58, 64),
         p.Spiral(151, 67, control("loft", "Up to scroll loft", "spiral")),
-        p.Lectern(96, 84),
+        p.Seoan(96, 84),
         p.OpenBook(138, 116),
         p.Ladder(39, 114, annex("Planet scrolls", 69, 22, 0))
     ),
@@ -1095,12 +1098,12 @@ deck(
         "ivory",
         { rug = true },
         "Seventy-two rolls of instructions. The first explains how to open the second. A pilot card is tucked into the knot.",
-        p.Books(34, 57),
-        p.Books(152, 57),
+        p.Bookcase(34, 62),
+        p.Bookcase(152, 62),
         p.Scroll(45, 105),
-        p.Lectern(96, 102, control("manual", "Pilot card")),
-        p.Books(151, 127),
-        p.Chair(92, 131)
+        p.Seoan(96, 102, control("manual", "Pilot card")),
+        p.Bookcase(151, 127),
+        p.Bangseok(96, 124)
     ),
 
     room(
@@ -1117,7 +1120,7 @@ deck(
         "Disguise den",
         "slate",
         {},
-        "The disguise seal cracked when the Hidden Eddy fell. The shrine stays the same at every stop. A charm draws travelers' eyes away. The switches still work.",
+        "The disguise seal cracked when the Hidden Eddy fell. The keeper mended it with a tile from the hanok roof. Try the switches.",
         p.Switches(41, 65, control("skins", "Select disguise")),
         p.Screen(150, 64),
         p.Echo(42, 124),
@@ -1142,11 +1145,11 @@ deck(
         {},
         "The scribes grind pine soot into ink here. A single brushstroke can make a wave roll right off the paper.",
         p.Scroll(37, 63),
-        p.Shelf(154, 60),
-        p.Lectern(51, 112),
-        p.Chair(51, 134),
+        p.Bookcase(154, 60),
+        p.Seoan(51, 112),
+        p.Bangseok(51, 134),
         p.Basin(122, 102),
-        p.Vase(152, 120),
+        p.MoonJar(152, 120),
         p.Lamp(111, 134)
     )
 )
@@ -1247,14 +1250,14 @@ deck(
     )
 )
 
--- Suite finishes use the original room numbers as their seeds, so each
--- room keeps its timber even after the annexes were renumbered.
+-- Suite trim uses the original room numbers as its seed.
 local finishes = { "cedar", "foundry", "rose", "slate", "ivory" }
 local function quarters(count, name, bay, note, ...)
     for i = 1, count do
         local rng = love.math.newRandomGenerator(#annexes + 37)
         local finish = bay == 4 and "aqua" or finishes[rng:random(#finishes)]
-        annexes[#annexes + 1] = room(name .. " " .. i, finish, { origin = { 3, bay } }, note:format(i), ...)
+        local features = { origin = { 3, bay }, ondol = bay ~= 4 }
+        annexes[#annexes + 1] = room(name .. " " .. i, finish, features, note:format(i), ...)
     end
 end
 
@@ -1262,29 +1265,30 @@ quarters(
     18,
     "Master suite",
     3,
-    "A private onsen, a folding bed and a wardrobe. This key is stamped %d of 18.",
-    p.RedBed(39, 83),
+    "A private bath, a warm quilt and a chest that never runs out of clean sheets. This key is stamped %d of 18.",
+    p.RedBed(39, 81),
     p.Lamp(67, 62),
-    p.Sink(149, 58),
+    p.Screen(149, 58),
     p.Spa(142, 105),
-    p.Dresser(45, 121)
+    p.Bandaji(45, 125)
 )
 quarters(
     36,
-    "Bunk room",
+    "Guest room",
     2,
-    "A spare bed for a visiting ninja. The morning bell is set to the sleeper's own time.",
+    "Fresh bedding for a visiting ninja. The morning bell is set to the sleeper's own time.",
     p.BlueBed(39, 81),
-    p.Nightstand(64, 65),
-    p.Dresser(147, 69),
-    p.Chair(133, 111),
-    p.Lamp(36, 118)
+    p.Lamp(66, 65),
+    p.Bandaji(147, 69),
+    p.Soban(133, 111),
+    p.Bangseok(133, 128),
+    p.MoonJar(36, 126)
 )
 quarters(
     13,
-    "Onsen",
+    "Bath",
     4,
-    "Water and towels are provided. For the swimming pool look for Onsen 14 in the healing hall.",
+    "Water and towels are provided. For the swimming pool look for Bath 14 in the healing hall.",
     p.Spa(40, 72),
     p.Sink(149, 66),
     p.Screen(136, 107),
@@ -1311,11 +1315,10 @@ annexes[70] = room(
     {},
     "The masks and old festival robes are put away until the next full moon. The west stair leads to the planet scrolls.",
     p.Statue(38, 63),
-    p.Vase(55, 96),
+    p.MoonJar(56, 103),
     p.Lamp(29, 120),
-    p.RedRobe(149, 62),
-    p.Trunk(132, 105),
-    p.Tanuki(158, 116)
+    p.RedRobe(149, 67),
+    p.Bandaji(147, 115)
 )
 
 return { decks = decks, annexes = annexes, mirrors = mirrors }

@@ -13,6 +13,7 @@ local plan = {}
 
 -- Each finish has four rows of trim and a continuous 16 x 8 tile floor.
 -- The floor swatches follow the trim, junctions and ponds at row 41.
+local ONDOL = 107 -- oiled paper after the two display shelves
 local function finish(index, window, panel)
     return { row = 1 + (index - 1) * 4, wood = 41 + (index - 1) * 8, window = window, panel = panel }
 end
@@ -73,6 +74,9 @@ local function floor(self, index, room)
                 end
             elseif room.grate and (x == 4 or x == 7) then
                 self:stamp(x, y, 12, row)
+            elseif room.ondol then
+                -- Keep the light on the paper aligned with the north windows.
+                self:stamp(x, y, x + 1, ONDOL + y - 2)
             else
                 boards(self, x, y, finish.wood, seed)
             end
@@ -95,7 +99,7 @@ local function floor(self, index, room)
         end
         self:wall(0, 148, 192, 12)
     end
-    if not bed and not room.shells then
+    if not bed and not room.shells and not room.ondol then
         self:stamp(1, stop - 1, 10, row)
         self:stamp(10, stop - 1, 10, row)
     end
@@ -144,12 +148,14 @@ local function bay(self, room, index)
         self:station(96, 26, "scanner")
     end
     if room.shells then
-        -- Two inlaid rows mark the places where the keeper sets the models.
-        self:stamp(0, 3, 1, 105, 12)
-        self:stamp(0, 6, 1, 106, 12)
-        local pads, group = {}, Flight.SKINS_PER_GROUP
-        for i = 1, #Flight.skins do
-            pads[i] = { x = self.x + 24 + (i - 1) % group * 36, y = self.y + 62 + math.floor((i - 1) / group) * 41 }
+        -- Centre the models on the two inlaid shelves, 180 px across.
+        local pads = {}
+        for row, group in ipairs(Flight.skinGroups) do
+            self:stamp(0, row * 3, 1, 104 + row, 12)
+            for slot, id in ipairs(group) do
+                local x = 6 + (slot - 0.5) * 180 / #group
+                pads[id] = { x = self.x + x, y = self.y + 62 + (row - 1) * 43 }
+            end
         end
         self.area.pads = pads
     end

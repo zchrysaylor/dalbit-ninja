@@ -259,7 +259,7 @@ function Hanok:handleInput(realm, action, phase)
     return false
 end
 
-local recipes = { "miso ramen", "pickled plum", "peach tea", "fresh mochi", "steamed rice" }
+local recipes = { "hot guksu", "honey yakgwa", "yuja tea", "pine-scented songpyeon", "steamed rice" }
 local passages = { link = true, shaft = true, trail = true, loft = true, exit = true }
 
 -- Context-sensitive notes use the same panel as room descriptions.

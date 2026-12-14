@@ -30,14 +30,23 @@ return function(s)
     end
 
     realm:loadMap("map-start")
+    local home = hanok.flight.skin
+    s.expect(Flight.skins[home].name == "Giwa Hanok", "start in the tiled hanok")
     snap("01-camp")
     walkTo(Flight.sites[1].x)
+    s.wait(12)
+    snap("01-open")
     pass(KEY_UP)
-    s.expect(realm.mapData.name == "hanok-bridge", "walk through the shrine into the Hanok")
+    s.expect(realm.mapData.name == "hanok-bridge", "walk through the open paper doors")
     snap("02-bridge")
     s.tap(KEY_INTERACT)
     s.tap(KEY_NAV_LEFT)
     s.tap(KEY_CONFIRM) -- Disguise
+    snap("03-hanok")
+    s.tap(KEY_NAV_RIGHT)
+    s.tap(KEY_NAV_LEFT)
+    s.expect(GStateStack:peek().focus == home, "the first slot on Traditional returns to the hanok")
+    s.tap(KEY_DOWN)
     s.tap(KEY_DOWN)
     snap("03-disguise")
     s.tap(KEY_CONFIRM) -- Apply Tea Hut
@@ -74,4 +83,30 @@ return function(s)
         "the tea hut lands at Snow Shrine"
     )
     snap("08-shrine")
+
+    -- Restore the tiled house at the new stop using the same selector.
+    pass(KEY_UP)
+    s.tap(KEY_INTERACT)
+    s.tap(KEY_NAV_LEFT)
+    s.tap(KEY_CONFIRM)
+    s.tap(KEY_NAV_UP)
+    s.tap(KEY_NAV_UP)
+    s.tap(KEY_CONFIRM)
+    s.tap(KEY_MENU)
+    pass(KEY_DOWN)
+    s.expect(hanok.exterior and hanok.exterior.animOpts.row == home, "restore the hanok at Snow Shrine")
+    walkTo(Flight.sites[3].x + 25)
+    s.wait(14)
+    snap("09-giwa")
+
+    local interior = require("src.game.hanok.interior")
+    local function room(level, index, name)
+        realm:enterMap(interior.build(level, index))
+        s.wait(24)
+        snap(name)
+    end
+    room(3, 1, "10-sarangbang")
+    room(3, 2, "11-guest-room")
+    room(5, 1, "12-robe-hall")
+    room(interior.LOFT_LEVEL, 5, "13-costume-loft")
 end

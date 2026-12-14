@@ -1,10 +1,10 @@
 # Hanok
 
-Start the game with `love .` and press **Enter**. At Moon Camp, look just above and left of the player, to the right of the tent. The **Roadside Shrine** has a mossy tiled roof, a faded red rope and a single lantern. Approach from below with **WASD**. When the lantern glows blue and the shoji door slides aside, walk up through the doorway or press **E**.
+Start the game with `love .` and press **Enter**. At Moon Camp, look just above and left of the player, to the right of the tent. The **Giwa Hanok** has curved dark roof tiles, exposed timber rafters, raised stone steps and paired paper doors. Approach from below with **WASD**. When the doorway glows blue and the paper doors slide aside, walk up through the doorway or press **E**.
 
 ## First flight
 
-1. **Press E at Shogun's Desk.** Choose **Awaken** to light the paper lantern. Use **WASD** or the arrow keys to browse and **E** or **Enter** to operate the highlighted instrument. You can also point and click.
+1. **Press E at the Honcheonui.** Choose **Awaken** to light the celestial globe. Use **WASD** or the arrow keys to browse and **E** or **Enter** to operate the highlighted instrument. You can also point and click.
 2. **Open Star map.** Choose a different stop, confirm it and press **Esc** to step back from the instruments. The cyan bar marks your current berth. The dotted arc shows your course. Switch off the altar to clear the course.
 3. **Release the handbrake.** Look for the small red grip in the brass socket opposite the compass. Within reach of the desk, click the grip or its stem, press **B**, or stand at the front right and press **E** when you see **Release brake**. The lever swings down, the doors seal and the rotor starts.
 4. **Pull the brake up.** Once **In flight** appears, use the same control again. Set the brake early to land on arrival, or leave it down to stay in orbit while you explore. You can finish the journey at any pilot station. Pausing the game freezes ship time.
@@ -27,6 +27,7 @@ Choose **Disguise** at a pilot station or use the switches in **06K Disguise den
 
 | Traditional | Entrance |
 | --- | --- |
+| Giwa Hanok (default) | Curved dark roof tiles, exposed rafters, paired paper doors and earthenware jars by the steps |
 | Roadside Shrine | Weathered cedar, mossy tiles and a shoji door. The blue lantern pulses on approach and stays lit while the altar is awake. |
 | Tea Hut | A thatched roof, green cloth and a stone lamp beside a sliding door |
 | Bell Pavilion | A bronze bell rises between vermilion pillars to reveal the passage |
@@ -35,7 +36,7 @@ Choose **Disguise** at a pilot station or use the switches in **06K Disguise den
 
 **Playful** keeps the Stunt Log, Rice Spy, Ramen Ronin, Toad Sensei and Silent Steep. Each design you install leaves a miniature in **03I Disguise hall**.
 
-According to the notes in the disguise den, the transformation seal cracked when the Hidden Eddy fell. A charm draws travelers' eyes away from the little shrine. The ship keeps its shape across landings until you change it by hand. The charm is part of the story and has no effect on enemy awareness.
+According to the notes in the disguise den, the transformation seal cracked when the Hidden Eddy fell and was mended with a tile from the hanok roof. The ship keeps its shape across landings until you change it by hand.
 
 ## Console designs
 
@@ -47,11 +48,11 @@ Press **E** beside the main console and choose **Console design** beneath the si
 | Moon Tide | A blue crystal between twin scrolls, silver waves and a crescent crest | Water seal |
 | Foxfire Gate | A fire scroll under a red shrine gate, two spirit flames and a fox mask | Fire seal |
 | Jade Lotus | A jade spindle, a wide scroll and pink petals drifting past the altar | Wood seal |
-| Shogun's Desk (default) | A helmet-shaped lantern crown, brass compass and three inked scrolls draped over carved cedar | Wind seal |
+| Honcheonui (default) | Nested brass armillary rings turning around a glowing star globe on a timber cross base | Wind seal |
 
 On a sealing altar, touch **Awaken** to light the palm seal. Choose a stop on the **Star map**. The two rings turn around the destination. **T** shows ship time and **X** and **Y** show the fixed doorway coordinates. Confirm the stop, then touch the highlighted elemental seal to channel chakra and depart. Choose **Land** in flight to set the handbrake. **Recall** plots the previous stop, just like **Fast return**.
 
-On **Shogun's Desk**, the paper lantern opens to reveal brass rings spinning around a blue light. The **Land** scroll shows a red stamp once the brake is set. On **Moon Tide**, **Foxfire Gate** and **Jade Lotus**, the lever sits just inside the right palm seal. On **Original**, use the red knob beside the gauge. Using a departure or landing control on the main panel closes the panel so you can watch the lever move. At the original and remote stations, choose **Ignition**, **Star map**, **Throttle** and **Handbrake**.
+On **Honcheonui**, the nested brass rings turn around a glowing blue star globe. The **Land** scroll shows a red stamp once the brake is set. On **Moon Tide**, **Foxfire Gate** and **Jade Lotus**, the lever sits just inside the right palm seal. On **Original**, use the red knob beside the gauge. Using a departure or landing control on the main panel closes the panel so you can watch the lever move. At the original and remote stations, choose **Ignition**, **Star map**, **Throttle** and **Handbrake**.
 
 You can change consoles in flight. Your course, brake and disguise stay as they were. The watch mirrors show the installed design, and the pilot card in **04K Pilot scrolls** explains its controls. The other pilot stations keep their own instruments. Choose **Original** at any time to bring back the glass rotor.
 
@@ -72,7 +73,7 @@ Each deck has a continuous east–west gallery. Walk off one end to come in at t
 
 - The lift and the gallery’s south moon gate put you by the lift on the bridge. The stairs from deck 1 bring you to the matching stairs at the top left. The hatch drops you at the foot of the ladder in **01B Switch hall**. Climb it to stand on the hatch again.
 - Walk up or down the **Sky pagoda** ladder. Each of its twelve catwalks leads west to a gallery and east to a room. Take the west exit to return at the same side of the junction you climbed from. The top leads to the service stairs. The bottom opens into the **Ancestral shrine**.
-- A paired shortcut leaves you beside its other end. Try **03C Master’s room** to **04C Cedar onsen**, or **01J Silver console** to **05L Ancestral shrine**. Press **E** again to go back. A one-way entrance into a room brings you through its ordinary doorway.
+- A paired shortcut leaves you beside its other end. Try **03C Master’s room** to **04C Cedar bath**, or **01J Silver console** to **05L Ancestral shrine**. Press **E** again to go back. A one-way entrance into a room brings you through its ordinary doorway.
 - Outside, you appear in front of the current disguise. Step back in to return through the last doors you used, including the silver console’s doors or an emergency exit.
 
 ### Upstairs
@@ -88,7 +89,7 @@ Both lofts appear in the **Upstairs** row of their deck’s guide. The route tak
 - **03A Star map room** and **04A Spyglass room** let you browse the chart and look outside. You can set a course in the map room when the ignition is on. The **Mirage hall** on deck 6 also projects the outside view.
 - **06A Crossroads** has one column of light with two destinations. Use the north face for the **Healer's room** and the south face for the **Robe hall**.
 - **06B Watch mirrors** lets you inspect fifteen rooms. Use the arrow keys or click the sides of the display. The consoles and mirrors share the ship’s clock.
-- **07C Snack stall** dispenses a wafer with a different flavor each time. **06D Onsen 14** has a buoyant pool. **08C Noodle pantry** connects to **07F Ramen kitchen**.
+- **07C Snack stall** dispenses a wafer with a different flavor each time. **06D Bath 14** has a buoyant pool. **08C Noodle pantry** connects to **07F Guksu kitchen**.
 - **01H Rainforest** and **02H Snow peaks** open onto one large landscape. Follow the monument through to the falls or the gate to the snowy peaks. Both summits can be climbed from the south. The lamps on the southern edge mark the ways back to the corresponding entrances.
 - **01J Silver console** has another set of main doors. **01F Stone console** has four sides. The **Star chamber** and all four relay rooms can also pilot the ship.
 - **06K Disguise den** changes the exterior. **04K Pilot scrolls** contains the pilot card. In **03L Still shrine** the pilot floats above the floor. The directory calls it *Uncharted*. **05L Ancestral shrine** houses the captive sun and a working shrine bell.
@@ -101,9 +102,9 @@ The two wheels in **01I Annex hall** and at the north end of each annex select a
 
 | Dial | Hanok | Direct entrance | Whoniverse equivalent |
 | --- | --- | --- | --- |
-| 01–18 | Master suites with private onsen | 03C Master's room | Master Bedrooms |
-| 19–54 | Bunk rooms | 02C Bunk room | Regular Sleeping Quarters |
-| 55–67 | Onsen 1–13 | 04C Cedar onsen | Bath Rooms 1–13 |
+| 01–18 | Master suites with private bath | 03C Master's room | Master Bedrooms |
+| 19–54 | Guest rooms | 02C Guest room | Regular Sleeping Quarters |
+| 55–67 | Baths 1–13 | 04C Cedar bath | Bath Rooms 1–13 |
 | 68 | Cedar store | Planet scrolls, west stair | Undefined Storage Holds |
 | 69 | Planet scrolls | 01K Scroll archives, brass ladder | Planetary rooms in the larger Library |
 | 70 | Relic store | Planet scrolls, east stair or 08I Sealed vault | Storage Room behind a Temporal Lock |
@@ -126,7 +127,7 @@ The [Technical Index](https://www.whoniverse.net/tardis) sometimes describes a d
 | 04A | Spyglass room | [External Scanner](https://www.whoniverse.net/tardis/scanner) |
 | 05A | Moon gate hall | [Main Doors and atrium](https://www.whoniverse.net/tardis/maindoors) |
 | 06A | Crossroads | [Central Nexus Point](https://www.whoniverse.net/tardis/otherrooms) |
-| 07A | Quick onsen | [Emergency Bathroom](https://www.whoniverse.net/tardis/bathroom) |
+| 07A | Quick bath | [Emergency Bathroom](https://www.whoniverse.net/tardis/bathroom) |
 | 08A | Builder's lodge | [Architectural Configuration Program](https://www.whoniverse.net/tardis/architecturalconfiguration) |
 | **Deck 02 · B** | **Engine halls** | [Core Service Module](https://www.whoniverse.net/tardis/csm) |
 | 01B | Switch hall | [Switch Room](https://www.whoniverse.net/tardis/switchroom) |
@@ -138,10 +139,10 @@ The [Technical Index](https://www.whoniverse.net/tardis) sometimes describes a d
 | 07B | Spirit seed | [Protyon Unit](https://www.whoniverse.net/tardis/protyonunit) |
 | 08B | Lift workshop | Maintenance bay |
 | **Deck 03 · C** | **Clan house** | [Basic Crew Facilities](https://www.whoniverse.net/tardis/csm) |
-| 01C | Tea lounge | [Living Quarters](https://www.whoniverse.net/tardis/livingspace) |
-| 02C | Bunk room | [Sleeping Quarters](https://www.whoniverse.net/tardis/bedrooms) |
+| 01C | Sarangbang | [Living Quarters](https://www.whoniverse.net/tardis/livingspace) |
+| 02C | Guest room | [Sleeping Quarters](https://www.whoniverse.net/tardis/bedrooms) |
 | 03C | Master's room | Master Bedroom |
-| 04C | Cedar onsen | [Bath Room](https://www.whoniverse.net/tardis/bathroom) |
+| 04C | Cedar bath | [Bath Room](https://www.whoniverse.net/tardis/bathroom) |
 | 05C | Elder's suite | [Chancellor's Suite](https://www.whoniverse.net/tardis/livingspace) |
 | 06C | Supply closet | [Utility Room](https://www.whoniverse.net/tardis/utilityroom) |
 | 07C | Snack stall | [Rest Room and Food Machine](https://www.whoniverse.net/tardis/foodmachine) |
@@ -152,8 +153,8 @@ The [Technical Index](https://www.whoniverse.net/tardis) sometimes describes a d
 | 03D | Sealed ward | Quarantine Bay |
 | 04D | Healing pods | Cell Regeneration Vault |
 | 05D | Dream chamber | [Sleep Room](https://www.whoniverse.net/tardis/sleeproom) |
-| 06D | Onsen 14 | [Bath Room 14 and swimming pool](https://www.whoniverse.net/tardis/bathroom) |
-| 07D | Floating onsen | Zero-G Jacuzzis |
+| 06D | Bath 14 | [Bath Room 14 and swimming pool](https://www.whoniverse.net/tardis/bathroom) |
+| 07D | Floating bath | Zero-G Jacuzzis |
 | 08D | Mist falls | Ultrashowers |
 | **Deck 05 · E** | **Outfitters** | [Wardrobe and workrooms](https://www.whoniverse.net/tardis/wardrobe) |
 | 01E | Robe hall | Wardrobe, lower floor |
@@ -172,14 +173,14 @@ The [Technical Index](https://www.whoniverse.net/tardis) sometimes describes a d
 | 04F | Star relay | [Control Relay Room I](https://www.whoniverse.net/tardis/controlrelay) |
 | 05F | Anchor hall | [Time Vector Generator](https://www.whoniverse.net/tardis/timevectorgenerator) |
 | 06F | Tracker's den | [Psycho-telemeter from the Laboratory](https://www.whoniverse.net/tardis/laboratory) |
-| 07F | Ramen kitchen | [Large kitchen with stasis refrigerators](https://www.whoniverse.net/tardis/foodmachine) |
-| 08F | Sake cellar | Wine cellar |
+| 07F | Guksu kitchen | [Large kitchen with stasis refrigerators](https://www.whoniverse.net/tardis/foodmachine) |
+| 08F | Rice wine cellar | Wine cellar |
 | **Deck 07 · G** | **Pavilions** | [Outer pods and additional rooms](https://www.whoniverse.net/tardis/otherrooms) |
 | 01G | Ink gallery | Art Gallery |
 | 02G | Bamboo house | Conservatory |
 | 03G | Shadow theatre | Cinema |
 | 04G | Painter's den | Studio |
-| 05G | Training dojo | Sports Center |
+| 05G | Training hall | Sports Center |
 | 06G | Cart shed | Vehicle garage |
 | 07G | Waterworks | Water purification plant |
 | 08G | Dusty attic | Attic |
@@ -246,11 +247,11 @@ The [Whoniverse Technical Index](https://www.whoniverse.net/tardis) combines tel
 
 The chart uses the supplied `Backgrounds/Tilesets/TilesetWorldMap.png`. Scenery also uses tiles, landmarks and the game's existing object sprites from [Ninja Adventure](https://pixel-boy.itch.io/ninja-adventure-asset-pack) by Pixel-boy and AAA, distributed under CC0. The new pixel art was authored through the Aseprite MCP with the [Apollo palette](../art/apollo.gpl). Recolored material uses perceptual matching in OKLab. Editable sources and runtime PNGs are paired in [sprites](../art/sprites/hanok/), [tiles](../art/tiles/) and [UI](../art/ui/hanok/). The original pack directory is unnecessary at runtime.
 
-[Flight](../src/game/hanok/Flight.lua) owns the sites, chart positions and travel phases. [Hanok](../src/game/hanok/Hanok.lua) installs transient fittings and resolves interactions. [Room definitions](../maps/hanok/rooms.lua) use local floor anchors and optional actions. Generated interiors use the same physics, sorting and map compiler as ordinary levels. They are excluded from the map editor. Exterior objects stay out of serialized map records.
+[Flight](../src/game/hanok/Flight.lua) owns the sites, chart positions and travel phases. [Hanok](../src/game/hanok/Hanok.lua) installs transient fittings and resolves interactions. [Room definitions](../src/game/hanok/rooms.lua) use local floor anchors and optional actions. Generated interiors use the same physics, sorting and map compiler as ordinary levels. They are excluded from the map editor. Exterior objects stay out of serialized map records. See [hanok-art.md](hanok-art.md) for the Joseon museum references behind the artwork.
 
 The original [console](../art/sprites/hanok/console.aseprite) and [controls](../art/ui/hanok/controls.aseprite) are separate from the [altars](../art/sprites/hanok/altars.aseprite). Each new row has one resting pose, eight powered frames and sixteen flight frames. The [control seals](../art/ui/hanok/seals.aseprite), [coordinate rings](../art/ui/hanok/coordinate-rings.aseprite) and [preview stand](../art/ui/hanok/console-stand.aseprite) share the same palette.
 
-The last seven cells of each main console row show the handbrake moving from upright to released. They share the rotor's 64 × 64 frame origin. The [console fitting](../src/vessel/husk/scantlings/hanok.lua) draws the two layers together and tracks the grip and pivot for clicks. The silver console keeps its original artwork.
+The last seven cells of each main console row show the handbrake moving from upright to released. They share the rotor's 64 × 64 frame origin. The [fittings module](../src/game/hanok/fittings.lua) draws the two layers together and tracks the grip and pivot for clicks. The silver console keeps its original artwork.
 
 The first five rows of the [disguise sheet](../art/sprites/hanok/disguises.aseprite) keep the original three poses. Each new row has five door positions at three light levels. The selector shows the same poses against a [garden backdrop](../art/ui/hanok/disguise-garden.aseprite). The [miniatures](../art/sprites/hanok/shell-models.aseprite) occupy two rows in the hall.
 

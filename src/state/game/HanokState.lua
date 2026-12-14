@@ -173,6 +173,14 @@ function HanokState:select()
     end
 end
 
+---Switch disguise group tab while keeping the same slot, clamping on the shorter page.
+---@param group integer
+---@return nil
+function HanokState:skinGroup(group)
+    local ids = Flight.skinGroups[wrap(group, #Flight.skinGroups)]
+    self.focus = ids[math.min(Flight.skins[self.focus].slot, #ids)]
+end
+
 ---Move panel focus by `(dx, dy)` according to the active mode's grid topology.
 ---@param dx integer
 ---@param dy integer
@@ -185,6 +193,19 @@ function HanokState:move(dx, dy)
     if mode == "annexes" then
         self.focus = wrap(id + dx, count)
         self.address = wrap(self.address - dy * 10 ^ (count - self.focus), #interior.annexes)
+    elseif mode == "skins" then
+        local skin = Flight.skins[id]
+        if dx ~= 0 then
+            self:skinGroup(skin.group + dx)
+        else
+            local ids = Flight.skinGroups[skin.group]
+            local slot = skin.slot + dy
+            if not ids[slot] then
+                ids = Flight.skinGroups[wrap(skin.group + dy, #Flight.skinGroups)]
+                slot = dy > 0 and 1 or #ids
+            end
+            self.focus = ids[slot]
+        end
     elseif mode == "guide" or mode == "lift" then
         local row = id + dy * 2
         if id == 1 then
@@ -213,8 +234,7 @@ function HanokState:move(dx, dy)
             self.focus = (row < 1 or row >= count) and count or row
         end
     else
-        local stride = mode == "skins" and Flight.SKINS_PER_GROUP or 1
-        self.focus = wrap(id + dx * stride + dy * (mode == "rooms" and 2 or 1), count)
+        self.focus = wrap(id + dx + dy * (mode == "rooms" and 2 or 1), count)
     end
     refreshSurveyFeed(self)
 end
@@ -244,7 +264,7 @@ function HanokState:handleInput(action, phase)
         elseif id == 0 then
             self:back()
         elseif self.mode == "skins" and id < 0 then
-            self.focus = (-id - 1) * Flight.SKINS_PER_GROUP + (self.focus - 1) % Flight.SKINS_PER_GROUP + 1
+            self:skinGroup(-id)
         elseif self.mode == "survey" then
             self:move(id == -1 and -1 or 1, 0)
         elseif self.mode == "annexes" and dy then

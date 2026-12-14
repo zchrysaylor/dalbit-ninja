@@ -97,7 +97,7 @@ return function(t)
     t.test("all HuskRegistry scantlings spawn cleanly with valid sheets, anchors, and platforms", function()
         local world = love.physics.newWorld(0, 0)
         local physics = Physics.new(world)
-        local customSortOverrides = { pointTent = true }
+        local sortOffsets = { pointTent = -20, propBangseok = -16 }
         local count = 0
         for id, scantling in pairs(HuskRegistry) do
             count = count + 1
@@ -108,9 +108,7 @@ return function(t)
             local imgW, imgH = husk.spriteSheet:getDimensions()
             t.eq(imgW % husk.width, 0, id .. " frame width divides sheet width")
             t.eq(imgH % husk.height, 0, id .. " frame height divides sheet height")
-            if not customSortOverrides[id] then
-                t.near(husk:getSortY(), anchorY, 0.01, id .. " default getSortY() == obj.y")
-            end
+            t.near(husk:getSortY(), anchorY + (sortOffsets[id] or 0), 0.01, id .. " sort anchor")
             if husk.platform then
                 t.ok(husk.platform.width > 0 and husk.platform.height > 0, id .. " platform has positive dimensions")
                 t.ok(husk.collider.fixture:isSensor(), id .. " platform body fixture must be a sensor")

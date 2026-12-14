@@ -21,8 +21,8 @@ Flight.sites = {
     { name = "Snow Shrine", map = "map-shrine", x = 120, y = 144, u = 117, v = 24 },
     { name = "Petal Isle", map = "map-isle", x = 168, y = 144, u = 162, v = 59 },
 }
--- Each group occupies one page in the selector and one shelf in the hall.
-Flight.SKINS_PER_GROUP = 5
+
+-- A skin's ID is its row on both the full-size and miniature sheets.
 Flight.skins = {
     { name = "Stunt Log", detail = "A perfect body double. Mostly bark." },
     { name = "Rice Spy", detail = "Undercover in a seaweed mask." },
@@ -34,18 +34,32 @@ Flight.skins = {
     { name = "Bell Pavilion", detail = "The old bell lifts as you approach." },
     { name = "Castle Gate", detail = "Twin doors beneath a gold crescent." },
     { name = "Hilltop Onsen", detail = "Step through the indigo curtains." },
+    { name = "Giwa Hanok", detail = "Paper doors beneath dark roof tiles." },
 }
+
+-- The selector and display hall share an order independent of the sheets.
+local GIWA_HANOK = 11
+Flight.skinGroups = {
+    { name = "Playful", 1, 2, 3, 4, 5 },
+    { name = "Traditional", GIWA_HANOK, 6, 7, 8, 9, 10 },
+}
+for group, ids in ipairs(Flight.skinGroups) do
+    for slot, id in ipairs(ids) do
+        Flight.skins[id].group, Flight.skins[id].slot = group, slot
+    end
+end
+
 Flight.consoles = {
     { name = "Original", detail = "Brass levers and a glass time rotor." },
     { name = "Moon Tide", element = "Water", detail = "Twin scrolls ride the rising tide." },
     { name = "Foxfire Gate", element = "Fire", detail = "Fox spirits light the shrine gate." },
     { name = "Jade Lotus", element = "Wood", detail = "A jade spindle turns among petals." },
-    { name = "Shogun's Desk", element = "Wind", detail = "Wind stirs the lantern and scrolls." },
+    { name = "Honcheonui", element = "Wind", detail = "Wind turns the rings of the heavens." },
 }
 
 local DEPART, TRAVEL, ARRIVE = 0.85, 3.2, 1.1
 local THROW = 0.32
-local ROADSIDE_SHRINE, SHOGUN_DESK = 6, 5
+local HONCHEONUI = 5
 
 ---Create a new `Flight` session landed at Moon Camp with default disguise and console design.
 ---@return Flight
@@ -57,8 +71,8 @@ function Flight.new()
         brake = true,
         lever = 0,
         shells = {},
-        skin = ROADSIDE_SHRINE,
-        console = SHOGUN_DESK,
+        skin = GIWA_HANOK,
+        console = HONCHEONUI,
     }, Flight)
     flight.shells[flight.skin] = true
     return flight

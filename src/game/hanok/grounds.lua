@@ -34,8 +34,8 @@ function grounds.build(from)
     map:wall(169, 228, 50, 62)
     map:wall(158, 240, 73, 39)
 
-    map:place(p.Ruins(168, 103), p.Torii(167, 153))
-    map:place(p.Lamp(131, 148), p.Lamp(210, 148), p.StoneBench(124, 262), p.Tanuki(48, 297))
+    map:place(p.Ruins(168, 103), p.GiwaGate(167, 153))
+    map:place(p.Lamp(131, 148), p.Lamp(210, 148), p.StoneBench(124, 262), p.Onggi(48, 297))
     map:place(p.RootTree(29, 114), p.RootTree(29, 209), p.RootTree(58, 236), p.RootTree(27, 262), p.RootTree(41, 323))
     map:place(p.RootTree(131, 317), p.RootTree(226, 99), p.RootTree(248, 171))
     map:place(p.Bamboo(119, 108), p.Bamboo(243, 123), p.Bamboo(209, 173), p.Bamboo(137, 303), p.Bamboo(245, 276))
@@ -44,7 +44,6 @@ function grounds.build(from)
     map:place(p.SnowPine(275, 95), p.SnowPine(350, 95), p.SnowPine(474, 100), p.SnowPine(492, 157))
     map:place(p.SnowPine(477, 223), p.SnowPine(278, 298), p.SnowPine(328, 320), p.SnowPine(470, 303))
     map:place(p.SnowTree(484, 263), p.BareTree(257, 311), p.SnowCrates(358, 314), p.ShrineSign(372, 240))
-
     -- Each digit is the height of a crag, rising from the south.
     local blocks = {}
     map.map.blocks = blocks
