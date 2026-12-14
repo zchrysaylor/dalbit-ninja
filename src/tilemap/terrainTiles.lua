@@ -1,9 +1,9 @@
-local grid = require("src.tilemap.grid")
+---Dual-grid terrain autotile compiler for ground, cap, and cap-backing surfaces.
 local terrain = require("src.tilemap.terrain")
-local mapGeometry = require("src.tilemap.mapGeometry")
 local tileRules = require("src.tilemap.tileRules")
 local PRIORITY = require("src.tilemap.drawLayers").PRIORITY
 
+---@class terrainTiles
 local terrainTiles = {}
 
 -- Hoisted dual-grid vertex-to-cell corner stamps (colOffset, rowOffset, cornerBit).
@@ -14,45 +14,16 @@ local TERRAIN_VERTEX_STAMPS = {
     { -1, 0, 8 }, -- NE
 }
 
----Resolve what kind of terrain receiver exists at `(col, row, z)`.
----Shared by the terrain compiler, editor preview, and editor commit so all three agree exactly.
----@param mapData MapData
----@param compiled CompiledMap
----@param col integer
----@param row integer
----@param z integer
----@return "ground"|"backing"|"cap"|nil kind
----@return CompiledTileRecord|integer|nil receiver Backing record (`"backing"`) or cluster ID (`"cap"`).
-function terrainTiles.receiver(mapData, compiled, col, row, z)
-    if not mapData:inBounds(col, row) then
-        return nil, nil
-    end
-    if z == 0 then
-        if mapData:hasGround(col, row) then
-            return "ground", nil
-        end
-        return nil, nil
-    end
-    local backing = grid.atHeight(compiled.capBackingByCell, col, row, z)
-    if backing then
-        return "backing", backing
-    end
-    local cid = grid.atHeight(compiled.surfaceClusterIds, col, row, z)
-    if cid and not mapGeometry.isCoveredAbove(mapData, col, row, z) then
-        return "cap", cid
-    end
-    return nil, nil
-end
-
 local function cornerMasks(map, vertices)
     local masks = {}
     for y, row in pairs(vertices) do
         for x in pairs(row) do
             for _, stamp in ipairs(TERRAIN_VERTEX_STAMPS) do
-                local c, r = x + stamp[1], y + stamp[2]
-                if map:inBounds(c, r) then
-                    masks[r] = masks[r] or {}
-                    masks[r][c] = (masks[r][c] or 0) + stamp[3]
+                local col = x + stamp[1]
+                local rowIdx = y + stamp[2]
+                if map:inBounds(col, rowIdx) then
+                    masks[rowIdx] = masks[rowIdx] or {}
+                    masks[rowIdx][col] = (masks[rowIdx][col] or 0) + stamp[3]
                 end
             end
         end
@@ -60,10 +31,13 @@ local function cornerMasks(map, vertices)
     return masks
 end
 
+---Compile painted dual-grid terrain vertices into flat and elevated tile records.
 ---@param map MapData
 ---@param compiled CompiledMap
+---@return nil
 function terrainTiles.build(map, compiled)
-    local flat, elevated = {}, {}
+    local flat = {}
+    local elevated = {}
     terrain.eachMaterial(map.terrain, function(z, layer, name, vertices)
         local tileset = TileAtlas.getTerrainTileset(name)
         local set = TileAtlas.getTileset(tileset)
@@ -71,8 +45,8 @@ function terrainTiles.build(map, compiled)
         local output = z == 0 and flat or elevated
         local masks = cornerMasks(map, vertices)
 
-        local function emit(c, r, mask)
-            local kind, receiver = terrainTiles.receiver(map, compiled, c, r, z)
+        local function emit(col, row, mask)
+            local kind, receiver = terrain.receiver(map, compiled, col, row, z)
             if not kind then
                 return
             end
@@ -81,11 +55,11 @@ function terrainTiles.build(map, compiled)
             local priority = backing and PRIORITY.TERRAIN_UNDERLAY or PRIORITY.TERRAIN
             for _, id in ipairs(tileRules.classifyTerrainMask(mask, tileset)) do
                 local tile = {
-                    x = (c - 1) * map.tileWidth,
-                    y = (r - 1) * map.tileHeight - elevation,
+                    x = (col - 1) * map.tileWidth,
+                    y = (row - 1) * map.tileHeight - elevation,
                     width = set.tileWidth,
                     height = set.tileHeight,
-                    sortY = r * map.tileHeight,
+                    sortY = row * map.tileHeight,
                     elevation = elevation,
                     base = 0,
                     apex = z,
@@ -106,19 +80,20 @@ function terrainTiles.build(map, compiled)
                     tile.base = Height.toPixels(cluster.base)
                     tile.clusterId = cluster.id
                     tile.supportClusterIds = cluster.supportClusterIds
-                    tile.columnRun = cluster.columnRuns[r][c]
+                    tile.columnRun = cluster.columnRuns[row][col]
                 end
                 output[#output + 1] = tile
             end
         end
 
-        for _, r in ipairs(grid.sortedKeys(masks)) do
-            for _, c in ipairs(grid.sortedKeys(masks[r])) do
-                emit(c, r, masks[r][c])
+        for _, row in ipairs(Util.sortedKeys(masks)) do
+            for _, col in ipairs(Util.sortedKeys(masks[row])) do
+                emit(col, row, masks[row][col])
             end
         end
     end)
-    compiled.flatGroundTerrain, compiled.elevatedTerrain = flat, elevated
+    compiled.flatGroundTerrain = flat
+    compiled.elevatedTerrain = elevated
 end
 
 return terrainTiles

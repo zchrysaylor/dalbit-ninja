@@ -1,3 +1,5 @@
+---Grid lookup and rectangle-packing helpers for tilemaps and pathfinding.
+---@class grid
 local grid = {}
 
 grid.cardinalOffsets = {
@@ -17,22 +19,15 @@ function grid.contains(lookup, col, row)
 end
 
 ---Look up a sparse cell at a specific height, including missing rows or columns.
+---@param lookup table<integer, table<integer, table<integer, any>>>
+---@param col integer
+---@param row integer
+---@param z integer
+---@return any
 function grid.atHeight(lookup, col, row, z)
     local cells = lookup[row]
     local levels = cells and cells[col]
     return levels and levels[z]
-end
-
----Sort keys of a table ascending and return them in an array.
----@param tbl table
----@return table
-function grid.sortedKeys(tbl)
-    local keys = {}
-    for k in pairs(tbl) do
-        keys[#keys + 1] = k
-    end
-    table.sort(keys)
-    return keys
 end
 
 ---Greedily pack a sparse boolean `[row][col] = true` lookup into non-overlapping rectangles.
@@ -54,8 +49,8 @@ function grid.packRectangles(lookup)
         return true
     end
 
-    for _, r in ipairs(grid.sortedKeys(lookup)) do
-        for _, c in ipairs(grid.sortedKeys(lookup[r])) do
+    for _, r in ipairs(Util.sortedKeys(lookup)) do
+        for _, c in ipairs(Util.sortedKeys(lookup[r])) do
             if available(c, r) then
                 local cEnd, rEnd = c, r
                 while available(cEnd + 1, r) do

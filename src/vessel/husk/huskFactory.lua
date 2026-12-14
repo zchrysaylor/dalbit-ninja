@@ -15,6 +15,7 @@
 ---`props.tent` may override `colliderOffsetY` or `sortOffsetY`).
 ---@class HuskScantling
 ---@field spawn fun(ctx: HuskSpawnContext, obj: HuskMapObject): Husk
+---@field hiddenInEditor? boolean When true, omitted from the flat map editor Husk picker.
 
 ---@class HuskShadowSpec
 ---@field spriteKey string Key in `GArt` for the shadow image.
@@ -32,6 +33,7 @@
 ---@field offsetY? number Box center Y relative to `obj.y`. Defaults to 0.
 ---@field width number Box width in pixels.
 ---@field height number Box height in pixels.
+---@field sensor? boolean Optional sensor override (defaults to `HuskScantlingSpec.sensor`).
 
 ---@class HuskScantlingSpec
 ---@field spriteKey string Key in `GArt` for the prop sprite or sprite sheet.
@@ -53,6 +55,7 @@
 ---@field shadow? HuskShadowSpec Optional ground shadow specification.
 ---@field overhang? HuskOverhangSpec Optional foreground overhang specification.
 ---@field platform? HuskPlatformDef Optional surface-only platform deck descriptor (forces `sensor = true`).
+---@field hiddenInEditor? boolean When true, omitted from the flat map editor Husk picker.
 
 local huskFactory = {}
 
@@ -80,6 +83,7 @@ function huskFactory.define(spec)
     end
 
     return {
+        hiddenInEditor = spec.hiddenInEditor,
         ---Spawn a Husk anchored at ground-contact `(obj.x, obj.y)`.
         ---@param ctx HuskSpawnContext
         ---@param obj HuskMapObject
@@ -129,6 +133,7 @@ function huskFactory.define(spec)
                         offsetY = (box.offsetY or 0) - bodyOffsetY,
                         width = box.width,
                         height = box.height,
+                        sensor = box.sensor,
                     }
                 end
             end

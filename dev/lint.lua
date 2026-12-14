@@ -145,6 +145,8 @@ for _, path in ipairs(srcFiles) do
     local isConcreteState = basename:match("State%.lua$") and path ~= "src/state/BaseState.lua"
     local hasStateNameConst = false
     local hasSelfStateName = false
+    local seenFunction = false
+    local returnedModule = content:match("\nreturn%s+([%w_]+)%s*$")
 
     -- Track LuaLS class definitions for cross-file inheritance audit
     local currentClass = nil
@@ -157,6 +159,58 @@ for _, path in ipairs(srcFiles) do
             if not modules[modulePath] or not filesOnDisk[modulePath] then
                 fail(path, i, "Missing module or incorrect filename case: " .. modulePath)
             end
+            if (path:match("^src/tilemap/") or path:match("^src/engine/")) and name:match("^src%.game%.") then
+                fail(path, i, "Generic engine/tilemap modules must not depend on game-specific module: " .. name)
+            end
+        end
+
+        -- 4a2. Keep require() calls at the top of modules (before any function definition)
+        if path ~= "src/deps.lua" and seenFunction and code:match("%f[%w_]require%s*%(") then
+            fail(path, i, "Move require() calls to the top of the file (before function definitions)")
+        end
+
+        -- 4a3. Metatable class modules must use PascalCase filenames (outside camelCase src/engine/)
+        if
+            not path:match("^src/engine/")
+            and code:match("^%s*([%w_]+)%.__index%s*=%s*([%w_]+)")
+            and not basename:match("^[A-Z][%w]*%.lua$")
+        then
+            fail(path, i, "Metatable class modules must use PascalCase filenames")
+        end
+
+        -- 4a4. Avoid packing 3+ dotted-field assignments onto a single line
+        if not code:match("^%s*local%s+") and not code:match("^%s*if%s+") and not code:match("^%s*elseif%s+") then
+            local lhs = code:match("^%s*([^=]-)%s*=[^=]")
+            if lhs and lhs:find("%.") then
+                local fieldCount = 0
+                local allDotted = true
+                for part in (lhs .. ","):gmatch("([^,]+),") do
+                    local trimmed = part:match("^%s*(.-)%s*$")
+                    if trimmed:match("^[%w_]+%.[%w_%.]+$") then
+                        fieldCount = fieldCount + 1
+                    else
+                        allDotted = false
+                    end
+                end
+                if allDotted and fieldCount >= 3 then
+                    fail(path, i, "Split packed multi-field assignments (3+ fields) onto separate lines")
+                end
+            end
+        end
+
+        -- 4a5. Public module functions must have a LuaDoc (`---`) comment immediately above
+        if returnedModule then
+            local fnOwner = code:match("^function%s+([%w_]+)[:%.][%w_]+%s*%(")
+            if fnOwner == returnedModule then
+                local prev = i > 1 and lines[i - 1] or ""
+                if not prev:match("^%s*%-%-%-") then
+                    fail(path, i, "Public module function must have a LuaDoc (`---`) header above it")
+                end
+            end
+        end
+
+        if code:match("^%s*local%s+function%s+") or code:match("^%s*function%s+") then
+            seenFunction = true
         end
 
         -- 4b. No pcall/xpcall in game runtime code
@@ -187,8 +241,11 @@ for _, path in ipairs(srcFiles) do
             fail(path, i, "Only src/engine/lens.lua may instantiate HUMP camera")
         end
 
-        -- 4e2. UI modules must use GTheme.colors rather than hardcoded non-white RGB tuples
+        -- 4e2. UI modules must use GTheme.colors rather than hardcoded non-white RGB tuples (and must not alias love.graphics)
         if path:match("^src/ui/") then
+            if code:match("=%s*love%.graphics%s*$") then
+                fail(path, i, "Do not alias `love.graphics` in src/ui/ (keeps Apollo color checks reliable)")
+            end
             local colorArgs = code:match("love%.graphics%.setColor%s*%(([^%)]+)%)")
             if colorArgs then
                 local r, g, b = colorArgs:match("^%s*([%d%.]+)%s*,%s*([%d%.]+)%s*,%s*([%d%.]+)")

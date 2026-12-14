@@ -1,16 +1,6 @@
 local Soul = require("src.vessel.soul.Soul")
 local Vessel = require("src.vessel.Vessel")
-
----@class PlayerAnimations : table<string, any>
----@field down any Down-facing animation.
----@field downLeft any Down-left animation.
----@field left any Left-facing animation.
----@field upLeft any Up-left animation.
----@field up any Up-facing animation.
----@field upRight any Up-right animation.
----@field right any Right-facing animation.
----@field downRight any Down-right animation.
----@field current any Active animation.
+local playerAnimations = require("src.vessel.soul.player.playerAnimations")
 
 ---@alias PlayerDirection "up"|"down"|"left"|"right"|"upLeft"|"upRight"|"downLeft"|"downRight"
 
@@ -41,6 +31,8 @@ local Vessel = require("src.vessel.Vessel")
 ---@field dirY number Current Y move direction.
 ---@field direction? PlayerDirection Persisted facing direction.
 ---@field animations PlayerAnimations Player animation set.
+---@field flipTimeLeft number Seconds left to turn a ground jump into one flip.
+---@field wasAirborne boolean Whether the player was airborne on the previous physics step.
 ---@field damagedTimer number Invincibility time left.
 ---@field damagedFlashTimer number Flash interval time left.
 ---@field damagedFlashVisible boolean Whether flash is visible.
@@ -58,11 +50,11 @@ Player.__index = Player
 setmetatable(Player, { __index = Soul })
 
 Player.INITIAL_STATE = PlayerIdleState.STATE_NAME
+Player.SPRITE = playerAnimations.SPRITE
 -- vertical shift from the foot-centered physics body up to chest height (shared by hurtbox,
 -- aimed weapons, melee slash arcs, and projectile launch z)
 Player.CHEST_OFFSET_Y = -3
 
-local ANIMATION_SPEED = 0.1
 local INTERACT_RADIUS = 8
 local INTERACT_OFFSET = 6
 local DIAGONAL_UNIT = 1 / math.sqrt(2)
@@ -79,6 +71,12 @@ local FACING_OFFSETS = {
 local INVINCIBLE_DURATION = 2.0
 local FLASH_INTERVAL = 0.05
 local PLAYER_LINEAR_DAMPING = 7
+-- Velocity response times in seconds. Releasing at full speed coasts speed * STOP_RESPONSE (~3px).
+local WALK_RESPONSE = 1 / 30
+local STOP_RESPONSE = 0.06
+local STOP_SPEED = 1
+local FLIP_WINDOW = 0.6
+local FLIP_EXTRA_HEIGHT = 2 * TILE_Z
 -- much heavier than default dynamic NPCs (density 1) so the player can smoothly push them
 -- aside while wandering NPCs stop cleanly against a stationary player instead of shoving them
 local PLAYER_DENSITY = 50
@@ -93,20 +91,10 @@ local IMPULSE_DAMPING = 12
 -- clockwise from +X (screen Y points down), indexed by octant of the facing angle
 local OCTANT_DIRECTIONS = { "right", "downRight", "down", "downLeft", "left", "upLeft", "up", "upRight" }
 
----Build the 8-directional animation set from the player sprite sheet.
----Overrides Soul:createAnimations() to add diagonal directions.
+---Build both views of the player. The eight gameplay directions are independent of these views.
 ---@return nil
 function Player:createAnimations()
-    self.grid = Anim8.newGrid(self.width, self.height, self.spriteSheet:getWidth(), self.spriteSheet:getHeight())
-    self.animations.down = Anim8.newAnimation(self.grid("1-4", 1), ANIMATION_SPEED)
-    self.animations.downLeft = Anim8.newAnimation(self.grid("1-4", 2), ANIMATION_SPEED)
-    self.animations.left = Anim8.newAnimation(self.grid("1-4", 3), ANIMATION_SPEED)
-    self.animations.upLeft = Anim8.newAnimation(self.grid("1-4", 4), ANIMATION_SPEED)
-    self.animations.up = Anim8.newAnimation(self.grid("1-4", 5), ANIMATION_SPEED)
-    self.animations.upRight = Anim8.newAnimation(self.grid("1-4", 6), ANIMATION_SPEED)
-    self.animations.right = Anim8.newAnimation(self.grid("1-4", 7), ANIMATION_SPEED)
-    self.animations.downRight = Anim8.newAnimation(self.grid("1-4", 8), ANIMATION_SPEED)
-    self.animations.current = self.animations.down
+    self.grid, self.animations = playerAnimations.create(self.spriteSheet, self.width, self.height)
 end
 
 ---Build the state machine.
@@ -132,38 +120,109 @@ function Player:createStateMachine()
     })
 end
 
----Switch the active animation to match the player's current move vector.
----Falls back to persisted facing when the player is idle, and always uses it while aiming.
+---Only upward directions show the back. Straight up and down keep the last horizontal mirror.
+---A new pose starts at frame one. Turning preserves the exact time within a step or held frame.
+---@param pose PlayerPose
+---@return nil
+function Player:playPose(pose)
+    local animations = self.animations
+    local facing = FACING_OFFSETS[self.direction or "down"]
+    if facing.x ~= 0 then
+        animations.left = facing.x < 0
+    end
+    local view = facing.y < 0 and animations.back or animations.front
+    local animation = view[pose]
+    if animation ~= animations.current then
+        local elapsed = pose == animations.pose and animations.current.timer or 0
+        animations.pose = pose
+        animations.current = animation
+        if #animation.frames > 1 then
+            animation:gotoFrame(1)
+            animation:resume()
+            animation:update(elapsed)
+        else
+            animation:pauseAtStart()
+        end
+    end
+    if animation.flippedH ~= animations.left then
+        animation:flipH()
+    end
+end
+
+---Turn the current pose toward the persisted movement or aim direction.
 ---@return nil
 function Player:syncDirectionalAnimation()
-    if self:isAiming() then
-        Soul.syncDirectionalAnimation(self)
-        return
-    end
+    self:playPose(self.animations.pose)
+end
 
-    local dirX = self.dirX or 0
-    local dirY = self.dirY or 0
+---Keep inherited `Soul:refreshAnimation` callers safe for one-shot (`pauseAtEnd`) poses.
+---@return nil
+function Player:refreshAnimation()
+    self:syncDirectionalAnimation()
+end
 
-    if dirX ~= 0 and dirY ~= 0 then
-        if dirY < 0 then
-            self.animations.current = dirX < 0 and self.animations.upLeft or self.animations.upRight
+---Select the airborne, landing, or ground pose for a movement state (`idle` or `walk`).
+---@param walking boolean True when called from `PlayerWalkState`.
+---@return nil
+function Player:refreshMovementPose(walking)
+    local pose = self.animations.pose
+    if self.isAirborne then
+        if pose == "flip" and self.animations.current.status == "playing" then
+            self:syncDirectionalAnimation()
         else
-            self.animations.current = dirX < 0 and self.animations.downLeft or self.animations.downRight
+            -- Open the arms straight out of the spin, even if the apex is still a few frames away.
+            self:playPose(self.vz > 0 and self.flipTimeLeft > 0 and "jump" or "fall")
         end
+    elseif self.wasAirborne then
+        self:playPose(walking and "landStep" or "stop")
+    elseif pose == "landStep" and self.animations.current.status == "playing" then
+        self:syncDirectionalAnimation()
+    elseif walking then
+        self:playPose("walk")
+    elseif pose == "walk" then
+        self:playPose("stop")
+        -- Skip the landing bend and start on the standing frame.
+        self.animations.current:gotoFrame(2)
+    elseif pose ~= "stop" or self.animations.current.status == "paused" then
+        self:playPose("idle")
+    else
+        self:syncDirectionalAnimation()
+    end
+end
+
+---Update airborne timers and let the active state react to resolved ground height.
+---@param dt number
+---@return nil
+function Player:postPhysicsUpdate(dt)
+    if self:isRemoved() then
         return
     end
 
-    if dirY ~= 0 then
-        self.animations.current = dirY < 0 and self.animations.up or self.animations.down
-        return
-    end
+    self.flipTimeLeft = self.isAirborne and math.max(0, self.flipTimeLeft - dt) or 0
+    Soul.postPhysicsUpdate(self, dt)
+    self.wasAirborne = self.isAirborne
+end
 
-    if dirX ~= 0 then
-        self.animations.current = dirX < 0 and self.animations.left or self.animations.right
-        return
-    end
-
-    Soul.syncDirectionalAnimation(self)
+---Reset position, height, velocity, and movement pose when entering a map.
+---@param x number
+---@param y number
+---@param elevation number Supporting surface height in pixels.
+---@return nil
+function Player:resetForMap(x, y, elevation)
+    self:setPosition(x, y)
+    self:syncPosition()
+    self.elevation = elevation
+    self.z = 0
+    self.vz = 0
+    self.isAirborne = false
+    self.wasAirborne = false
+    self.flipTimeLeft = 0
+    self.supportId = nil
+    self.supportPlatform = nil
+    self.drawOffsetY = 0
+    self:setLinearVelocity(0, 0)
+    self:playPose("idle")
+    self:changeState(PlayerIdleState.STATE_NAME)
 end
 
 ---Update the player's persisted facing direction to the nearest of 8 directions.
@@ -184,31 +243,51 @@ end
 ---Facing is left alone while aiming so the player keeps looking at the cursor.
 ---@return boolean True when directional input is active.
 function Player:applyInputDirection()
-    local dirX, dirY, isMoving = Input.getDirection()
-    if not isMoving then
+    local dirX, dirY = Input.getDirection()
+    self.dirX = dirX
+    self.dirY = dirY
+    if dirX == 0 and dirY == 0 then
         return false
     end
 
-    self.dirX = dirX
-    self.dirY = dirY
     if not self:isAiming() then
         self:setFacingFromVector(dirX, dirY)
     end
     return true
 end
 
----Return the walking velocity for the current directional input, normalized on diagonals.
----@param speedFactor? number Fraction of walk speed. Defaults to 1.
+---Keep diagonal movement at the same speed as cardinal movement.
+---@param speed number
+---@param dirX number
+---@param dirY number
 ---@return number vx
 ---@return number vy
-function Player:getMoveVelocity(speedFactor)
-    local dirX, dirY = Input.getDirection()
-    local speed = self.speed * (speedFactor or 1)
+local function moveVelocity(speed, dirX, dirY)
     if dirX ~= 0 and dirY ~= 0 then
         speed = speed * DIAGONAL_UNIT
     end
 
     return dirX * speed, dirY * speed
+end
+
+---Ease from the actual post-collision velocity, including on the first frame of a press or release.
+---@param dt number
+---@return boolean moving Whether input is steering the player.
+function Player:steerMovement(dt)
+    local moving = self:applyInputDirection()
+    local vx, vy = self:getLinearVelocity()
+    if not moving and vx * vx + vy * vy < STOP_SPEED * STOP_SPEED then
+        self:setLinearVelocity(0, 0)
+        return false
+    end
+
+    local targetX, targetY = moveVelocity(self.speed, self.dirX, self.dirY)
+    local response = moving and WALK_RESPONSE or STOP_RESPONSE
+    local blend = dt / (response + dt)
+    -- Cancel Box2D's upcoming drag for steering only. Knockback and action impulses keep their damping.
+    local scale = 1 + PLAYER_LINEAR_DAMPING * dt
+    self:setLinearVelocity((vx + (targetX - vx) * blend) * scale, (vy + (targetY - vy) * blend) * scale)
+    return moving
 end
 
 ---Enter walk when directional input is held, otherwise idle. Used when an action state ends.
@@ -222,17 +301,18 @@ function Player:returnToMovement()
     self:changeState(PlayerIdleState.STATE_NAME)
 end
 
----Set up an action state: face the action direction, freeze the walk cycle, and clear impulses.
+---Face the action direction, start its pose and clear impulses.
 ---Movement direction is cleared so the animation follows the action's facing, not input.
 ---@param dirX number Action direction X component.
 ---@param dirY number Action direction Y component.
+---@param pose PlayerPose
 ---@return nil
-function Player:beginAction(dirX, dirY)
+function Player:beginAction(dirX, dirY, pose)
     self.dirX = 0
     self.dirY = 0
     self:setImpulse(0, 0)
-    self:setIsAnimating(false)
-    self:faceAim(dirX, dirY)
+    self:setFacingFromVector(dirX, dirY)
+    self:playPose(pose)
 end
 
 ---Set the action-driven velocity (lunge or recoil) layered on top of steering.
@@ -249,7 +329,7 @@ end
 ---@param dt number Delta time in seconds.
 ---@return nil
 function Player:steerDuringAction(dt)
-    local steerX, steerY = self:getMoveVelocity(ACTION_MOVE_SPEED_FACTOR)
+    local steerX, steerY = moveVelocity(self.speed * ACTION_MOVE_SPEED_FACTOR, Input.getDirection())
     self:setLinearVelocity(self.impulseX + steerX, self.impulseY + steerY)
 
     local decay = 1 / (1 + dt * IMPULSE_DAMPING)
@@ -297,7 +377,7 @@ end
 ---@return nil
 function Player:faceAim(dirX, dirY)
     self:setFacingFromVector(dirX, dirY)
-    self:refreshAnimation()
+    self:syncDirectionalAnimation()
 end
 
 ---Return whether the player can start an attack right now rather than buffering it.
@@ -376,14 +456,30 @@ function Player:isAiming()
     return self.aim ~= nil and self.aim.heldTime >= AIM_HOLD_THRESHOLD
 end
 
----Launch the player into a jump when grounded and able to act.
+---Only an intentional jump opens the flip window. A ledge drop never grants one.
 ---@return boolean jumped
 function Player:jump()
     if not self:canAct() then
         return false
     end
 
-    return Height.jump(self)
+    if not self.isAirborne then
+        if not Height.jump(self) then
+            return false
+        end
+        self.flipTimeLeft = FLIP_WINDOW
+        self:playPose("jump")
+        return true
+    end
+
+    -- Guard against floating-point remainder after subtracting dt across the 0.6s flip window.
+    if self.flipTimeLeft <= 1e-9 or not Height.boostJump(self, FLIP_EXTRA_HEIGHT) then
+        return false
+    end
+
+    self.flipTimeLeft = 0
+    self:playPose("flip")
+    return true
 end
 
 ---Query nearby interactables in front of the player's persisted facing direction.
@@ -455,7 +551,7 @@ function Player:cancelAim()
     end
 
     self.aim = nil
-    self:refreshAnimation()
+    self:syncDirectionalAnimation()
 end
 
 ---Advance the held ranged slot and keep facing the cursor while aiming.
@@ -526,7 +622,8 @@ function Player:hurt(hit)
     Lens.shake()
     self:cancelAim()
     self:applyKnockback(hit.x, hit.y, hit.knockbackSpeed)
-    self:flash(hit.stunDuration)
+    -- Keep the impact flash brief enough to see the hurt expression during stun.
+    self:flash(math.min(FLASH_INTERVAL, hit.stunDuration))
 
     self.stunTimer = hit.stunDuration
     self.damagedTimer = INVINCIBLE_DURATION
@@ -567,6 +664,18 @@ function Player:update(dt)
     self:updateActionBuffer(dt)
     self:updateAim(dt)
     Soul.update(self, dt)
+end
+
+---Apply any pose-specific vertical draw offset (e.g. centering the tucked roll on the jump arc).
+---@return number drawX
+---@return number drawY
+function Player:getDrawPosition()
+    local x, y = Soul.getDrawPosition(self)
+    local offsetY = playerAnimations.POSE_DRAW_OFFSET_Y[self.animations.pose]
+    if offsetY then
+        y = y + offsetY * self.scale
+    end
+    return x, y
 end
 
 ---Return the world-space draw coordinates for chest-height weapons and melee arcs.
@@ -641,6 +750,9 @@ end
 ---@return nil
 function Player:init(def)
     local soulDef = Util.shallowCopy(def)
+    soulDef.originX = def.originX or playerAnimations.SPRITE.originX
+    soulDef.originY = def.originY or playerAnimations.SPRITE.originY
+    soulDef.occlusionInsets = def.occlusionInsets or playerAnimations.SPRITE.occlusionInsets
     soulDef.linearDamping = PLAYER_LINEAR_DAMPING
     soulDef.density = def.density or PLAYER_DENSITY
     soulDef.team = def.team or Damage.TEAMS.PLAYER
@@ -652,6 +764,8 @@ function Player:init(def)
     self.damagedFlashTimer = 0
     self.damagedFlashVisible = true
     self.stunTimer = 0
+    self.flipTimeLeft = 0
+    self.wasAirborne = false
     self.bufferedAction = nil
     self.comboCount = 0
     self.impulseX = 0

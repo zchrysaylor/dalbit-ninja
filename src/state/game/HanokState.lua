@@ -1,9 +1,8 @@
 local BaseState = require("src.state.BaseState")
 local Flight = require("src.game.hanok.Flight")
 local interior = require("src.game.hanok.interior")
+local monitor = require("src.ui.views.hanokMonitor")
 local view = require("src.ui.views.hanokView")
-
-local sound = Audio.bank("audio/hanok/", ".flac")
 
 ---The player stays where they were standing. Instruments and flight time keep
 ---running here because the play state beneath this panel no longer updates.
@@ -29,16 +28,41 @@ setmetatable(HanokState, { __index = BaseState })
 HanokState.STATE_NAME = "hanok"
 
 local A = Input.ACTION
+local CTRL_IGNITION = 1
+local CTRL_MAP = 2
+local CTRL_THROTTLE = 3
+local CTRL_BRAKE = 4
+local CTRL_DISGUISE = 6
+local CTRL_DESIGN = 7
+local DEFAULT_ANNEX_ADDRESS = 68
+
 local function wrap(n, max)
     return (n - 1) % max + 1
 end
 
-function HanokState:open(mode, focus)
-    self.mode, self.focus = mode, focus or 1
-    self.notice, self.pressed = nil, nil
+local function refreshSurveyFeed(self)
+    if self.mode == "survey" and (not self.feed or self.feed.id ~= self.focus) then
+        self.feed = monitor.capture(self.focus)
+    end
 end
 
-local parentButton = { map = 2, skins = 6, designs = 7 }
+---Switch the active instrument panel `mode` and initial `focus` slot.
+---@param mode string
+---@param focus? integer
+---@return nil
+function HanokState:open(mode, focus)
+    self.mode = mode
+    self.focus = focus or 1
+    self.notice = nil
+    self.pressed = nil
+    refreshSurveyFeed(self)
+end
+
+local parentButton = { map = CTRL_MAP, skins = CTRL_DISGUISE, designs = CTRL_DESIGN }
+
+---Return to the parent console/directory mode, or close the panel stack.
+---@param focus? integer
+---@return nil
 function HanokState:back(focus)
     local id = parentButton[self.mode]
     if id and self.point.kind == "console" then
@@ -50,46 +74,53 @@ function HanokState:back(focus)
     end
 end
 
+---Execute the currently focused flight console control slot.
+---@return nil
 function HanokState:control()
-    local flight, id = self.flight, self.focus
+    local flight = self.flight
+    local id = self.focus
     self.notice = nil
-    if id == 7 and self.point.primary then
+    if id == CTRL_DESIGN and self.point.primary then
         self:open("designs", flight.console)
-    elseif id == 6 then
+    elseif id == CTRL_DISGUISE then
         self:open("skins", flight.skin)
-    elseif id == 4 or id == 3 and flight.phase == "powered" then
-        if self.hanok:throwBrake(id == 3) then
-            self.focus = 4
+    elseif id == CTRL_BRAKE or (id == CTRL_THROTTLE and flight.phase == "powered") then
+        if self.hanok:throwBrake(id == CTRL_THROTTLE) then
+            self.focus = CTRL_BRAKE
             if self.point.primary then
                 self:back()
             end
-        elseif id == 3 then
+        elseif id == CTRL_THROTTLE then
             self.notice = "Choose a stop on the map first."
         else
             self.notice = flight.phase == "demat" and "Wait for the vortex." or "The brake is set."
         end
     elseif flight:inTransit() then
         self.notice = "Course locked until landing."
-    elseif id == 1 then
+    elseif id == CTRL_IGNITION then
         flight:power()
         self.focus = flight:nextControl()
-        sound("click")
+        self.hanok.playSound("click")
     elseif flight.phase == "landed" then
         self.notice = self.point.primary and flight.console > 1 and "Awaken the altar first."
             or "Flip the ignition first."
-    elseif id == 2 then
+    elseif id == CTRL_MAP then
         self:open("map", flight.target or wrap(flight.berth + 1, #Flight.sites))
     elseif flight:plot(flight.previous) then
-        sound("click")
-        self.focus = 3
+        self.hanok.playSound("click")
+        self.focus = CTRL_THROTTLE
     else
         self.notice = "No previous landing yet."
     end
     self.hanok:sync()
 end
 
+---Confirm the currently focused item in the active panel mode.
+---@return nil
 function HanokState:select()
-    local mode, id, flight = self.mode, self.focus, self.flight
+    local mode = self.mode
+    local id = self.focus
+    local flight = self.flight
     if mode == "console" then
         return self:control()
     elseif mode == "survey" then
@@ -109,20 +140,20 @@ function HanokState:select()
             self.notice = "Already here. Choose another stop."
             return
         end
-        sound("click")
-        return self:back(3)
+        self.hanok.playSound("click")
+        return self:back(CTRL_THROTTLE)
     elseif mode == "designs" or mode == "skins" then
         if mode == "skins" then
             self.hanok:disguise(self.realm, id)
         else
-            flight.console = id
+            flight:setConsole(id)
             self.hanok:sync()
         end
-        sound("click")
+        self.hanok.playSound("click")
         return self:back(flight:nextControl())
     elseif mode == "lock" then
         self.switches[id] = true
-        sound("click")
+        self.hanok.playSound("click")
         for step = 1, 2 do
             local nextId = wrap(id + step, 3)
             if not self.switches[nextId] then
@@ -142,8 +173,14 @@ function HanokState:select()
     end
 end
 
+---Move panel focus by `(dx, dy)` according to the active mode's grid topology.
+---@param dx integer
+---@param dy integer
+---@return nil
 function HanokState:move(dx, dy)
-    local mode, id, count = self.mode, self.focus, view.count(self)
+    local mode = self.mode
+    local id = self.focus
+    local count = view.count(self)
     self.notice = nil
     if mode == "annexes" then
         self.focus = wrap(id + dx, count)
@@ -157,15 +194,16 @@ function HanokState:move(dx, dy)
         else
             self.focus = (row < 2 or row > count) and 1 or row
         end
-    elseif mode == "console" and id == 7 then
+    elseif mode == "console" and id == CTRL_DESIGN then
         local column = self.column or 1
-        self.focus = dx ~= 0 and (dx < 0 and 6 or 1) or column + (dy < 0 and 3 or 0)
+        self.focus = dx ~= 0 and (dx < 0 and CTRL_DISGUISE or CTRL_IGNITION) or column + (dy < 0 and 3 or 0)
     elseif mode == "console" then
         local cell = id + dx + dy * 3
-        if self.point.primary and dy ~= 0 and (cell < 1 or cell > 6) then
-            self.column, self.focus = (id - 1) % 3 + 1, 7
+        if self.point.primary and dy ~= 0 and (cell < CTRL_IGNITION or cell > CTRL_DISGUISE) then
+            self.column = (id - 1) % 3 + 1
+            self.focus = CTRL_DESIGN
         else
-            self.focus = wrap(cell, 6)
+            self.focus = wrap(cell, CTRL_DISGUISE)
         end
     elseif mode == "rooms" and interior.decks[self.level].loft and dy ~= 0 then
         local row = id + 2 * dy
@@ -178,6 +216,7 @@ function HanokState:move(dx, dy)
         local stride = mode == "skins" and Flight.SKINS_PER_GROUP or 1
         self.focus = wrap(id + dx * stride + dy * (mode == "rooms" and 2 or 1), count)
     end
+    refreshSurveyFeed(self)
 end
 
 local directions = {
@@ -187,6 +226,10 @@ local directions = {
     [A.NAVIGATE_DOWN] = { 0, 1 },
 }
 
+---Route UI input actions (mouse click, keyboard navigation, confirm, back) to the active panel.
+---@param action InputAction
+---@param phase InputPhase
+---@return nil
 function HanokState:handleInput(action, phase)
     if action == A.CLICK then
         local id, dy = view.hit(self, Input.getMousePosition())
@@ -222,30 +265,43 @@ function HanokState:handleInput(action, phase)
     end
 end
 
+---Advance flight simulation while the panel is open and track real mouse hover movement.
+---@param dt number
+---@return nil
 function HanokState:update(dt)
+    if self.pressed and not Input.isActionDown(A.CLICK, Input.CONTEXT.UI) then
+        self.pressed = nil
+    end
+
     local phase = self.flight.phase
     self.hanok:advance(dt)
     if phase ~= self.flight.phase then
         self.notice = nil
         if self.mode == "console" and self.flight.phase == "landed" then
-            self.focus = 1
+            self.focus = CTRL_IGNITION
         end
     end
+
     local x, y = Input.getMousePosition()
     if x ~= self.mouseX or y ~= self.mouseY then
-        self.mouseX, self.mouseY = x, y
+        self.mouseX = x
+        self.mouseY = y
         local id = view.hit(self, x, y)
         if id and id > 0 and id ~= self.focus then
             self.notice = nil
             self.focus = id
+            refreshSurveyFeed(self)
         end
     end
 end
 
+---Draw the modal Hanok instrument panel.
+---@return nil
 function HanokState:draw()
     view.panel(self)
 end
 
+---Create a new `HanokState` modal panel for `mode`.
 ---@param realm Realm
 ---@param mode string
 ---@param point? table
@@ -254,7 +310,9 @@ function HanokState.new(realm, mode, point)
     local self = BaseState.new(HanokState)
     self.stateName = HanokState.STATE_NAME
     self.inputContext = Input.CONTEXT.UI
-    self.realm, self.hanok, self.flight = realm, realm.hanok, realm.hanok.flight
+    self.realm = realm
+    self.hanok = realm.hanok
+    self.flight = realm.hanok.flight
     self.mouseX, self.mouseY = Input.getMousePosition()
     self.point = point or { kind = mode }
     local area = self.hanok.area
@@ -264,7 +322,8 @@ function HanokState.new(realm, mode, point)
         local here = area.landing or area.home or area.level
         focus = (destination or area.level == 0 and 1 or self.flight:inTransit() and 0 or here) + 1
     elseif mode == "annexes" then
-        self.address, focus = area.address or 68, 2
+        self.address = area.address or DEFAULT_ANNEX_ADDRESS
+        focus = 2
     elseif mode == "lock" then
         self.switches = {}
     elseif mode == "console" then

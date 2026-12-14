@@ -39,7 +39,7 @@ function PlayerMeleeState:enterState(opts)
     self.player.comboCount = self.player.comboCount + 1
     self.sweepSign = self.player.comboCount % 2 == 0 and 1 or -1
 
-    self.player:beginAction(self.dirX, self.dirY)
+    self.player:beginAction(self.dirX, self.dirY, "windup")
 end
 
 ---Remove the swing hitbox, including when the swing is interrupted (e.g. by getting hurt).
@@ -52,6 +52,7 @@ end
 ---@return nil
 function PlayerMeleeState:strike()
     self.hasStruck = true
+    self.player:playPose(self.sweepSign == 1 and "backswing" or "swing")
     self.player:setImpulse(0, 0)
     self.hitbox = Melee.createSwingHitbox(self.player, self.weapon, self.dirX, self.dirY, Player.CHEST_OFFSET_Y)
 end
@@ -81,8 +82,9 @@ function PlayerMeleeState:update(dt)
     end
 
     local strikeElapsed = self.elapsed - weapon.windupDuration
-    if strikeElapsed >= weapon.swingDuration then
+    if self.hitbox and strikeElapsed >= weapon.swingDuration then
         self:endStrike()
+        self.player:playPose("recover")
     end
 
     if strikeElapsed >= weapon.recoveryDuration then

@@ -1,7 +1,12 @@
-local Plan = require("src.game.hanok.plan")
-local p = Plan.props
-local decks = require("maps.hanok.rooms").decks
-local lofts = {
+---Upper loft room builder for decks that feature a spiral-stair attic.
+local RoomBuilder = require("src.game.hanok.RoomBuilder")
+local decks = require("src.game.hanok.rooms").decks
+local p = RoomBuilder.props
+
+---@class HanokLoft
+local loft = {}
+
+local LOFTS = {
     [11] = {
         offset = 0,
         detail = "The oldest scrolls sleep up here. Down below, the brass ladder in the archives leads to the scrolls of other worlds.",
@@ -20,22 +25,34 @@ local lofts = {
     },
 }
 
-return function(level, home)
-    local room = lofts[home]
+---Build the loft `MapData` reached from `home` deck.
+---@param level integer Hanok loft level index.
+---@param home integer Originating deck index (5 or 11).
+---@return MapData
+function loft.build(level, home)
+    local room = LOFTS[home]
     local title = decks[home].loft
 
-    local m = Plan.new(15, 10, level, "tiles.hanokLofts", room.offset)
-    m:frame(64, 24, 12)
-    m:wall(156, 88, 50, 28)
-    m:wall(166, 82, 30, 40)
-    m:place(unpack(room.props))
-    m.area.loft, m.area.home, m.area.title = true, home, title
-    local stair = m:link(180, 102, "Down to " .. decks[home].rooms[1].name:lower(), home, 1, "spiral")
-    stair.rx, stair.ry, stair.marker = 36, 27, true
-    m.area.stair = stair
-    local tag = m:point(81, 88, { kind = "info", label = room.label, prompt = room.prompt, detail = room.story })
-    tag.rx, tag.ry, tag.marker = 26, 24, true
-    m:point(120, 101, { kind = "info", label = title, detail = room.detail, rx = 115, ry = 40 })
-    m:effect(home == 11 and "stars" or "petals", 88, 17, 64, 36)
-    return m:build("loft-" .. home, 148, 102)
+    local map = RoomBuilder.new(15, 10, level, "tiles.hanokLofts", room.offset)
+    map:frame(64, 24, 12)
+    map:wall(156, 88, 50, 28)
+    map:wall(166, 82, 30, 40)
+    map:place(unpack(room.props))
+    map.area.loft = true
+    map.area.home = home
+    map.area.title = title
+    local stair = map:link(180, 102, "Down to " .. decks[home].rooms[1].name:lower(), home, 1, "spiral")
+    stair.rx = 36
+    stair.ry = 27
+    stair.marker = true
+    map.area.stair = stair
+    local tag = map:point(81, 88, { kind = "info", label = room.label, prompt = room.prompt, detail = room.story })
+    tag.rx = 26
+    tag.ry = 24
+    tag.marker = true
+    map:point(120, 101, { kind = "info", label = title, detail = room.detail, rx = 115, ry = 40 })
+    map:effect(home == 11 and "stars" or "petals", 88, 17, 64, 36)
+    return map:build("loft-" .. home, 148, 102)
 end
+
+return loft

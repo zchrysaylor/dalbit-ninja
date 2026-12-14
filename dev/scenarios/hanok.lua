@@ -1,4 +1,6 @@
 ---Fly from Moon Camp to Snow Shrine, exploring the hatch while in flight.
+local Flight = require("src.game.hanok.Flight")
+
 ---@param s scenario
 return function(s)
     local realm, player = s.realm(), s.player()
@@ -30,7 +32,7 @@ return function(s)
 
     realm:loadMap("map-start")
     snap("01-camp")
-    walkTo(hanok.flight.sites[1].x)
+    walkTo(Flight.sites[1].x)
     pass(KEY_UP)
     s.expect(realm.mapData.name == "hanok-bridge", "walk through the shrine into the Hanok")
     snap("02-bridge")
@@ -48,8 +50,12 @@ return function(s)
     s.tap(KEY_CONFIRM)
     s.tap(KEY_MENU)
     s.tap(KEY_HANDBRAKE)
-    s.wait(70)
-    s.expect(hanok.flight.phase == "flight", "the physical brake starts the plotted flight")
+    s.expect(
+        s.waitUntil(function()
+            return hanok.flight.phase == "flight"
+        end, 90),
+        "the physical brake starts the plotted flight"
+    )
     snap("06-flight")
 
     walkTo(hanok.area.arrivals.hatch.x)

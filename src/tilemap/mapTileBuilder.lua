@@ -403,8 +403,11 @@ local function joinWalls(wallEntries, outTiles)
         end
         local _, _, width, height = quad:getViewport()
         local seam = Util.shallowCopy(rec)
-        seam.tileId, seam.layer, seam.typePriority = name, "seam", PRIORITY.WALL_SEAM
-        seam.width, seam.height = width, height
+        seam.tileId = name
+        seam.layer = "seam"
+        seam.typePriority = PRIORITY.WALL_SEAM
+        seam.width = width
+        seam.height = height
         if right then
             seam.x = rec.x + rec.width - width
         end
@@ -496,12 +499,16 @@ local function emitFlatLayers(mapData, flatGroundTiles, overheadTiles)
     emit("overhead", overheadTiles)
 end
 
+---Compile authored stickers into flat and elevated tile records.
 ---@param mapData MapData
 ---@param compiled CompiledMap
+---@return nil
 function mapTileBuilder.buildStickers(mapData, compiled)
     local surfaceClusterIds = compiled.surfaceClusterIds
-    local flatGroundStickers, elevatedStickers = {}, {}
-    compiled.flatGroundStickers, compiled.elevatedStickers = flatGroundStickers, elevatedStickers
+    local flatGroundStickers = {}
+    local elevatedStickers = {}
+    compiled.flatGroundStickers = flatGroundStickers
+    compiled.elevatedStickers = elevatedStickers
     for i = 1, #mapData.stickers do
         local spec = mapData.stickers[i]
         local def = TileAtlas.getSticker(spec.sprite)
@@ -538,11 +545,14 @@ end
 ---Add base layers to the geometry. Terrain and stickers can be rebuilt separately.
 ---@param mapData MapData
 ---@param compiled CompiledMap
+---@return nil
 function mapTileBuilder.build(mapData, compiled)
     local groups, lookups = buildCapGroups(compiled.clusters)
     compiled.clusterCapGroup = groups
     compiled.capBackingByCell = {}
-    compiled.flatGroundTiles, compiled.overheadTiles, compiled.elevatedTiles = {}, {}, {}
+    compiled.flatGroundTiles = {}
+    compiled.overheadTiles = {}
+    compiled.elevatedTiles = {}
     emitFlatLayers(mapData, compiled.flatGroundTiles, compiled.overheadTiles)
 
     local walls = {}

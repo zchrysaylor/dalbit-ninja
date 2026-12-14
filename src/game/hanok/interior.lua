@@ -1,8 +1,13 @@
 ---Deck coordinates are shared by the floor plan, room labels and wayfinding.
 local plan = require("src.game.hanok.floorPlan")
-local rooms = require("maps.hanok.rooms")
+local rooms = require("src.game.hanok.rooms")
+local bridge = require("src.game.hanok.bridge")
+local grounds = require("src.game.hanok.grounds")
 local library = require("src.game.hanok.library")
+local loft = require("src.game.hanok.loft")
 local tower = require("src.game.hanok.tower")
+
+---@class HanokInterior
 local interior = {
     ANNEX_LEVEL = 13,
     SHAFT_LEVEL = 14,
@@ -14,28 +19,41 @@ local interior = {
 }
 
 local builders = {
-    [0] = require("src.game.hanok.bridge"),
+    [0] = bridge.build,
     [interior.ANNEX_LEVEL] = plan.annex,
     [interior.SHAFT_LEVEL] = tower.build,
-    [interior.LOFT_LEVEL] = require("src.game.hanok.loft"),
-    grounds = require("src.game.hanok.grounds"),
+    [interior.LOFT_LEVEL] = loft.build,
 }
 
+---Build the generated Hanok `MapData` for `level` (bridge, deck, annex, tower, loft, or grounds).
+---@param level integer|"grounds"
+---@param room? integer
+---@param address? integer
+---@param entrance? integer[]|string
+---@return MapData
 function interior.build(level, room, address, entrance)
+    if level == "grounds" then
+        return grounds.build(room or 1)
+    end
     local build = builders[level] or plan.deck
     return build(level, address or room, entrance)
 end
 
----A passage leads to the corresponding fitting, while an unpaired pod
----entrance leads to the room's ordinary doorway. Keep the original route
----home through any number of changes of address inside the numbered rooms.
+---Resolve a passage destination into its target `MapData` and optional arrival coordinates.
+---A passage leads to the corresponding fitting, while an unpaired pod entrance leads to the room's
+---ordinary doorway. Keeps the original route home across annex address changes.
+---@param from table
+---@param destination table
+---@return MapData map
+---@return number? destX
+---@return number? destY
 function interior.arrive(from, destination)
     if destination.kind == "shaft" then
         return tower.build(interior.SHAFT_LEVEL, from.level, destination.ladder)
     elseif destination.kind == "trail" then
-        return interior.build("grounds", from.room)
+        return grounds.build(from.room)
     elseif destination.kind == "loft" then
-        return interior.build(interior.LOFT_LEVEL, from.level)
+        return loft.build(interior.LOFT_LEVEL, from.level)
     end
     local origin = destination.address and (from.origin or { from.level, from.room })
     local map = interior.build(destination.level, destination.room, destination.address, origin)
@@ -61,6 +79,9 @@ local function roomAt(x, y)
     return pair * 2 + (y > 224 and 2 or 1)
 end
 
+---Format the HUD title for the current Hanok interior `area`.
+---@param area table
+---@return string
 function interior.location(area)
     if area.loft then
         return area.title
@@ -78,6 +99,11 @@ function interior.location(area)
     return ("%02d  %s"):format(area.level, deck.name)
 end
 
+---Return the north and south bay names when standing by a gallery doorway.
+---@param area table
+---@param player Player
+---@return string? north
+---@return string? south
 function interior.door(area, player)
     if area.room or area.level == 0 or area.address or area.shaft or area.loft then
         return
@@ -91,8 +117,12 @@ function interior.door(area, player)
     return north.secret and "Uncharted" or north.name, rooms[top + 1].name
 end
 
----Ease the camera towards the centre of a bay once through its doorway.
----Only shift the target, so the lens retains its normal follow and clamping.
+---Ease the camera towards the center of a bay once through its doorway.
+---Only shifts the target, so the lens retains its normal follow and clamping.
+---@param area? table
+---@param player Player
+---@return number? focusX
+---@return number? focusY
 function interior.focus(area, player)
     if not area or area.level == 0 or area.shaft or area.grounds or area.library then
         return
@@ -116,6 +146,11 @@ function interior.focus(area, player)
     return focusX(x, offset), y + (cy - y) * 0.79 * weight
 end
 
+---Return the visual vertical float offset in pixels for floating shrines or bath pools.
+---@param area? table
+---@param player Player
+---@param time number
+---@return number
 function interior.float(area, player, time)
     if not area or not area.room then
         return 0
@@ -140,32 +175,43 @@ local function wrap(realm, width)
     end
 end
 
+---Update room tracking, gallery wrapping, and waypoint completion for the active interior.
+---@param hanok Hanok
+---@param realm Realm
+---@return nil
 function interior.update(hanok, realm)
-    local a, p, wp = hanok.area, realm.player, hanok.waypoint
+    local area = hanok.area
+    local player = realm.player
+    local waypoint = hanok.waypoint
     local reached
-    if a.level == 0 then
-        reached = wp and wp.level == 0
-    elseif a.loft then
-        reached = wp and wp.loft and wp.level == a.home
-    elseif a.grounds then
-        a.room = p.x < 250 and 1 or 2
-    elseif a.shaft then
-        a.landing = tower.floor(p.y)
-    elseif a.library then
+    if area.level == 0 then
+        reached = waypoint and waypoint.level == 0
+    elseif area.loft then
+        reached = waypoint and waypoint.loft and waypoint.level == area.home
+    elseif area.grounds then
+        area.room = player.x < 250 and 1 or 2
+    elseif area.shaft then
+        area.landing = tower.floor(player.y)
+    elseif area.library then
         wrap(realm, 768)
-    elseif not a.address then
-        if p.y >= 160 and p.y <= 224 then
+    elseif not area.address then
+        if player.y >= 160 and player.y <= 224 then
             wrap(realm, 896)
         end
-        a.room = roomAt(p.x, p.y)
-        reached = wp and not wp.loft and wp.level == a.level and wp.room == a.room
+        area.room = roomAt(player.x, player.y)
+        reached = waypoint and not waypoint.loft and waypoint.level == area.level and waypoint.room == area.room
     end
     if reached then
         hanok.waypoint = nil
     end
 end
 
--- Aim at the next physical doorway. A fitting in this bay can be a shortcut.
+---Compute the next physical doorway or ladder step toward `hanok.waypoint`.
+---@param hanok Hanok
+---@param player Player
+---@return string label
+---@return number x
+---@return number y
 function interior.route(hanok, player)
     local wp, a = hanok.waypoint, hanok.area
     if a.loft then
@@ -212,7 +258,13 @@ function interior.route(hanok, player)
     return "South through the gate", x, 243
 end
 
----Once the correct fitting is in reach, its own E prompt is sufficient.
+---Return wayfinding guidance unless the pilot is already standing at the target fitting.
+---@param hanok Hanok
+---@param player Player
+---@param point? table
+---@return string? label
+---@return number? x
+---@return number? y
 function interior.guidance(hanok, player, point)
     local label, x, y = interior.route(hanok, player)
     if point and point.x == x and point.y == y then

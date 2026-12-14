@@ -1,13 +1,20 @@
+---Declarative Husk scantlings for Hanok landmarks, interior fittings, and extracted scenery objects.
 local factory = require("src.vessel.husk.huskFactory")
-local scenery, assets = {}, {}
 
+---@class scenery
+local scenery = {}
+local assets = {}
+
+---Register Hanok and scenery prop scantlings into `registry`.
+---@param registry table<string, HuskScantling>
+---@return nil
 function scenery.register(registry)
-    -- Entries are {name, width, depth, walkable} in sprite sheet order.
+    -- Entries are {name, width, depth, walkable, extraColliders} in sprite sheet order.
     -- Start each strip at an explicit tile so changes stay local.
     local function sheet(key, size, columns, cutoff, wide)
         return function(first, ...)
             for i, item in ipairs({ ... }) do
-                local id, w, h, sensor = unpack(item)
+                local id, w, h, sensor, extraColliders = unpack(item)
                 local tile = first + i - 2
                 local col = tile % columns + 1
                 local shadow = w > cutoff and wide or "medium"
@@ -18,16 +25,22 @@ function scenery.register(registry)
                     colliderWidth = w,
                     colliderHeight = h,
                     sensor = sensor,
+                    extraColliders = extraColliders,
                     animOpts = { frames = col .. "-" .. col, row = math.floor(tile / columns) + 1, interval = 1 },
                     shadow = not sensor and { spriteKey = "shadow-wide-" .. shadow, offsetY = -2 } or nil,
+                    hiddenInEditor = true,
                 })
             end
         end
     end
 
-    -- The Torii lintel sorts in front of travellers. Only its feet are blocked.
+    -- The Torii lintel is walkable; only its two base posts are solid.
+    local toriiPosts = {
+        { offsetX = -10.5, offsetY = -2.5, width = 5, height = 5, sensor = false },
+        { offsetX = 10.5, offsetY = -2.5, width = 5, height = 5, sensor = false },
+    }
     local landmark = sheet("landmarks", 64, 6, 30, "xlarge")
-    landmark(1, { "Shrine", 60, 24 }, { "TeaHouse", 60, 24 }, { "Torii", 32, 2, true })
+    landmark(1, { "Shrine", 60, 24 }, { "TeaHouse", 60, 24 }, { "Torii", 32, 2, true, toriiPosts })
     landmark(4, { "SnowPine", 22, 10 }, { "Cherry", 22, 10 }, { "Pine", 22, 10 })
     landmark(7, { "Tree", 22, 10 }, { "BareTree", 22, 10 }, { "RootTree", 22, 10 })
     landmark(10, { "SnowTree", 22, 10 }, { "Bamboo", 26, 10 }, { "Ruins", 56, 15 })
@@ -61,6 +74,7 @@ function scenery.register(registry)
                 colliderWidth = w,
                 colliderHeight = h,
                 shadow = { spriteKey = w > 20 and "shadow-wide-large" or "shadow-medium", offsetY = -2 },
+                hiddenInEditor = true,
             })
         end
     end
@@ -86,6 +100,9 @@ function scenery.register(registry)
     objects({ "WaterTray", "water-tray", 17, 9 }, { "Sign", "wooden-sign", 14, 5 })
 end
 
+---Load extracted object PNGs referenced by registered scenery scantlings into `art`.
+---@param art table<string, love.Image>
+---@return nil
 function scenery.loadArt(art)
     for key, path in pairs(assets) do
         art[key] = art[key] or love.graphics.newImage(path)

@@ -1,8 +1,12 @@
 local Flight = require("src.game.hanok.Flight")
-local fittings = require("src.vessel.husk.scantlings.hanok")
+local fittings = require("src.game.hanok.fittings")
 local interior = require("src.game.hanok.interior")
+local overlays = require("src.game.hanok.overlays")
+local hanokView = require("src.ui.views.hanokView")
 
 local sound = Audio.bank("audio/hanok/", ".flac")
+local FADE_EXIT = 0.3
+local FADE_INTERIOR = 0.18
 
 ---@class Hanok
 ---@field flight Flight
@@ -18,17 +22,59 @@ local sound = Audio.bank("audio/hanok/", ".flac")
 local Hanok = {}
 Hanok.__index = Hanok
 
+---Play a named Hanok sound effect from the shared sound bank.
+---@param name string
+---@return nil
+function Hanok.playSound(name)
+    sound(name)
+end
+
+---Create a new `Hanok` controller anchored to a fresh `Flight` session.
 ---@return Hanok
 function Hanok.new()
     return setmetatable({ flight = Flight.new(), clock = 0, stations = {}, door = 0 }, Hanok)
 end
 
+---Return whether the player is currently inside a generated Hanok interior.
+---@return boolean
+function Hanok:isInterior()
+    return self.area ~= nil
+end
+
+---Return optional camera focus coordinates for the active Hanok room, or nil outdoors.
+---@param player Player
+---@return number? focusX
+---@return number? focusY
+function Hanok:getCameraFocus(player)
+    return interior.focus(self.area, player)
+end
+
+---Draw interior weather patches, exit seals, glints, markers, and guidance lights.
+---@param player Player
+---@return nil
+function Hanok:drawOverlays(player)
+    overlays.draw(self, player)
+end
+
+---Draw the Hanok contextual HUD banner and interaction prompt when applicable.
+---@param realm Realm
+---@return nil
+function Hanok:drawHud(realm)
+    hanokView.hud(realm)
+end
+
+---Clear transient room references when unloading or switching maps.
+---@return nil
 function Hanok:detach()
-    self.area, self.exterior, self.stations = nil, nil, {}
-    self.door, self.crossed = 0, nil
+    self.area = nil
+    self.exterior = nil
+    self.stations = {}
+    self.door = 0
+    self.crossed = nil
 end
 
 ---Animated fittings share one clock, including while a console is open.
+---@return nil
 function Hanok:sync()
     if self.exterior then
         local frame = fittings.shellFrame(self.flight.skin, self.door, self.flight.phase == "powered", self.clock)
@@ -44,23 +90,25 @@ local function add(realm, scantling, point)
     return husk
 end
 
----The storage relay is on the same continuous deck as the shell gallery.
----Install a new display immediately. Visited shapes never need a second copy.
+---Install a newly chosen exterior disguise and place its miniature in the shell hall.
 ---@param realm Realm
 ---@param index integer
+---@return nil
 function Hanok:disguise(realm, index)
-    local f, pads = self.flight, self.area.pads
-    f.skin = index
-    if pads and not f.shells[index] then
+    local flight = self.flight
+    local pads = self.area.pads
+    flight.skin = index
+    if pads and not flight.shells[index] then
         add(realm, fittings.model(index), pads[index])
         realm.navGraph:bind(realm.mapQuery, realm.husks)
     end
-    f.shells[index] = true
+    flight.shells[index] = true
 end
 
 ---Add transient objects after the authored spawns and before the nav graph
 ---is built. Repeating this on an editor refresh keeps a single solid shell.
 ---@param realm Realm
+---@return nil
 function Hanok:populate(realm)
     self:detach()
     local map = realm.mapData
@@ -85,19 +133,22 @@ function Hanok:populate(realm)
     self:sync()
 end
 
+---Transition through a Hanok doorway or exterior exit with a fade.
 ---@param realm Realm
+---@param destination table
+---@return nil
 function Hanok:go(realm, destination)
     local outside = destination.kind == "exit"
     if Transition.isActive or outside and self.flight:inTransit() then
         return
     end
     if outside then
-        local a = self.area
+        local area = self.area
         self.waypoint = nil
-        self.boarding = a.room and { level = a.level, room = a.room, via = "outside" } or nil
+        self.boarding = area.room and { level = area.level, room = area.room, via = "outside" } or nil
     end
     sound(destination.kind == "loft" and "upstairs" or destination.via == "spiral" and "downstairs" or "latch")
-    Transition.fade(outside and 0.3 or 0.18, function()
+    Transition.fade(outside and FADE_EXIT or FADE_INTERIOR, function()
         if outside then
             local site = Flight.sites[self.flight.berth]
             realm:loadMap(site.map, site.x, site.y + 16)
@@ -111,9 +162,10 @@ function Hanok:go(realm, destination)
     end)
 end
 
----Use the same footprint for the prompt and the action, even when approaching
----a wide console from the side. Never board through the rear wall.
+---Return the closest Hanok interaction point in reach of `player`, or nil.
+---Uses the same footprint for both the HUD prompt and the action.
 ---@param player Player
+---@return table?
 function Hanok:nearby(player)
     if player.isAirborne or player.elevation ~= 0 then
         return
@@ -140,6 +192,9 @@ function Hanok:nearby(player)
     end
 end
 
+---Throw the handbrake lever if the flight interlock allows it and play audio feedback.
+---@param release boolean
+---@return boolean moved
 function Hanok:throwBrake(release)
     if not self.flight:moveBrake(release) then
         return false
@@ -151,8 +206,11 @@ function Hanok:throwBrake(release)
     return true
 end
 
----The grip can be operated from the main console. Standing directly at
----its right edge also makes it the normal E interaction while it can move.
+---Return the available brake prompt and whether `player` stands at the right-hand grip edge.
+---@param player Player
+---@param point? table
+---@return string? action
+---@return boolean? besideGrip
 function Hanok:brakePrompt(player, point)
     if not point or not point.primary then
         return
@@ -162,6 +220,11 @@ function Hanok:brakePrompt(player, point)
     return action, action and dx >= 10 and dx <= 36 and player.y >= point.y + 11
 end
 
+---Operate the primary console's handbrake via hotkey or direct mouse click `(x, y)`.
+---@param player Player
+---@param x? number
+---@param y? number
+---@return boolean used
 function Hanok:useLever(player, x, y)
     local point = self:nearby(player)
     if not point or not point.primary or (x and not fittings.onBrake(point, x, y)) then
@@ -169,6 +232,31 @@ function Hanok:useLever(player, x, y)
     end
     self:throwBrake(self.flight.brake)
     return true
+end
+
+---Handle Hanok-specific gameplay inputs (interact, handbrake, directory, or lever click).
+---@param realm Realm
+---@param action InputAction
+---@param phase InputPhase
+---@return boolean handled
+function Hanok:handleInput(realm, action, phase)
+    if phase == Input.PHASE.RELEASED then
+        return false
+    end
+
+    local player = realm.player
+    if action == Input.ACTION.INTERACT then
+        return self:interact(realm)
+    elseif action == Input.ACTION.HANDBRAKE then
+        self:useLever(player)
+        return true
+    elseif action == Input.ACTION.DIRECTORY and self.area then
+        GStateStack:push(HanokState.new(realm, "guide"))
+        return true
+    elseif action == Input.ACTION.PRIMARY_ATTACK then
+        return self:useLever(player, Lens.getMouseWorldPosition())
+    end
+    return false
 end
 
 local recipes = { "miso ramen", "pickled plum", "peach tea", "fresh mochi", "steamed rice" }
@@ -197,7 +285,10 @@ local function notes(hanok, kind)
     end
 end
 
+---Activate the nearby Hanok interaction point (passage, console, lever, bell, or note).
 ---@param realm Realm
+---@param point? table
+---@return boolean interacted
 function Hanok:interact(realm, point)
     local p = point or self:nearby(realm.player)
     if not p then
@@ -222,21 +313,29 @@ function Hanok:interact(realm, point)
     return true
 end
 
+---Advance the Hanok flight clock, audio cues, and animated fittings.
+---@param dt number
+---@return nil
 function Hanok:advance(dt)
-    local f, period = self.flight, fittings.ROTOR_PERIOD
-    local phase, last = f.phase, self.clock
+    local flight = self.flight
+    local period = fittings.ROTOR_PERIOD
+    local phase = flight.phase
+    local last = self.clock
     self.clock = last + dt
-    f:update(dt)
-    if phase ~= f.phase then
-        sound(f.phase == "landed" and "land" or "latch")
+    flight:update(dt)
+    if phase ~= flight.phase then
+        sound(flight.phase == "landed" and "land" or "latch")
     end
-    if f.phase == "flight" and math.floor(last / period) ~= math.floor(self.clock / period) then
+    if flight.phase == "flight" and math.floor(last / period) ~= math.floor(self.clock / period) then
         sound("rotor")
     end
     self:sync()
 end
 
+---Advance interior/exterior state, doorway auto-walk, and indoor player float offset.
 ---@param realm Realm
+---@param dt number
+---@return nil
 function Hanok:update(realm, dt)
     if Transition.isActive then
         return
@@ -248,6 +347,7 @@ function Hanok:update(realm, dt)
     if self.area then
         self:advance(dt)
         interior.update(self, realm)
+        player.drawOffsetY = interior.float(self.area, player, self.clock)
     elseif self.exterior then
         local site = Flight.sites[self.flight.berth]
         local close = math.abs(player.x - site.x) < 16 and player.y >= site.y - 4 and player.y <= site.y + 29

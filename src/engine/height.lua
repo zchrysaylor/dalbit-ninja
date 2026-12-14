@@ -309,6 +309,22 @@ function height.jump(vessel, jumpSpeed)
     return true
 end
 
+---Raise a jump's apex by a fixed distance without moving the vessel or bypassing ceilings.
+---@param vessel Vessel
+---@param extraHeight number Additional height in pixels.
+---@return boolean boosted
+function height.boostJump(vessel, extraHeight)
+    if not vessel or vessel:isRemoved() or not vessel.isAirborne or (vessel.z or 0) <= 0 then
+        return false
+    end
+
+    -- On either side of the apex, vz^2 / (2g) is the distance to the original peak.
+    -- Taking the positive root redirects a falling jump upward without changing the target height.
+    vessel.vz = math.sqrt(vessel.vz * vessel.vz + 2 * GRAVITY * extraHeight)
+    height.wake(vessel)
+    return true
+end
+
 ---Advance vertical velocity and gravity for an airborne Vessel, clamping against overhead ceilings.
 ---Leaves `z` untouched when `not vessel.isAirborne` so animation-driven hops (e.g. NPC nudges) stay intact.
 ---@param vessel Vessel
@@ -334,7 +350,8 @@ function height.updateVertical(vessel, dt, mapQuery)
         end
     end
 
-    if newZ <= 0 then
+    -- A full arc can leave a few trillionths of a pixel above the floor at touchdown.
+    if newZ <= 1e-9 then
         vessel.z = 0
         vessel.vz = 0
         vessel.isAirborne = false

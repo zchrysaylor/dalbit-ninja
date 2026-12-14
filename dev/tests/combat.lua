@@ -248,4 +248,188 @@ return function(t)
         shuriken:destroy()
         world:destroy()
     end)
+
+    t.test("ProjectileFlight holds plateau height until the rim and grounds on lower surfaces", function()
+        t.eq(ProjectileFlight.computeDownhillDropCoeff(10, 10, 40), 0, "flat shot stays flat")
+        t.eq(ProjectileFlight.computeDownhillDropCoeff(10, 24, 40), 0, "uphill shot stays flat")
+
+        local map = MapData.new({
+            version = 1,
+            width = 10,
+            height = 10,
+            blocks = { { x = 2, y = 2, xSpan = 4, ySpan = 3, zSpan = 4, type = "sod" } },
+        })
+        local bridge = {
+            left = 64,
+            right = 112,
+            top = 64,
+            bottom = 96,
+            elevation = 16,
+            underside = 12,
+            thickness = 4,
+            surfaceOnly = true,
+        }
+        local query = MapQuery.new(map, MapCompiler.compile(map), { bridge })
+
+        local rimDist = ProjectileFlight.findPlateauRimDistance(query, 48, 34, 0, 1, 40, 32)
+        t.near(rimDist, 30, 1, "finds south plateau rim ~30px ahead")
+        t.eq(ProjectileFlight.findPlateauRimDistance(query, 40, 40, 1, 0, 20, 32), 20, "stays maxDist inside plateau")
+
+        local proj = {
+            x = 48,
+            y = 34,
+            prevX = 48,
+            prevY = 34,
+            elevation = 32,
+            z = 3,
+            launchWorldZ = 35,
+            dropStartDist = rimDist,
+            dropCoeff = ProjectileFlight.computeDownhillDropCoeff(35, 5, 40 - rimDist),
+            travelDist = 0,
+            hitGround = false,
+            isRemoved = function()
+                return false
+            end,
+        }
+        proj.y = 62 -- still on plateau
+        ProjectileFlight.updateSurface(proj, query)
+        t.eq(proj.hitGround, false, "clears own plateau without self-clipping")
+        t.eq(Height.getWorldZ(proj), 35, "holds launch height until crossing rim")
+
+        proj.y = 74 -- at targetDist (40px)
+        ProjectileFlight.updateSurface(proj, query)
+        t.near(Height.getWorldZ(proj), 5, 1e-4, "arrives at targetWorldZ")
+
+        proj.y = 82 -- past target onto ground
+        ProjectileFlight.updateSurface(proj, query)
+        t.eq(proj.hitGround, true, "flags ground impact on descent")
+
+        -- Descending onto an elevated sensor bridge deck grounds on the deck.
+        local bridgeProj = {
+            x = 80,
+            y = 48,
+            prevX = 80,
+            prevY = 48,
+            elevation = 32,
+            z = 3,
+            launchWorldZ = 35,
+            dropStartDist = 0,
+            dropCoeff = ProjectileFlight.computeDownhillDropCoeff(35, 19, 24),
+            travelDist = 0,
+            hitGround = false,
+            isRemoved = function()
+                return false
+            end,
+        }
+        bridgeProj.y = 78
+        ProjectileFlight.updateSurface(bridgeProj, query)
+        t.eq(bridgeProj.hitGround, true, "flags impact when descending through sensor bridge deck")
+        t.eq(bridgeProj.elevation, 16, "snaps impact elevation onto bridge deck")
+
+        local world, physics = makeWorld()
+        local insideProj = ProjectileSpawner.spawn(physics, {
+            weaponName = "shuriken",
+            x = 48,
+            y = 24,
+            elevation = 32,
+            z = 3,
+            dirX = 0,
+            dirY = 1,
+            targetWorldZ = 5,
+            targetDist = 20,
+            isDownhill = true,
+        }, query)
+        t.eq(insideProj.dropCoeff, 0, "target inside shooter plateau falls back to flat")
+        insideProj:destroy()
+        world:destroy()
+    end)
+
+    t.test("RangedAim.resolve locks visible lower targets while respecting occlusion and damageability", function()
+        local map = MapData.new({
+            version = 1,
+            width = 14,
+            height = 12,
+            blocks = {
+                { x = 2, y = 4, xSpan = 4, ySpan = 3, zSpan = 4, type = "sod" },
+                { x = 9, y = 4, xSpan = 3, ySpan = 3, zSpan = 5, type = "stone" },
+            },
+        })
+        local compiled = MapCompiler.compile(map)
+        local bridge = {
+            left = 80,
+            right = 128,
+            top = 96,
+            bottom = 128,
+            elevation = 16,
+            underside = 12,
+            thickness = 4,
+            surfaceOnly = true,
+        }
+        local query = MapQuery.new(map, compiled, { bridge })
+
+        local function makeAimVessel(x, y, elev, team)
+            return {
+                x = x,
+                y = y,
+                width = 16,
+                height = 16,
+                originX = 8,
+                originY = 12,
+                scale = 1,
+                elevation = elev,
+                z = 0,
+                zHeight = 16,
+                sortOffsetY = 4,
+                team = team,
+                hurtbox = {},
+                isRemoved = function()
+                    return false
+                end,
+                getPosition = function(self)
+                    return self.x, self.y
+                end,
+                getDrawPosition = function(self)
+                    return self.x, self.y - self.elevation - self.z
+                end,
+                getSortY = function(self)
+                    return self.y + self.sortOffsetY
+                end,
+            }
+        end
+
+        local shooter = makeAimVessel(72, 80, 32, "player")
+        local _, plateauCid = query:surfaceAt(4, 5, 4)
+        shooter.supportId = plateauCid
+
+        local lowerEnemy = makeAimVessel(104, 120, 0, "enemy")
+        local occludedEnemy = makeAimVessel(144, 56, 0, "enemy")
+        local bridgeEnemy = makeAimVessel(104, 112, 16, "enemy")
+        local peaceful = makeAimVessel(104, 148, 0, nil)
+        peaceful.hurtbox.damageable = false
+        local sameLevelBlocker = makeAimVessel(96, 86, 32, "enemy")
+        local behindBlocker = makeAimVessel(96, 54, 0, "enemy")
+
+        local aimEnemy = RangedAim.resolve(shooter, 104, 114, query, { { lowerEnemy, occludedEnemy } }, 3)
+        t.eq(aimEnemy.targetVessel, lowerEnemy, "locks onto visible lower enemy")
+        t.eq(aimEnemy.isDownhill, true, "enables downhill for lower enemy")
+
+        local aimOccluded = RangedAim.resolve(shooter, 144, 50, query, { { occludedEnemy } }, 3)
+        t.eq(aimOccluded.targetVessel, nil, "skips enemy occluded behind taller cliff")
+
+        local aimBlocked = RangedAim.resolve(shooter, 96, 52, query, { { sameLevelBlocker, behindBlocker } }, 3)
+        t.eq(aimBlocked.targetVessel, nil, "same-level enemy blocks lock onto lower enemy behind it")
+
+        local aimBridge = RangedAim.resolve(shooter, 104, 92, query, { { bridgeEnemy } }, 3)
+        t.eq(aimBridge.targetVessel, bridgeEnemy, "locks onto enemy standing on lower bridge")
+
+        local aimPeaceful = RangedAim.resolve(shooter, 104, 142, query, { { peaceful } }, 3)
+        t.eq(aimPeaceful.targetVessel, nil, "skips non-damageable hurtbox")
+
+        local aimOwnWall = RangedAim.resolve(shooter, 48, 80, query, {}, 3)
+        t.ok(aimOwnWall.isDownhill and aimOwnWall.targetY > 96, "retargets past shooter's own south cliff base")
+
+        local groundShooter = makeAimVessel(104, 120, 0, "player")
+        groundShooter.z = 14
+        t.eq(RangedAim.resolve(groundShooter, 140, 120, query, {}, 3).isDownhill, false, "jumping on ground stays flat")
+    end)
 end

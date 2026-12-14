@@ -5,6 +5,8 @@
 ---(no diagonal corner cutting), 4-way step-up edges (`<= STEP_UP`), and 4-way drop-down edges,
 ---and solves paths with bounded A* plus direct walkable-line checks.
 
+local grid = require("src.tilemap.grid")
+
 ---@class NavNode
 ---@field id integer 1-based node index.
 ---@field col integer 1-based column.
@@ -44,12 +46,7 @@ local MAX_EXPANSIONS = 2000
 local STEP_COST_MULT = 1.15
 local DROP_COST_MULT = 1.35
 
-local ORTHO_DIRS = {
-    { 0, -1 },
-    { 1, 0 },
-    { 0, 1 },
-    { -1, 0 },
-}
+local ORTHO_DIRS = grid.cardinalOffsets
 
 local DIAG_DIRS = {
     { 1, -1 },
@@ -278,46 +275,56 @@ function NavGraph:build()
 
     -- Pick the same landing as the feet before checking obstacles. An
     -- occupied deck must not become a shortcut to the floor below it.
-    local function landing(a, c, r)
-        local column = nodesByCell[r] and nodesByCell[r][c]
+    local function landing(node, col, row)
+        local column = nodesByCell[row] and nodesByCell[row][col]
         if not column then
             return nil
         end
-        local x, y = (c - 0.5) * tileW, (r - 0.5) * tileH
-        local z = mapQuery:surfaceAtPoint(x, y, a.elevation + STEP_UP, a.elevation)
-        if not z or a.elevation - z > MAX_DROP_PX then
+        local worldX = (col - 0.5) * tileW
+        local worldY = (row - 0.5) * tileH
+        local nextElev = mapQuery:surfaceAtPoint(worldX, worldY, node.elevation + STEP_UP, node.elevation)
+        if not nextElev or node.elevation - nextElev > MAX_DROP_PX then
             return nil
         end
-        if z < a.elevation and mapQuery:ceilingAt(x, y, z) < a.elevation + MIN_HEADROOM_PX then
+        if
+            nextElev < node.elevation
+            and mapQuery:ceilingAt(worldX, worldY, nextElev) < node.elevation + MIN_HEADROOM_PX
+        then
             return nil
         end
-        return column[Height.fromPixels(z)]
+        return column[Height.fromPixels(nextElev)]
     end
 
     local diagonalCost = math.sqrt(tileW * tileW + tileH * tileH)
-    for _, a in ipairs(nodes) do
-        local c, r, edges = a.col, a.row, a.edges
+    for _, node in ipairs(nodes) do
+        local col = node.col
+        local row = node.row
+        local edges = node.edges
         for _, dir in ipairs(ORTHO_DIRS) do
-            local b = landing(a, c + dir[1], r + dir[2])
-            if b then
+            local neighbor = landing(node, col + dir[1], row + dir[2])
+            if neighbor then
                 local cost = dir[1] == 0 and tileH or tileW
-                local delta = b.elevation - a.elevation
+                local delta = neighbor.elevation - node.elevation
                 local kind = "walk"
                 if delta > 0 then
-                    kind, cost = "step", cost * STEP_COST_MULT
+                    kind = "step"
+                    cost = cost * STEP_COST_MULT
                 elseif delta < 0 then
-                    kind, cost = "drop", cost * DROP_COST_MULT - delta * 0.25
+                    kind = "drop"
+                    cost = cost * DROP_COST_MULT - delta * 0.25
                 end
-                edges[#edges + 1] = { to = b, cost = cost, kind = kind }
+                edges[#edges + 1] = { to = neighbor, cost = cost, kind = kind }
             end
         end
         for _, dir in ipairs(DIAG_DIRS) do
-            local nc, nr = c + dir[1], r + dir[2]
-            local b = landing(a, nc, nr)
-            if b and b.apex == a.apex then
-                local sideX, sideY = landing(a, nc, r), landing(a, c, nr)
-                if sideX and sideY and sideX.apex == a.apex and sideY.apex == a.apex then
-                    edges[#edges + 1] = { to = b, cost = diagonalCost, kind = "walk" }
+            local nextCol = col + dir[1]
+            local nextRow = row + dir[2]
+            local neighbor = landing(node, nextCol, nextRow)
+            if neighbor and neighbor.apex == node.apex then
+                local sideX = landing(node, nextCol, row)
+                local sideY = landing(node, col, nextRow)
+                if sideX and sideY and sideX.apex == node.apex and sideY.apex == node.apex then
+                    edges[#edges + 1] = { to = neighbor, cost = diagonalCost, kind = "walk" }
                 end
             end
         end

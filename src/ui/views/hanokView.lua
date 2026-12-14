@@ -3,10 +3,12 @@
 local Flight = require("src.game.hanok.Flight")
 local interior = require("src.game.hanok.interior")
 local monitor = require("src.ui.views.hanokMonitor")
-local fittings = require("src.vessel.husk.scantlings.hanok")
+local fittings = require("src.game.hanok.fittings")
+
+---@class HanokView
 local view = {}
-local g = love.graphics
-local W, H = 208, 136
+local W = 208
+local H = 136
 local frame, controls, seals, rings, stand, crests
 local skins = {}
 local groupSize = Flight.SKINS_PER_GROUP
@@ -28,7 +30,7 @@ local function init()
     seals = sheetFrames("hanok-seals", 32, 24)
     rings = sheetFrames("hanok-rings", 36, 36)
     local w, h = GArt["hanok-stand"]:getDimensions()
-    stand = g.newQuad(0, 0, 80, 80, w, h)
+    stand = love.graphics.newQuad(0, 0, 80, 80, w, h)
     -- One crest per design followed by the fan on the main menu.
     crests = Anim8.newGrid(16, 16, w, h)(("1-%d"):format(#Flight.consoles + 1), 6)
     local shells = Anim8.newGrid(48, 48, GArt["hanok-disguises"]:getDimensions())
@@ -44,8 +46,8 @@ local function transform()
 end
 
 local function rect(x, y, w, h, color)
-    g.setColor(color)
-    g.rectangle("fill", x, y, w, h)
+    love.graphics.setColor(color)
+    love.graphics.rectangle("fill", x, y, w, h)
 end
 
 -- At eight pixels this font has a one-pixel space. Give words two extra
@@ -55,12 +57,12 @@ local function spaced(text)
 end
 
 local function line(text, x, y, color, width, align)
-    g.setColor(color)
+    love.graphics.setColor(color)
     if width then
-        local space = width - GFonts.ninjaSmall:getWidth(text)
+        local space = width - GTheme.fonts.body:getWidth(text)
         x = x + (align == "right" and space or math.floor(space / 2))
     end
-    g.print(text, x, y - 3)
+    love.graphics.print(text, x, y - GTheme.metrics.bodyCapTop)
 end
 
 local function label(text, x, y, color, width, align)
@@ -68,8 +70,8 @@ local function label(text, x, y, color, width, align)
 end
 
 local function image(sheet, ...)
-    g.setColor(1, 1, 1, 1)
-    g.draw(GArt[sheet], ...)
+    love.graphics.setColor(1, 1, 1, 1)
+    love.graphics.draw(GArt[sheet], ...)
 end
 
 -- Buttons, hit areas and keyboard traversal share the same ordered grid.
@@ -115,11 +117,20 @@ local function boxes(s)
     return layouts[s.mode] or close
 end
 
+---Return the number of selectable items in `s.mode`.
+---@param s HanokState
+---@return integer
 function view.count(s)
     local mode = s.mode
     return mode == "skins" and #Flight.skins or mode == "survey" and #interior.powerRooms or #boxes(s)
 end
 
+---Hit-test screen coordinates `(sx, sy)` against the active Hanok panel layout.
+---@param s HanokState
+---@param sx number
+---@param sy number
+---@return integer? id
+---@return integer? dy
 function view.hit(s, sx, sy)
     local x, y, scale = transform()
     local u, v = (sx - x) / scale, (sy - y) / scale
@@ -361,7 +372,7 @@ local function directory(s, c)
         else
             text = id == 1 and "Main console" or ("%02d %s"):format(id - 1, interior.decks[id - 1].name)
         end
-        local _, lines = GFonts.ninjaSmall:getWrap(spaced(text), w - 6)
+        local _, lines = GTheme.fonts.body:getWrap(spaced(text), w - 6)
         for i, part in ipairs(lines) do
             line(part, x, y + math.floor((h - #lines * 8) / 2) + 1 + (i - 1) * 8, color, w)
         end
@@ -389,7 +400,7 @@ end
 
 function pages.info(s, c)
     label(s.point.label, 11, 11, c.instrumentGold)
-    local _, lines = GFonts.ninjaSmall:getWrap(spaced(s.point.detail), 170)
+    local _, lines = GTheme.fonts.body:getWrap(spaced(s.point.detail), 170)
     for i, part in ipairs(lines) do
         line(part, 0, 60 - #lines * 6 + i * 12, c.textFocused, W)
     end
@@ -417,43 +428,47 @@ function pages.window(s, c)
     local id = fittings.scannerFrame(f, s.hanok.clock)
     label("Spyglass", 11, 11, c.instrumentGold)
     rect(14, 22, 180, 84, c.instrumentInk)
-    image("hanok-scanner", fittings.scannerFrames[id], 16, 24, 0, 4)
+    image("hanok-scanner", fittings.getScannerQuad(id), 16, 24, 0, 4)
     local x, y, w = button(s, 1)
     label(f:status() .. "    " .. Flight.sites[f.target or f.berth].name, x, y + 4, c.instrumentGlow, w)
 end
 
 function pages.survey(s, c)
-    if not s.feed or s.feed.id ~= s.focus then
-        s.feed = monitor.capture(s.focus)
-    end
     label(("Watch mirrors    %02d / %02d"):format(s.focus, #interior.powerRooms), 11, 11, c.instrumentGold)
     rect(46, 21, 116, 84, c.instrumentInk)
-    monitor.draw(s.feed, s.hanok)
+    if s.feed then
+        monitor.draw(s.feed, s.hanok)
+    end
     for _, side in ipairs({ -1, 1 }) do
         for i = -5, 5 do
             rect(103 + side * (76 - math.abs(i)), 63 + i, 3, 1, c.instrumentGold)
         end
     end
-    label(s.feed.name, 0, 108, c.textFocused, W)
+    label(s.feed and s.feed.name or "", 0, 108, c.textFocused, W)
     label("Arrows  Scan     Esc  Back", 0, 120, c.instrumentGlow, W)
 end
 
-pages.guide, pages.lift, pages.rooms = directory, directory, directory
+pages.guide = directory
+pages.lift = directory
+pages.rooms = directory
 
 local function startPanel()
     local x, y, scale = transform()
-    g.translate(x, y)
-    g.scale(scale, scale)
-    g.setFont(GFonts.ninjaSmall)
+    love.graphics.translate(x, y)
+    love.graphics.scale(scale, scale)
+    love.graphics.setFont(GTheme.fonts.body)
     return GTheme.colors
 end
 
+---Draw the modal Hanok instrument panel for `s`.
+---@param s HanokState
+---@return nil
 function view.panel(s)
     init()
     Util.safeDraw(function()
         rect(0, 0, View.getWidth(), View.getHeight(), GTheme.colors.backdrop)
         local c = startPanel()
-        g.setColor(1, 1, 1, 1)
+        love.graphics.setColor(1, 1, 1, 1)
         frame:draw(0, 0, W, H)
         pages[s.mode](s, c)
         label("X", 187, 11, c.text, 14)
@@ -462,15 +477,21 @@ end
 
 local function tag(text, x, y, color, align)
     text = spaced(text)
-    local w = GFonts.ninjaSmall:getWidth(text) + 10
+    local w = GTheme.fonts.body:getWidth(text) + 10
     x = align == "right" and x - w or align == "center" and math.floor(x - w / 2) or x
     rect(x, y, w, 13, GTheme.colors.instrumentShade)
     line(text, x + 5, y + 3, color)
 end
 
+---Draw the Hanok gameplay HUD banner, room prompt, and guidance hint over `PlayState`.
+---@param realm Realm
+---@return nil
 function view.hud(realm)
-    local hanok, player = realm.hanok, realm.player
-    local area, f, point = hanok.area, hanok.flight, hanok:nearby(player)
+    local hanok = realm.hanok
+    local player = realm.player
+    local area = hanok.area
+    local flight = hanok.flight
+    local point = hanok:nearby(player)
     if not area and not point then
         return
     end
@@ -480,7 +501,8 @@ function view.hud(realm)
             return tag("E  " .. point.label, 104, 122, c.instrumentGold, "center")
         end
 
-        local bridge, flying = area.level == 0, f:inTransit()
+        local bridge = area.level == 0
+        local flying = flight:inTransit()
         local prompt = point and "E  " .. point.label
         if point and point.kind == "info" then
             prompt = "E  " .. (point.prompt or "Room notes")
@@ -488,24 +510,24 @@ function view.hud(realm)
         local guide = "M  Guide"
         if bridge then
             if flying then
-                tag(f:status(), 0, 0, c.instrumentGlow)
-                tag(Flight.sites[f.target].name, W, 0, c.instrumentGlow, "right")
+                tag(flight:status(), 0, 0, c.instrumentGlow)
+                tag(Flight.sites[flight.target].name, W, 0, c.instrumentGlow, "right")
             end
             local brake, beside = hanok:brakePrompt(player, point)
             local pointer = brake and fittings.onBrake(point, Lens.getMouseWorldPosition())
-            local click = pointer and (f.brake and "Click to release" or "Click to brake")
+            local click = pointer and (flight.brake and "Click to release" or "Click to brake")
             if point and point.kind == "console" then
                 prompt = beside and (click or "E  " .. brake) or "E  Console"
             end
             if brake and not beside then
                 guide = click or "B  " .. brake
-            elseif f.phase == "flight" and not brake then
-                guide = f.brake and "Brake set" or "Brake at desk"
+            elseif flight.phase == "flight" and not brake then
+                guide = flight.brake and "Brake set" or "Brake at desk"
             end
         else
             local location = interior.location(area)
-            local status = flying and f:status() or guide
-            local font = GFonts.ninjaSmall
+            local status = flying and flight:status() or guide
+            local font = GTheme.fonts.body
             if font:getWidth(spaced(location)) + font:getWidth(spaced(status)) > W - 22 then
                 status = "In flight"
             end

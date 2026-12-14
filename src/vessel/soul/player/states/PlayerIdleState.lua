@@ -18,11 +18,10 @@ PlayerIdleState.ACCEPTS_ACTIONS = true
 function PlayerIdleState:enterState(opts)
     self.player.dirX = 0
     self.player.dirY = 0
-    self.player:setIsAnimating(false)
-    self.player:refreshAnimation()
+    self.player:refreshMovementPose(false)
 end
 
----Transition the player to walking when directional input is pressed.
+---Finish slowing down or start walking as soon as directional input is pressed.
 ---@param dt number Delta time in seconds
 ---@return nil
 function PlayerIdleState:update(dt)
@@ -30,10 +29,16 @@ function PlayerIdleState:update(dt)
         return
     end
 
-    if self.player:applyInputDirection() then
+    if self.player:steerMovement(dt) then
         self.player:changeState(PlayerWalkState.STATE_NAME)
-        return
     end
+end
+
+---Refresh the idle, airborne, or landing pose once physics has resolved ground height.
+---@param dt number Delta time in seconds
+---@return nil
+function PlayerIdleState:postPhysicsUpdate(dt)
+    self.player:refreshMovementPose(false)
 end
 
 ---Create a new PlayerIdleState

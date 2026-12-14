@@ -22,9 +22,11 @@ local terrainTiles = require("src.tilemap.terrainTiles")
 ---@class mapCompiler
 local mapCompiler = {}
 
-mapCompiler.compileGeometry = mapGeometry.compile
-
+---Rebuild only terrain or sticker overlays on an existing `CompiledMap`.
+---@param map MapData
+---@param compiled CompiledMap
 ---@param tool "terrain"|"sticker"
+---@return nil
 function mapCompiler.refreshOverlay(map, compiled, tool)
     if tool == "terrain" then
         terrainTiles.build(map, compiled)

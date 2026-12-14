@@ -128,7 +128,7 @@ MapData.__index = MapData
 
 local DEFAULT_TILE_SIZE = 16
 
-MapData.TERRAIN_LAYERS = terrain.layers
+MapData.TERRAIN_LAYERS = terrain.LAYERS
 
 local PREFERRED_KEY_ORDER = {
     version = 1,
@@ -280,16 +280,32 @@ function MapData:inVertexBounds(vx, vy)
     return vx >= 1 and vx <= self.width + 1 and vy >= 1 and vy <= self.height + 1
 end
 
----An indoor room has a floor only where the author placed ground tiles.
+---Return whether `(col, row)` has a walkable ground floor (outdoor fill or authored floor tile).
+---@param col integer
+---@param row integer
+---@return boolean
 function MapData:hasGround(col, row)
     local cell = self:getCell(col, row)
     return cell ~= nil and (self.groundBlock ~= "none" or cell.floorTile == true)
 end
 
+---Return the terrain material painted at vertex `(vx, vy, z)` on `layer`, or nil.
+---@param vx integer
+---@param vy integer
+---@param z? integer
+---@param layer? string
+---@return string?
 function MapData:getTerrainVertex(vx, vy, z, layer)
     return terrain.get(self.terrain, vx, vy, z or 0, layer or "floor")
 end
 
+---Set or erase the terrain material at vertex `(vx, vy, z)` on `layer`.
+---@param vx integer
+---@param vy integer
+---@param z integer
+---@param layer string
+---@param value string?
+---@return boolean changed
 function MapData:setTerrainVertex(vx, vy, z, layer, value)
     assert(self:inVertexBounds(vx, vy), "Terrain vertex outside map")
     return terrain.set(self.terrain, vx, vy, z, layer, value)
@@ -598,6 +614,12 @@ local function removeNearest(list, x, y, apex, radius)
     return true
 end
 
+---Remove the closest sticker at `apex` within `radius` pixels of `(x, y)`.
+---@param x number
+---@param y number
+---@param apex integer
+---@param radius number
+---@return boolean removed
 function MapData:removeStickerNear(x, y, apex, radius)
     return removeNearest(self.stickers, x, y, apex, radius)
 end
@@ -750,8 +772,11 @@ function MapData.new(def, name)
     end
 
     self.terrain = {}
+    local function inVertexBounds(vx, vy)
+        return self:inVertexBounds(vx, vy)
+    end
     for _, spec in ipairs(def.terrain or {}) do
-        terrain.addRect(self, spec)
+        terrain.addRect(self.terrain, spec, inVertexBounds)
     end
     self.layers = copyLayersSection(def.layers)
     for _, tile in ipairs(self.layers.ground) do

@@ -1,7 +1,5 @@
 local drawLayers = require("src.tilemap.drawLayers")
 local Hanok = require("src.game.hanok.Hanok")
-local interior = require("src.game.hanok.interior")
-local overlays = require("src.game.hanok.overlays")
 
 ---@class Realm
 ---@field bgColor number[] Background color of empty tiles (from `mapData.properties.bgColor` or black default).
@@ -160,7 +158,10 @@ local function spawnAll(spawner, context, records)
     return list
 end
 
----Full room installation. Edits and undo use refreshEdit below.
+---Install a map's spawns, weather, and compiled geometry. Edits and undo use `refreshEdit`.
+---@param map MapData
+---@param opts? {markClean?: boolean}
+---@return nil
 function Realm:replaceMapData(map, opts)
     self:destroyAll()
     self.mapData = map
@@ -171,7 +172,13 @@ function Realm:replaceMapData(map, opts)
     self.souls = spawnAll(SoulSpawner, self:getSoulSpawnContext(), spawns.souls)
     self.husks = spawnAll(HuskSpawner, self.physics, spawns.husks)
     self.weather = map.properties.weather
-        and { kind = map.properties.weather, x = 0, y = 0, w = map.width * 16, h = map.height * 16 }
+        and {
+            kind = map.properties.weather,
+            x = 0,
+            y = 0,
+            w = map.width * map.tileWidth,
+            h = map.height * map.tileHeight,
+        }
     self.hanok:populate(self)
     self:rebuildMap()
     if opts and opts.markClean then
@@ -189,8 +196,9 @@ local function refreshFooting(realm)
     end
 end
 
----Apply the same invalidation rules to a stroke, its undo and its redo.
+---Apply the same invalidation rules to an editor stroke, its undo, and its redo.
 ---@param tool EditorTool
+---@return nil
 function Realm:refreshEdit(tool)
     if tool == "block" then
         self:rebuildMap()
@@ -274,23 +282,15 @@ end
 ---@param destX? number
 ---@param destY? number
 ---@param destApex? integer
+---@return nil
 function Realm:enterMap(map, destX, destY, destApex)
     local spawnX = destX or map.defaultSpawn.x
     local spawnY = destY or map.defaultSpawn.y
     local spawnApex = destApex or ((destX and destY) and 0 or (map.defaultSpawn.apex or 0))
-    self.player:setPosition(spawnX, spawnY)
-    self.player:syncPosition()
-    self.player.elevation = Height.toPixels(spawnApex)
-    self.player.z = 0
-    self.player.vz = 0
-    self.player.isAirborne = false
-    self.player.supportId = nil
-    self.player.supportPlatform = nil
-    self.player:setLinearVelocity(0, 0)
-    self.player:changeState(PlayerIdleState.STATE_NAME)
+    self.player:resetForMap(spawnX, spawnY, Height.toPixels(spawnApex))
 
     self:replaceMapData(map, { markClean = not map.properties.hanok })
-    Lens.snapTo(self.player, self.mapQuery, interior.focus(self.hanok.area, self.player))
+    Lens.snapTo(self.player, self.mapQuery, self.hanok:getCameraFocus(self.player))
 end
 
 ---Destroy and remove souls marked pending removal.
@@ -400,6 +400,7 @@ function Realm:update(dt)
 
     self.player:syncPosition()
     Height.updateFooting(self.player, mapQuery)
+    self.player:postPhysicsUpdate(dt)
 
     for _, soul in pairs(self.souls) do
         soul:syncPosition()
@@ -421,7 +422,7 @@ function Realm:update(dt)
         projectile:postPhysicsUpdate(dt)
     end
 
-    Lens.follow(self.player, mapQuery, dt, interior.focus(self.hanok.area, self.player))
+    Lens.follow(self.player, mapQuery, dt, self.hanok:getCameraFocus(self.player))
     Lens.update(dt)
 
     self:checkWarps()
@@ -456,17 +457,11 @@ function Realm:draw()
         end
 
         local minX, minY, maxX, maxY = Lens.getVisibleBounds()
-        local restingOffset = self.player.drawOffsetY
-        self.player.drawOffsetY = restingOffset + interior.float(self.hanok.area, self.player, self.hanok.clock)
         self.tileRenderer:draw(groups, self.mapQuery, minX, minY, maxX, maxY)
-        self.player.drawOffsetY = restingOffset
         if self.weather then
-            Util.safeDraw(function()
-                love.graphics.setColor(1, 1, 1, 1)
-                Weather.draw(self.weather, self.weatherClock)
-            end)
+            Weather.draw(self.weather, self.weatherClock)
         end
-        overlays.draw(self.hanok, self.player)
+        self.hanok:drawOverlays(self.player)
 
         if Debug.showColliders then
             Debug.drawAll(self.world, 0.7)
@@ -571,13 +566,11 @@ function Realm.new()
     self.player = Player.new({
         x = 152,
         y = 136,
-        width = 16,
-        height = 17,
+        width = Player.SPRITE.width,
+        height = Player.SPRITE.height,
         colliderWidth = 10,
         colliderHeight = 8,
-        originX = 8,
-        originY = 13,
-        speed = 80,
+        speed = 50,
         spriteSheet = GArt["sprite-player"],
         physics = self.physics,
         group = COLLISION_GROUP_PASS_THROUGH,

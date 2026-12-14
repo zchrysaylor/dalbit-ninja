@@ -26,6 +26,7 @@
 ---@field offsetY? number Vertical offset from body center. Defaults to 0.
 ---@field width number Rectangle width in pixels.
 ---@field height number Rectangle height in pixels.
+---@field sensor? boolean Optional sensor override for this fixture (defaults to `VesselDef.sensor`).
 
 ---@class VesselOverhang
 ---@field owner Vessel Owning Vessel.
@@ -37,6 +38,13 @@
 ---@field drawShadow fun(self: VesselOverhang): nil
 ---@field draw fun(self: VesselOverhang): nil
 
+---Transparent frame margins shared by every pose, including horizontal mirrors.
+---@class OcclusionInsets
+---@field left number
+---@field top number
+---@field right number
+---@field bottom number
+
 ---Shared construction options for every Vessel subclass.
 ---@class VesselDef
 ---@field x number Spawn X position.
@@ -47,6 +55,7 @@
 ---@field colliderHeight? number Physics body height. Defaults to `height`.
 ---@field originX? number Sprite draw origin X. Defaults to half frame or image width.
 ---@field originY? number Sprite draw origin Y. Defaults to half frame or image height.
+---@field occlusionInsets? OcclusionInsets Transparent padding excluded from depth comparisons.
 ---@field drawOffsetX? number Visual X offset from body center. Defaults to 0.
 ---@field drawOffsetY? number Visual Y offset from body center. Defaults to 0.
 ---@field sortOffsetY? number Y-sort offset from body center. Defaults to `colliderHeight / 2`.
@@ -85,6 +94,7 @@
 ---@field colliderHeight number Physics body height.
 ---@field originX? number Sprite draw origin X; nil falls back to half frame or image width.
 ---@field originY? number Sprite draw origin Y; nil falls back to half frame or image height.
+---@field occlusionInsets? OcclusionInsets Transparent padding excluded from depth comparisons.
 ---@field drawOffsetX number Visual X offset from body center.
 ---@field drawOffsetY number Visual Y offset from body center.
 ---@field sortOffsetY number Y-sort offset from body center.
@@ -404,6 +414,7 @@ function Vessel:init(def)
     self.colliderHeight = def.colliderHeight or def.height
     self.originX = def.originX
     self.originY = def.originY
+    self.occlusionInsets = def.occlusionInsets
     self.drawOffsetX = def.drawOffsetX or 0
     self.drawOffsetY = def.drawOffsetY or 0
     self.sortOffsetY = def.sortOffsetY or (self.colliderHeight / 2)
@@ -464,13 +475,17 @@ function Vessel:init(def)
         if def.extraColliders then
             for i = 1, #def.extraColliders do
                 local box = def.extraColliders[i]
+                local boxSensor = box.sensor
+                if boxSensor == nil then
+                    boxSensor = def.sensor
+                end
                 self.collider:addBox({
                     offsetX = box.offsetX,
                     offsetY = box.offsetY,
                     width = box.width,
                     height = box.height,
                     group = def.group,
-                    sensor = def.sensor,
+                    sensor = boxSensor,
                 })
             end
         end

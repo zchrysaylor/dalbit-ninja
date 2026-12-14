@@ -1,11 +1,24 @@
----Sparse vertex paint. A material at one vertex contributes a corner to four cells.
+---Sparse vertex paint and receiver queries. A material at one vertex contributes a corner to four cells.
 local grid = require("src.tilemap.grid")
-local terrain = { layers = { "floor", "grit", "turf", "accent" } }
+local mapGeometry = require("src.tilemap.mapGeometry")
+
+---@class terrain
+local terrain = {}
+
+terrain.LAYERS = { "floor", "grit", "turf", "accent" }
+
 local layerOrder = {}
-for i, layer in ipairs(terrain.layers) do
+for i, layer in ipairs(terrain.LAYERS) do
     layerOrder[layer] = i
 end
 
+---Return the terrain material at vertex `(x, y, z)` on `layer`, or nil if unpainted.
+---@param store table
+---@param x integer
+---@param y integer
+---@param z integer
+---@param layer string
+---@return string?
 function terrain.get(store, x, y, z, layer)
     local layers = store[z]
     local rows = layers and layers[layer]
@@ -13,6 +26,14 @@ function terrain.get(store, x, y, z, layer)
     return row and row[x]
 end
 
+---Set or erase the terrain material at vertex `(x, y, z)` on `layer`.
+---@param store table
+---@param x integer
+---@param y integer
+---@param z integer
+---@param layer string
+---@param value string?
+---@return boolean changed
 function terrain.set(store, x, y, z, layer, value)
     assert(z >= 0 and layerOrder[layer], "Invalid terrain height or layer")
     if terrain.get(store, x, y, z, layer) == value then
@@ -30,22 +51,62 @@ function terrain.set(store, x, y, z, layer, value)
     return true
 end
 
----@param map MapData
+---Fill a rectangular vertex span inside `store` from a serialized `TerrainSpec`.
+---@param store table
 ---@param spec TerrainSpec
-function terrain.addRect(map, spec)
-    local w, h = spec.vxSpan or 1, spec.vySpan or 1
-    assert(spec.type and w >= 1 and h >= 1, "Invalid terrain rectangle")
-    for y = spec.vy, spec.vy + h - 1 do
-        for x = spec.vx, spec.vx + w - 1 do
-            map:setTerrainVertex(x, y, spec.z or 0, spec.layer or "floor", spec.type)
+---@param bounds? fun(vx: integer, vy: integer): boolean Optional vertex bounds validator.
+---@return nil
+function terrain.addRect(store, spec, bounds)
+    local width = spec.vxSpan or 1
+    local height = spec.vySpan or 1
+    assert(spec.type and width >= 1 and height >= 1, "Invalid terrain rectangle")
+    local z = spec.z or 0
+    local layer = spec.layer or "floor"
+    for y = spec.vy, spec.vy + height - 1 do
+        for x = spec.vx, spec.vx + width - 1 do
+            assert(not bounds or bounds(x, y), "Terrain vertex outside map")
+            terrain.set(store, x, y, z, layer, spec.type)
         end
     end
 end
 
--- Both packing and autotiling operate on one material at a time.
+---Resolve what kind of terrain receiver exists at `(col, row, z)`.
+---Shared by the terrain compiler, editor preview, and editor commit so all three agree exactly.
+---@param mapData MapData
+---@param compiled CompiledMap
+---@param col integer
+---@param row integer
+---@param z integer
+---@return "ground"|"backing"|"cap"|nil kind
+---@return CompiledTileRecord|integer|nil receiver Backing record (`"backing"`) or cluster ID (`"cap"`).
+function terrain.receiver(mapData, compiled, col, row, z)
+    if not mapData:inBounds(col, row) then
+        return nil, nil
+    end
+    if z == 0 then
+        if mapData:hasGround(col, row) then
+            return "ground", nil
+        end
+        return nil, nil
+    end
+    local backing = grid.atHeight(compiled.capBackingByCell, col, row, z)
+    if backing then
+        return "backing", backing
+    end
+    local cid = grid.atHeight(compiled.surfaceClusterIds, col, row, z)
+    if cid and not mapGeometry.isCoveredAbove(mapData, col, row, z) then
+        return "cap", cid
+    end
+    return nil, nil
+end
+
+---Visit each painted `(z, layer, material, vertices)` group in deterministic order.
+---@param store table
+---@param visit fun(z: integer, layer: string, material: string, vertices: table<integer, table<integer, boolean>>)
+---@return nil
 function terrain.eachMaterial(store, visit)
-    for _, z in ipairs(grid.sortedKeys(store)) do
-        for _, layer in ipairs(terrain.layers) do
+    for _, z in ipairs(Util.sortedKeys(store)) do
+        for _, layer in ipairs(terrain.LAYERS) do
             local materials = {}
             for y, row in pairs(store[z][layer] or {}) do
                 for x, name in pairs(row) do
@@ -55,13 +116,15 @@ function terrain.eachMaterial(store, visit)
                     vertices[y][x] = true
                 end
             end
-            for _, name in ipairs(grid.sortedKeys(materials)) do
+            for _, name in ipairs(Util.sortedKeys(materials)) do
                 visit(z, layer, name, materials[name])
             end
         end
     end
 end
 
+---Pack sparse terrain vertices into deterministic non-overlapping `TerrainSpec` rectangles.
+---@param store table
 ---@return TerrainSpec[]
 function terrain.pack(store)
     local specs = {}

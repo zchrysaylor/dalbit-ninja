@@ -40,14 +40,43 @@ return function(t)
 
         travel(at("annex"))
         t.ok(hanok.area.library)
-        for side, name in pairs({ previous = "Cedar store", next = "Relic store" }) do
-            local back = travel(at(side))
-            t.eq(hanok.area.title, name, side .. " stair")
+        for _, entry in ipairs({
+            { side = "previous", name = "Cedar store" },
+            { side = "next", name = "Relic store" },
+        }) do
+            local back = travel(at(entry.side))
+            t.eq(hanok.area.title, entry.name, entry.side .. " stair")
             travel(back)
             t.ok(hanok.area.library)
         end
         local ladder = travel(at("annex"))
         t.eq(ladder.label, "Planet scrolls", "return to the original ladder")
         realm:destroy()
+    end)
+
+    t.test("all Hanok destinations, decks, and special interiors build with valid link arrivals", function()
+        for _, site in ipairs(Flight.sites) do
+            local outdoor = MapData.load(site.map)
+            t.ok(outdoor and outdoor.width > 0 and outdoor.height > 0, "loads landing site " .. site.map)
+        end
+
+        local maps = { interior.build(0), interior.build("grounds", 1), interior.build(interior.SHAFT_LEVEL, 1) }
+        for level = 1, #interior.decks do
+            maps[#maps + 1] = interior.build(level, 1)
+            if interior.decks[level].loft then
+                maps[#maps + 1] = interior.build(interior.LOFT_LEVEL, level)
+            end
+        end
+
+        for _, map in ipairs(maps) do
+            local area = map.properties.hanok
+            t.ok(area, map.name .. " carries hanok area metadata")
+            for _, pt in ipairs(area.points) do
+                if pt.kind == "link" and pt.via then
+                    local dest, dx, dy = interior.arrive(area, pt)
+                    t.ok(dest and dx and dy, map.name .. " link '" .. pt.label .. "' resolves arrival")
+                end
+            end
+        end
     end)
 end

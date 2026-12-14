@@ -8,6 +8,12 @@ setmetatable(PlayerHurtState, { __index = BaseState })
 
 PlayerHurtState.STATE_NAME = "hurt"
 
+---Switch to the hurt pose on entering stun.
+---@return nil
+function PlayerHurtState:enterState()
+    self.player:playPose("hurt")
+end
+
 ---Transition the player to walk or idle state after stunTimer completes
 ---@param dt number Delta time in seconds
 ---@return nil

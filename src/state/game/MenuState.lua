@@ -151,15 +151,15 @@ function MenuState:buildControlsPage()
         width = 120,
         items = {
             { kind = "info", label = "Move", value = move },
-            { kind = "info", label = "Attack", value = "Click" },
-            { kind = "info", label = "Throw", value = keyLabel(KEY_SECONDARY_ATTACK) },
-            { kind = "info", label = "Interact", value = keyLabel(KEY_INTERACT) },
+            { kind = "info", label = "Jump", value = keyLabel(KEY_JUMP) },
+            { kind = "info", label = "Flip", value = keyLabel(KEY_JUMP) .. " again in air" },
+            { kind = "info", label = "Attack / Throw", value = "Click / " .. keyLabel(KEY_SECONDARY_ATTACK) },
             {
                 kind = "info",
                 label = "Guide / Brake",
                 value = keyLabel(KEY_DIRECTORY) .. " / " .. keyLabel(KEY_HANDBRAKE),
             },
-            { kind = "info", label = "Menu", value = keyLabel(KEY_MENU) },
+            { kind = "info", label = "Interact / Menu", value = keyLabel(KEY_INTERACT) .. " / " .. keyLabel(KEY_MENU) },
             {
                 kind = "button",
                 label = "Back",

@@ -16,6 +16,7 @@ local Vessel = require("src.vessel.Vessel")
 ---@field animOpts? {frames: string, row: integer, interval: number, paused?: boolean}
 ---@field platform? {width: number, height: number, thickness: number, surfaceOnly: boolean}
 ---@field grid? any Only set when animOpts is provided
+---@field overlayQuad? love.Quad Optional layered quad drawn in the same sort slot.
 local Husk = {}
 Husk.__index = Husk
 setmetatable(Husk, { __index = Vessel })
@@ -50,6 +51,26 @@ end
 ---@param interactor? Vessel Vessel that triggered the interaction.
 ---@return nil
 function Husk:interact(interactor) end
+
+---Draw this Husk and any optional layered `overlayQuad` in the same sort slot.
+---@return nil
+function Husk:draw()
+    Vessel.draw(self)
+    if self.overlayQuad and not self:isRemoved() then
+        local drawX, drawY = self:getDrawPosition()
+        love.graphics.draw(
+            self.spriteSheet,
+            self.overlayQuad,
+            drawX,
+            drawY,
+            self.rotation,
+            self.scale,
+            self.scale,
+            self.originX or (self.width / 2),
+            self.originY or (self.height / 2)
+        )
+    end
+end
 
 ---Assign Husk fields on top of `Vessel:init`. Fields only.
 ---@param def HuskDef

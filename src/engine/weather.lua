@@ -7,6 +7,7 @@
 ---@field drift number Horizontal velocity in pixels/sec
 ---@field sway? boolean Apply sinusoidal horizontal sway
 ---@field fps? number Animation frame rate (defaults to 4)
+---@field frames? integer Number of animation frames per preset (defaults to 4)
 
 ---@class WeatherArea
 ---@field kind string Preset key
@@ -20,6 +21,7 @@ local weather = {}
 
 local sheet = nil
 local frames = nil
+local halfFrame = 8
 local presets = {}
 
 ---Configure the sprite sheet, square frame size, and named presets.
@@ -29,8 +31,10 @@ local presets = {}
 ---@return nil
 function weather.configure(image, frameSize, specTable)
     sheet = image
+    halfFrame = math.floor(frameSize / 2)
     local w, h = image:getDimensions()
-    local cols, rows = math.floor(w / frameSize), math.floor(h / frameSize)
+    local cols = math.floor(w / frameSize)
+    local rows = math.floor(h / frameSize)
     frames = Anim8.newGrid(frameSize, frameSize, w, h)(("1-%d"):format(cols), ("1-%d"):format(rows))
     presets = specTable
 end
@@ -47,23 +51,29 @@ function weather.draw(area, time)
     if not spec then
         return
     end
-    local half = 8
+
+    local spanW = math.max(1, area.w - 12)
+    local spanH = math.max(1, area.h - 12)
     local fps = spec.fps or 4
-    for i = 1, spec.count do
-        local phase = i * 31 + time * (0.8 + i % 6 * 0.05)
-        local x = (17 * i * i + phase * spec.drift) % (area.w - 12)
-        local y = (61 * i + phase * spec.speed) % (area.h - 12)
-        if spec.sway then
-            x = (x + math.sin(phase * 2) * 9) % (area.w - 12)
+    local frameCount = spec.frames or 4
+    Util.safeDraw(function()
+        love.graphics.setColor(1, 1, 1, 1)
+        for i = 1, spec.count do
+            local phase = i * 31 + time * (0.8 + i % 6 * 0.05)
+            local x = (17 * i * i + phase * spec.drift) % spanW
+            local y = (61 * i + phase * spec.speed) % spanH
+            if spec.sway then
+                x = (x + math.sin(phase * 2) * 9) % spanW
+            end
+            local frame = math.floor(phase * fps) % frameCount
+            love.graphics.draw(
+                sheet,
+                frames[spec.first + frame],
+                math.floor(area.x + 6 + x + 0.5) - halfFrame,
+                math.floor(area.y + 6 + y + 0.5) - halfFrame
+            )
         end
-        local frame = math.floor(phase * fps) % 4
-        love.graphics.draw(
-            sheet,
-            frames[spec.first + frame],
-            math.floor(area.x + 6 + x + 0.5) - half,
-            math.floor(area.y + 6 + y + 0.5) - half
-        )
-    end
+    end)
 end
 
 return weather

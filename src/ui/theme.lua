@@ -48,6 +48,7 @@
 ---@field sliderFill ThemeColor
 ---@field sliderFillDisabled ThemeColor
 ---@field meleeSwing ThemeColor
+---@field editorAccent ThemeColor
 ---@field instrumentInk ThemeColor
 ---@field instrumentFace ThemeColor
 ---@field instrumentEdge ThemeColor
@@ -135,6 +136,7 @@ theme.colors = {
     sliderFill = rgb(232, 193, 112), -- #e8c170
     sliderFillDisabled = rgb(87, 114, 119), -- #577277
     meleeSwing = rgb(232, 193, 112), -- #e8c170
+    editorAccent = rgb(232, 193, 112), -- #e8c170
     instrumentInk = rgb(16, 20, 31), -- #10141f
     instrumentFace = rgb(37, 58, 94), -- #253a5e
     instrumentEdge = rgb(87, 114, 119), -- #577277

@@ -1,11 +1,14 @@
 ---Resolve depth constraints before merging actors with the pre-sorted tile stream.
 local layers = require("src.tilemap.drawLayers")
 local EPS = layers.CLIFF_RULE_EPS
+
+---@class occlusion
 local occlusion = {}
 
--- The same total order is used for static sorting, dynamic sorting and the final merge.
+---Total draw-order comparator shared by static sorting, dynamic sorting, and the final merge.
 ---@param a RenderEntry
 ---@param b RenderEntry
+---@return boolean
 function occlusion.before(a, b)
     if a.effectiveSortY ~= b.effectiveSortY then
         return a.effectiveSortY < b.effectiveSortY
@@ -27,7 +30,9 @@ end
 
 local before = occlusion.before
 
--- Index the projected tiles of each cliff in draw order.
+---Index the projected tiles of each cliff run by column in draw order.
+---@param tiles RenderEntry[]
+---@return table<integer, RenderEntry[][]>
 function occlusion.index(tiles)
     local columns, byRun = {}, {}
     for _, tile in ipairs(tiles) do
@@ -80,8 +85,10 @@ end
 
 local EMPTY = {}
 
+---Place a dynamic `entry` relative to its supporting floor and any overlapping cliff runs.
 ---@param sorter DepthSorter
 ---@param entry RenderEntry
+---@return nil
 function occlusion.place(sorter, entry)
     local z = entry.worldZ
     local top = z + (entry.kind == "shadow" and 1 or entry.vessel.zHeight)
@@ -151,31 +158,31 @@ end
 
 local function orderDeck(deck, entries)
     local owner = deck.vessel
-    local p = owner.platform
-    local function onDeck(e, margin)
-        return math.abs(e.vessel.x - owner.x) <= p.width / 2 + margin
-            and math.abs(e.vessel.y - owner.y) <= p.height / 2 + margin
+    local platform = owner.platform
+    local function onDeck(entry, margin)
+        return math.abs(entry.vessel.x - owner.x) <= platform.width / 2 + margin
+            and math.abs(entry.vessel.y - owner.y) <= platform.height / 2 + margin
     end
     -- First settle the deck above everyone underneath it.
-    for _, e in ipairs(entries) do
+    for _, entry in ipairs(entries) do
         if
-            not e.isPlatform
-            and e.worldZ < deck.worldZ
-            and before(deck, e)
-            and (onDeck(e, 0) or (e.sortY <= owner.y + p.height / 2 and overlap(e, deck)))
+            not entry.isPlatform
+            and entry.worldZ < deck.worldZ
+            and before(deck, entry)
+            and (onDeck(entry, 0) or (entry.sortY <= owner.y + platform.height / 2 and overlap(entry, deck)))
         then
-            move(deck, e.effectiveSortY + EPS, deck.sortY, "over actor")
+            move(deck, entry.effectiveSortY + EPS, deck.sortY, "over actor")
         end
     end
     -- Then place riders and their shadows above the final deck position.
-    for _, e in ipairs(entries) do
+    for _, entry in ipairs(entries) do
         if
-            not e.isPlatform
-            and e.worldZ >= deck.worldZ
-            and before(e, deck)
-            and (onDeck(e, layers.PLATFORM_DECK_MARGIN_PX) or overlap(e, deck))
+            not entry.isPlatform
+            and entry.worldZ >= deck.worldZ
+            and before(entry, deck)
+            and (onDeck(entry, layers.PLATFORM_DECK_MARGIN_PX) or overlap(entry, deck))
         then
-            move(e, deck.effectiveSortY + layers.SUPPORT_BUMP_EPS, e.sortY, "on deck")
+            move(entry, deck.effectiveSortY + layers.SUPPORT_BUMP_EPS, entry.sortY, "on deck")
         end
     end
 end
@@ -197,14 +204,17 @@ local function byFeet(a, b)
     return a.drawId < b.drawId
 end
 
+---Resolve platform decks, pairwise body overlap, and primary shadow clamping.
 ---@param entries RenderEntry[]
+---@return nil
 function occlusion.resolve(entries)
-    local decks, bodies = {}, {}
-    for _, e in ipairs(entries) do
-        if e.isPlatform then
-            decks[#decks + 1] = e
-        elseif e.kind == "vessel" or e.kind == "overhang" then
-            bodies[#bodies + 1] = e
+    local decks = {}
+    local bodies = {}
+    for _, entry in ipairs(entries) do
+        if entry.isPlatform then
+            decks[#decks + 1] = entry
+        elseif entry.kind == "vessel" or entry.kind == "overhang" then
+            bodies[#bodies + 1] = entry
         end
     end
     table.sort(decks, byHeight)
@@ -227,10 +237,11 @@ function occlusion.resolve(entries)
         end
     end
 
-    for _, e in ipairs(entries) do
-        local owner = e.ownerEntry
-        if owner and before(owner, e) then
-            e.effectiveSortY, e.depthSortY = owner.effectiveSortY, owner.depthSortY
+    for _, entry in ipairs(entries) do
+        local owner = entry.ownerEntry
+        if owner and before(owner, entry) then
+            entry.effectiveSortY = owner.effectiveSortY
+            entry.depthSortY = owner.depthSortY
         end
     end
 end

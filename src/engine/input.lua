@@ -207,8 +207,18 @@ end
 
 ---Handle global shortcuts and route a key press to the top state.
 ---@param key string LOVE key constant (e.g. "return", "escape")
+---@param isRepeat? boolean True for an automatic key repeat.
 ---@return nil
-function input:keyPressed(key)
+function input:keyPressed(key, isRepeat)
+    -- Only UI contexts accept automatic key repeats; global shortcuts and gameplay/editor actions require fresh presses.
+    if isRepeat then
+        local topState = GStateStack:peek()
+        if topState and topState.inputContext == input.CONTEXT.UI then
+            dispatchBoundAction("keys", key, input.PHASE.PRESSED)
+        end
+        return
+    end
+
     if key == KEY_DEBUG_COLLIDERS then
         Herald.decree(Events.GAME_DEBUG_COLLIDERS)
         return

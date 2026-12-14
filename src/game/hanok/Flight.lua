@@ -47,27 +47,53 @@ local DEPART, TRAVEL, ARRIVE = 0.85, 3.2, 1.1
 local THROW = 0.32
 local ROADSIDE_SHRINE, SHOGUN_DESK = 6, 5
 
+---Create a new `Flight` session landed at Moon Camp with default disguise and console design.
 ---@return Flight
 function Flight.new()
-    local f = setmetatable({ phase = "landed", berth = 1, elapsed = 0, brake = true, lever = 0, shells = {} }, Flight)
-    f.skin, f.console = ROADSIDE_SHRINE, SHOGUN_DESK
-    f.shells[f.skin] = true
-    return f
+    local flight = setmetatable({
+        phase = "landed",
+        berth = 1,
+        elapsed = 0,
+        brake = true,
+        lever = 0,
+        shells = {},
+        skin = ROADSIDE_SHRINE,
+        console = SHOGUN_DESK,
+    }, Flight)
+    flight.shells[flight.skin] = true
+    return flight
 end
 
+---Select the active primary console design.
+---@param design integer
+---@return nil
+function Flight:setConsole(design)
+    if Flight.consoles[design] then
+        self.console = design
+    end
+end
+
+---Return whether the Hanok is currently departing, in flight, or landing.
+---@return boolean
 function Flight:inTransit()
     return self.phase == "demat" or self.phase == "flight" or self.phase == "landing"
 end
 
+---Toggle console power while landed; clears any plotted course.
+---@return boolean changed
 function Flight:power()
     if self:inTransit() then
         return false
     end
     self.phase = self.phase == "landed" and "powered" or "landed"
-    self.target, self.elapsed = nil, 0
+    self.target = nil
+    self.elapsed = 0
     return true
 end
 
+---Plot a destination `site` index while powered.
+---@param site? integer
+---@return boolean plotted
 function Flight:plot(site)
     if self.phase ~= "powered" or not Flight.sites[site] or site == self.berth then
         return false
@@ -76,65 +102,87 @@ function Flight:plot(site)
     return true
 end
 
--- The physical handle and the control panel have the same interlock.
+---Return the currently available handbrake action label, or nil when locked.
+---@return string?
 function Flight:brakeAction()
     if self.phase == "powered" and self.target then
         return "Release brake"
     elseif self.phase == "flight" and not self.brake then
         return "Pull brake"
     end
+    return nil
 end
 
+---Throw the handbrake (`release = true` launches; `false` engages landing).
+---@param release boolean
+---@return boolean moved
 function Flight:moveBrake(release)
     if release ~= self.brake or not self:brakeAction() then
         return false
     end
     self.brake = not release
     if release then
-        self.phase, self.elapsed = "demat", 0
+        self.phase = "demat"
+        self.elapsed = 0
     end
     return true
 end
 
+---Return normalized flight progress in [0, 1].
+---@return number
 function Flight:progress()
     return self.phase == "flight" and math.min(1, self.elapsed / TRAVEL) or self.phase == "landing" and 1 or 0
 end
 
+---Return normalized landing progress in [0, 1].
+---@return number
 function Flight:landingProgress()
     return self.phase == "landing" and self.elapsed / ARRIVE or 0
 end
 
----The brake can be set early. Without it the ship waits in orbit indefinitely.
----Keep the old berth until the arrival animation finishes.
+---Advance lever travel and flight phases. Without setting the brake the ship waits in orbit
+---indefinitely; the previous berth stays active until landing finishes.
+---@param dt number
+---@return nil
 function Flight:update(dt)
     local travel = self.brake and -dt or dt
     self.lever = math.max(0, math.min(1, self.lever + travel / THROW))
     self.elapsed = self.elapsed + dt
     if self.phase == "demat" and self.elapsed >= DEPART then
-        self.phase, self.elapsed = "flight", self.elapsed - DEPART
+        self.phase = "flight"
+        self.elapsed = self.elapsed - DEPART
     end
     if self.phase == "flight" and self.elapsed >= TRAVEL then
         if not self.brake then
             self.elapsed = TRAVEL
             return
         end
-        self.phase, self.elapsed = "landing", self.elapsed - TRAVEL
+        self.phase = "landing"
+        self.elapsed = self.elapsed - TRAVEL
     end
     if self.phase == "landing" and self.elapsed >= ARRIVE then
-        self.previous, self.berth, self.target = self.berth, assert(self.target), nil
-        self.phase, self.elapsed = "landed", 0
+        self.previous = self.berth
+        self.berth = assert(self.target)
+        self.target = nil
+        self.phase = "landed"
+        self.elapsed = 0
     end
 end
 
-local status = { landed = "Landed", powered = "Powered", demat = "Departing", landing = "Landing" }
+local statusLabels = { landed = "Landed", powered = "Powered", demat = "Departing", landing = "Landing" }
+
+---Return a human-readable flight phase status string.
+---@return string
 function Flight:status()
     if self.phase ~= "flight" then
-        return status[self.phase]
+        return statusLabels[self.phase]
     end
     local progress = self:progress()
     return progress == 1 and "In orbit" or ("In flight %d%%"):format(math.floor(progress * 100))
 end
 
+---Return the recommended default console control slot for the current flight phase.
+---@return integer
 function Flight:nextControl()
     if self:inTransit() then
         return 4

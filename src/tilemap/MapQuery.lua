@@ -2,7 +2,7 @@
 ---Keeps compiled cluster IDs, wall faces, top overhang, and runtime bridge platforms off `MapData`,
 ---and serves as the single read-only query interface for `Height`, `NavGraph`, `Lens`, `TileRenderer`, and `EditorState`.
 
-local terrainTiles = require("src.tilemap.terrainTiles")
+local terrain = require("src.tilemap.terrain")
 
 ---@class PlatformRecord
 ---@field left number Ground-plane left X in pixels.
@@ -85,6 +85,9 @@ local function contains(deck, x, y)
 end
 
 ---Layers are ordered from bottom to top. Zero is a floor, nil is void.
+---@param col integer
+---@param row integer
+---@param maxApex integer
 ---@return integer? apex
 ---@return integer? clusterId
 function MapQuery:surfaceAt(col, row, maxApex)
@@ -106,6 +109,9 @@ end
 
 ---Find the nearest ceiling above a point. Footprint samples touching a wall
 ---can still jump alongside it, but a nav node cannot stand inside it.
+---@param x number
+---@param y number
+---@param z number
 ---@return number ceiling
 ---@return boolean insideSolid
 function MapQuery:ceilingAt(x, y, z)
@@ -226,7 +232,7 @@ end
 ---@param z integer
 ---@return boolean
 function MapQuery:canCellReceiveTerrain(col, row, z)
-    return terrainTiles.receiver(self.mapData, self.compiledMap, col, row, z) ~= nil
+    return terrain.receiver(self.mapData, self.compiledMap, col, row, z) ~= nil
 end
 
 ---Return true if painting dual-grid vertex `(vx, vy)` at height `z` touches at least one receiving cell.

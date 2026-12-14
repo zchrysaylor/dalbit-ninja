@@ -1,11 +1,14 @@
 ---Compose the walkable interior out of ordinary map features. A bay is 12
 ---by 10 tiles. The two rows share a continuous four-tile-wide service tunnel.
 ---Only changes of level (or a space-time bridge) require a map transition.
-local rooms = require("maps.hanok.rooms")
-local decks, annexes = rooms.decks, rooms.annexes
+local rooms = require("src.game.hanok.rooms")
+local decks = rooms.decks
+local annexes = rooms.annexes
 local library = require("src.game.hanok.library")
 local Flight = require("src.game.hanok.Flight")
-local Plan = require("src.game.hanok.plan")
+local RoomBuilder = require("src.game.hanok.RoomBuilder")
+
+---@class HanokFloorPlan
 local plan = {}
 
 -- Each finish has four rows of trim and a continuous 16 x 8 tile floor.
@@ -202,70 +205,95 @@ local function gallery(self, level, finish)
     end
 end
 
+---Return the horizontal center pixel X of bay `index` along a multi-bay deck.
+---@param index integer
+---@return number
 function plan.center(index)
-    local bay = math.floor((index - 1) / 2)
-    return 96 + bay * 192 + (bay >= 2 and 128 or 0)
+    local bayIdx = math.floor((index - 1) / 2)
+    return 96 + bayIdx * 192 + (bayIdx >= 2 and 128 or 0)
 end
 
--- A watch mirror only needs the chosen bay, in local coordinates.
+---Build a standalone local-coordinate bay map for the internal watch-mirror preview.
+---@param level integer
+---@param index integer
+---@return table rawMap
+---@return string roomName
 function plan.preview(level, index)
-    local p = Plan.new(12, 10, level)
+    local builder = RoomBuilder.new(12, 10, level)
     local room = decks[level].rooms[index]
-    bay(p, room, index)
-    return p.map, room.name
+    bay(builder, room, index)
+    return builder.map, room.name
 end
 
+---Build a full 8-bay Hanok deck `MapData` for `level`, spawning at `index` (or gallery center).
+---@param level integer
+---@param index? integer
+---@return MapData
 function plan.deck(level, index)
     local deck = decks[level]
-    local p = Plan.new(56, 24, level)
-    gallery(p, level, deck.finish)
-    p.area.room = index
-    local spawnX, spawnY = 448, 192
+    local builder = RoomBuilder.new(56, 24, level)
+    gallery(builder, level, deck.finish)
+    builder.area.room = index
+    local spawnX = 448
+    local spawnY = 192
     for i, room in ipairs(deck.rooms) do
         local cx = plan.center(i)
         local north = i % 2 == 1
-        p.x, p.y = cx - 96, north and 0 or 224
-        bay(p, room, i)
+        builder.x = cx - 96
+        builder.y = north and 0 or 224
+        bay(builder, room, i)
         if index == i then
-            spawnX, spawnY = cx, north and 115 or 266
+            spawnX = cx
+            spawnY = north and 115 or 266
         end
     end
-    return p:build("deck-" .. level, spawnX, spawnY)
+    return builder:build("deck-" .. level, spawnX, spawnY)
 end
 
+---Build an annex room `MapData` for `address`, preserving the pilot's `origin` return route.
+---@param level integer
+---@param address integer
+---@param origin? integer[]
+---@return MapData
 function plan.annex(level, address, origin)
     local room = assert(annexes[address], "Invalid annex")
-    local p = Plan.new(room.library and 48 or 12, room.library and 20 or 12, level)
-    p.area.address, p.area.title = address, room.name
+    local builder = RoomBuilder.new(room.library and 48 or 12, room.library and 20 or 12, level)
+    builder.area.address = address
+    builder.area.title = room.name
     origin = origin or room.origin or { 9, 1 }
-    p.area.origin, p.area.home = origin, origin[1]
-    local center, foot, span = 96, 148, 64
+    builder.area.origin = origin
+    builder.area.home = origin[1]
+    local center = 96
+    local foot = 148
+    local span = 64
     if room.library then
-        library.install(p)
-        center, foot, span = 384, 292, 80
+        library.install(builder)
+        center = 384
+        foot = 292
+        span = 80
     else
-        bay(p, room)
-        p:stamp(5, 0, 13, 33, 2, 2)
-        p:point(96, 32, { kind = "annexes", label = "Annex dial" })
-        p:arrival("selector", 96, 48)
+        bay(builder, room)
+        builder:stamp(5, 0, 13, 33, 2, 2)
+        builder:point(96, 32, { kind = "annexes", label = "Annex dial" })
+        builder:arrival("selector", 96, 48)
         for x = 0, 11 do
-            p:stamp(x, 10, 1, 18, 1, 2)
+            builder:stamp(x, 10, 1, 18, 1, 2)
         end
         for i, col in ipairs({ 3, 11, 5 }) do
-            p:stamp(1 + (i - 1) * 4, 10, col, 33, 2, 2)
+            builder:stamp(1 + (i - 1) * 4, 10, col, 33, 2, 2)
         end
     end
     for _, dir in ipairs({ -1, 1 }) do
         local target = (address - 1 + dir) % #annexes + 1
         local x = center + dir * span
         local via = dir == -1 and "next" or "previous"
-        p:link(x, foot, annexes[target].name, level, nil, via, "down").address = target
-        p:arrival(via, center - dir * span, foot - 12)
+        builder:link(x, foot, annexes[target].name, level, nil, via, "down").address = target
+        builder:arrival(via, center - dir * span, foot - 12)
     end
-    p:arrival("annex", center, foot - 16)
+    builder:arrival("annex", center, foot - 16)
     local label = "Back to " .. decks[origin[1]].rooms[origin[2]].name:lower()
-    p:link(center, foot, label, origin[1], origin[2], "annex", "down")
-    return p:build("annex-" .. address, center, foot - 16)
+    builder:link(center, foot, label, origin[1], origin[2], "annex", "down")
+    return builder:build("annex-" .. address, center, foot - 16)
 end
 
 return plan

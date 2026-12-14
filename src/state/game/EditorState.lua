@@ -66,18 +66,6 @@ local MAX_WORK_APEX = 12
 local MAX_UNDO_DEPTH = 64
 local STATUS_DURATION = 2.0
 
----Return sorted keys of a registry table.
----@param tbl table<string, any>
----@return string[]
-local function sortedKeys(tbl)
-    local keys = {}
-    for k in pairs(tbl) do
-        keys[#keys + 1] = k
-    end
-    table.sort(keys)
-    return keys
-end
-
 ---Snap a coordinate to the nearest multiple of `step`.
 ---@param value number
 ---@param step number
@@ -211,11 +199,15 @@ local function restore(editor, from, to, action)
     return true
 end
 
+---Revert the most recent edit stroke from the undo stack.
+---@return boolean undone
 function EditorState:undo()
     self:endStroke()
     return restore(self, self.undoStack, self.redoStack, "Undo")
 end
 
+---Reapply the most recently undone edit stroke from the redo stack.
+---@return boolean redone
 function EditorState:redo()
     self:endStroke()
     return restore(self, self.redoStack, self.undoStack, "Redo")
@@ -509,7 +501,7 @@ function EditorState:drawHud()
 
     love.graphics.setColor(GTheme.colors.backdrop)
     love.graphics.rectangle("fill", 0, 0, screenW, barH)
-    love.graphics.setColor(GTheme.colors.sliderFill)
+    love.graphics.setColor(GTheme.colors.editorAccent)
     love.graphics.line(0, barH, screenW, barH)
 
     love.graphics.setColor(GTheme.colors.textShadow)
@@ -526,7 +518,7 @@ function EditorState:drawHud()
         local toastX = screenW - toastW - padX
         love.graphics.setColor(GTheme.colors.textShadow)
         love.graphics.print(self.statusMessage, toastX + 1, padY + 1, 0, scale, scale)
-        love.graphics.setColor(GTheme.colors.sliderFill)
+        love.graphics.setColor(GTheme.colors.editorAccent)
         love.graphics.print(self.statusMessage, toastX, padY, 0, scale, scale)
     end
 end
@@ -568,8 +560,13 @@ function EditorState.new(realm)
 
     self.materials = TileAtlas.listMaterials()
     self.stickers = TileAtlas.listStickers()
-    self.huskIds = sortedKeys(HuskRegistry)
-    self.soulIds = sortedKeys(SoulRegistry)
+    self.huskIds = {}
+    for _, id in ipairs(Util.sortedKeys(HuskRegistry)) do
+        if not HuskRegistry[id].hiddenInEditor then
+            self.huskIds[#self.huskIds + 1] = id
+        end
+    end
+    self.soulIds = Util.sortedKeys(SoulRegistry)
     self.terrainTypes = TileAtlas.listTerrainTypes()
 
     self.materialIdx = 1

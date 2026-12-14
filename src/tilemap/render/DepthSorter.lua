@@ -81,6 +81,10 @@ local function computeClusterMax(compiled)
     return maxima
 end
 
+---Build and sort the static elevated tile stream and index cliff columns once per map compile.
+---@param compiled CompiledMap
+---@return RenderEntry[] staticPool
+---@return integer count
 function DepthSorter:buildStatic(compiled)
     self.compiled = compiled
     self.clusterMax = computeClusterMax(compiled)
@@ -141,23 +145,39 @@ function DepthSorter:buildStatic(compiled)
     return pool, #pool
 end
 
+---Reset the dynamic entry counter at the start of a frame.
+---@return nil
 function DepthSorter:beginDynamicFrame()
     self.dynamicCount = 0
 end
 
-local function acquire(self, kind, source, vessel, priority, z)
+local function acquire(self, kind, source, vessel, priority, worldZ)
     self.dynamicCount = self.dynamicCount + 1
     local entry = self.dynamicPool[self.dynamicCount] or {}
     self.dynamicPool[self.dynamicCount] = entry
-    entry.kind, entry.vessel, entry.drawId = kind, vessel, source.drawId
-    entry.typePriority, entry.tilesetOrder = priority, 0
-    local y = source:getSortY()
-    entry.sortY, entry.effectiveSortY, entry.depthSortY = y, y, y
-    entry.worldZ, entry.clusterId = z, vessel.supportId
-    entry.columnRun, entry.floorTile, entry.coverTile, entry.sortReason = nil, nil, nil, nil
-    entry.overhang, entry.ownerEntry, entry.isPlatform, entry.previewAlpha = nil, nil, false, nil
-    entry.shadowTargetElev, entry.shadowTargetCluster, entry.shadowProjectionDrop, entry.shadowCasterHeight =
-        nil, nil, nil, nil
+    entry.kind = kind
+    entry.vessel = vessel
+    entry.drawId = source.drawId
+    entry.typePriority = priority
+    entry.tilesetOrder = 0
+    local sortY = source:getSortY()
+    entry.sortY = sortY
+    entry.effectiveSortY = sortY
+    entry.depthSortY = sortY
+    entry.worldZ = worldZ
+    entry.clusterId = vessel.supportId
+    entry.columnRun = nil
+    entry.floorTile = nil
+    entry.coverTile = nil
+    entry.sortReason = nil
+    entry.overhang = nil
+    entry.ownerEntry = nil
+    entry.isPlatform = false
+    entry.previewAlpha = nil
+    entry.shadowTargetElev = nil
+    entry.shadowTargetCluster = nil
+    entry.shadowProjectionDrop = nil
+    entry.shadowCasterHeight = nil
     return entry
 end
 
@@ -173,6 +193,14 @@ local function addSprite(self, vessel, priority, alpha, overhang)
     entry.spriteRight = entry.spriteLeft + w * vessel.scale
     entry.spriteTop = y - (vessel.originY or h / 2) * vessel.scale
     entry.spriteBottom = entry.spriteTop + h * vessel.scale
+    -- Blank margins can otherwise pick a covering cliff tile above the visible sprite.
+    local insets = not overhang and vessel.occlusionInsets
+    if insets then
+        entry.spriteLeft = entry.spriteLeft + insets.left * vessel.scale
+        entry.spriteRight = entry.spriteRight - insets.right * vessel.scale
+        entry.spriteTop = entry.spriteTop + insets.top * vessel.scale
+        entry.spriteBottom = entry.spriteBottom - insets.bottom * vessel.scale
+    end
     entry.overhang, entry.previewAlpha = overhang, alpha
     occlusion.place(self, entry)
     return entry
@@ -210,6 +238,12 @@ local function addShadows(self, body, mapQuery)
     end
 end
 
+---Add a live `Vessel` (plus its shadow, projected overhang shadows, and foreground overhang) to the dynamic pool.
+---@param vessel Vessel
+---@param priority number
+---@param alpha? number
+---@param mapQuery? MapQuery
+---@return nil
 function DepthSorter:addVessel(vessel, priority, alpha, mapQuery)
     local platform = vessel.platform ~= nil and not alpha
     local body = addSprite(self, vessel, platform and PRIORITY.PLATFORM or priority, alpha)
@@ -222,23 +256,28 @@ function DepthSorter:addVessel(vessel, priority, alpha, mapQuery)
     end
 end
 
+---Resolve actor occlusion constraints and linearly merge static tiles with dynamic entries.
+---@return RenderEntry[] mergedPool
 function DepthSorter:mergePools()
-    local tiles, actors, merged = self.staticPool, self.dynamicPool, self.mergedPool
+    local tiles = self.staticPool
+    local actors = self.dynamicPool
+    local merged = self.mergedPool
     for i = #actors, self.dynamicCount + 1, -1 do
         actors[i] = nil
     end
     occlusion.resolve(actors)
     table.sort(actors, occlusion.before)
 
-    local t, a = 1, 1
+    local tileIdx = 1
+    local actorIdx = 1
     local count = #tiles + #actors
     for i = 1, count do
-        if not actors[a] or (tiles[t] and occlusion.before(tiles[t], actors[a])) then
-            merged[i] = tiles[t]
-            t = t + 1
+        if not actors[actorIdx] or (tiles[tileIdx] and occlusion.before(tiles[tileIdx], actors[actorIdx])) then
+            merged[i] = tiles[tileIdx]
+            tileIdx = tileIdx + 1
         else
-            merged[i] = actors[a]
-            a = a + 1
+            merged[i] = actors[actorIdx]
+            actorIdx = actorIdx + 1
         end
     end
     for i = count + 1, #merged do
@@ -254,13 +293,20 @@ function DepthSorter:getMergedEntries()
     return self.mergedPool, #self.mergedPool
 end
 
+---Reset all static, dynamic, and merged pools.
+---@return nil
 function DepthSorter:clear()
     self.compiled = nil
-    self.columns, self.clusterMax = {}, {}
-    self.staticPool, self.dynamicPool, self.mergedPool = {}, {}, {}
+    self.columns = {}
+    self.clusterMax = {}
+    self.staticPool = {}
+    self.dynamicPool = {}
+    self.mergedPool = {}
     self.dynamicCount = 0
 end
 
+---Create a new `DepthSorter`.
+---@return DepthSorter
 function DepthSorter.new()
     local self = setmetatable({}, DepthSorter)
     self:clear()

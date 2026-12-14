@@ -4,6 +4,7 @@
 ---Decoupled from `Realm`: callers pass an explicit list of `RenderGroup` draw inputs plus `MapQuery`.
 
 local DepthSorter = require("src.tilemap.render.DepthSorter")
+local SurfaceMask = require("src.tilemap.render.SurfaceMask")
 local shadowProjection = require("src.tilemap.render.shadowProjection")
 
 ---@class RenderGroup
@@ -136,7 +137,9 @@ function TileRenderer:build(compiled, groundBlock, platforms)
     self:rebuildSurfaceMask(platforms)
 end
 
----Paint and stickers share the sorted stream but never change the shadow mask.
+---Rebuild only the terrain or sticker batches without touching the shadow mask.
+---@param tool "terrain"|"sticker"
+---@return nil
 function TileRenderer:refreshOverlay(tool)
     local compiled = self.compiled
     if tool == "terrain" then
@@ -147,6 +150,8 @@ function TileRenderer:refreshOverlay(tool)
     self:buildSortedBatches()
 end
 
+---Upload elevated static tile entries into per-tileset `SpriteBatch`es in sorted order.
+---@return nil
 function TileRenderer:buildSortedBatches()
     local staticPool, count = self.sorter:buildStatic(self.compiled)
 
@@ -189,7 +194,15 @@ local function drawFlat(batches)
     end
 end
 
--- The dynamic entries have already passed the camera check.
+---Filter static tile entries in `merged` against the visible camera rectangle.
+---Dynamic entries have already passed the camera check before sorting.
+---@param merged RenderEntry[]
+---@param left number
+---@param top number
+---@param right number
+---@param bottom number
+---@return RenderEntry[] visiblePool
+---@return integer count
 function TileRenderer:buildVisiblePool(merged, left, top, right, bottom)
     local pool, count = self.visiblePool, 0
     for _, entry in ipairs(merged) do
@@ -364,12 +377,6 @@ function TileRenderer:setShadowMaskEnabled(enabled)
     self.shadowMaskEnabled = enabled == true
 end
 
----Return the GPU surface mask instance used for shadow clipping.
----@return SurfaceMask
-function TileRenderer:getSurfaceMask()
-    return self.surfaceMask
-end
-
 ---Return the merged entries from the most recent frame (for debug overlays and scenario checks).
 ---@return RenderEntry[] entries
 ---@return integer count
@@ -406,6 +413,8 @@ function TileRenderer:clear()
     self.lastBatchRunCount = 0
 end
 
+---Create a new `TileRenderer`.
+---@return TileRenderer
 function TileRenderer.new()
     local self = setmetatable({}, TileRenderer)
     self.sorter = DepthSorter.new()

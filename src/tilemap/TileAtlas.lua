@@ -190,11 +190,7 @@ function tileAtlas.init()
         registerTileset(def.id, def.artKey, slots, def.opts)
 
         if def.registerAllAsStickers then
-            local names = {}
-            for name in pairs(slots) do
-                names[#names + 1] = name
-            end
-            table.sort(names)
+            local names = Util.sortedKeys(slots)
             for ni = 1, #names do
                 registerSticker(names[ni], def.id, names[ni])
             end
@@ -303,21 +299,12 @@ end
 ---@return {type: string, variant: integer, label: string}[]
 function tileAtlas.listMaterials()
     assert(initialized, "TileAtlas.init() must be called before listing materials")
-    local typeNames = {}
-    for name in pairs(materials) do
-        typeNames[#typeNames + 1] = name
-    end
-    table.sort(typeNames)
+    local typeNames = Util.sortedKeys(materials)
 
     local list = {}
     for i = 1, #typeNames do
         local name = typeNames[i]
-        local variants = materials[name]
-        local variantNums = {}
-        for v in pairs(variants) do
-            variantNums[#variantNums + 1] = v
-        end
-        table.sort(variantNums)
+        local variantNums = Util.sortedKeys(materials[name])
         for vi = 1, #variantNums do
             local v = variantNums[vi]
             list[#list + 1] = {
@@ -334,12 +321,7 @@ end
 ---@return string[]
 function tileAtlas.listStickers()
     assert(initialized, "TileAtlas.init() must be called before listing stickers")
-    local list = {}
-    for id in pairs(stickers) do
-        list[#list + 1] = id
-    end
-    table.sort(list)
-    return list
+    return Util.sortedKeys(stickers)
 end
 
 ---Return the registered dual-grid terrain tileset ID for `terrainType` (e.g. `"dirt"` -> `"terrain.dirt"`).
@@ -354,12 +336,7 @@ end
 ---@return string[]
 function tileAtlas.listTerrainTypes()
     assert(initialized, "TileAtlas.init() must be called before listing terrain types")
-    local list = {}
-    for id in pairs(terrainTypes) do
-        list[#list + 1] = id
-    end
-    table.sort(list)
-    return list
+    return Util.sortedKeys(terrainTypes)
 end
 
 return tileAtlas

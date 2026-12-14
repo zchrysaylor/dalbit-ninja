@@ -28,7 +28,7 @@ Transition = require("src.engine.transition")
 Weather = require("src.engine.weather")
 
 -- user interface-related requires
-NineSlice = require("src.ui.nineSlice")
+NineSlice = require("src.ui.NineSlice")
 MenuView = require("src.ui.MenuView")
 
 -- combat-related requires
@@ -65,7 +65,6 @@ SoulRegistry = require("src.vessel.soul.soulRegistry")
 HuskRegistry = require("src.vessel.husk.huskRegistry")
 
 -- tilemap
-SurfaceMask = require("src.tilemap.render.surfaceMask")
 MapData = require("src.tilemap.MapData")
 MapQuery = require("src.tilemap.MapQuery")
 TileAtlas = require("src.tilemap.TileAtlas")
@@ -128,7 +127,7 @@ GArt = {
     ["shadow-wide-xlarge"] = love.graphics.newImage("art/sprites/shadow-wide-xlarge.png"),
     ["sprite-camo-red"] = love.graphics.newImage("art/sprites/camo-red.png"),
     ["sprite-ninja-mage-black"] = love.graphics.newImage("art/sprites/ninja-mage-black.png"),
-    ["sprite-player"] = love.graphics.newImage("art/sprites/player.png"),
+    ["sprite-player"] = love.graphics.newImage("art/sprites/player-v2.png"),
     ["shuriken"] = love.graphics.newImage("art/sprites/shuriken.png"),
     ["tiles-field"] = love.graphics.newImage("art/tiles/field.png"),
     ["tiles-relief"] = love.graphics.newImage("art/tiles/relief.png"),

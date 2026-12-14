@@ -69,9 +69,11 @@ end
 
 ---Forward keyboard presses to the input manager.
 ---@param key string
+---@param scancode string
+---@param isrepeat boolean
 ---@return nil
-function love.keypressed(key)
-    Input:keyPressed(key)
+function love.keypressed(key, scancode, isrepeat)
+    Input:keyPressed(key, isrepeat)
 end
 
 ---Forward keyboard releases to the input manager.

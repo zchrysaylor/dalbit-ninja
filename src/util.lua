@@ -40,4 +40,17 @@ function util.shallowCopy(source)
     return copy
 end
 
+---Return the keys of `tbl` sorted in ascending order.
+---@generic K
+---@param tbl table<K, any>
+---@return K[]
+function util.sortedKeys(tbl)
+    local keys = {}
+    for key in pairs(tbl) do
+        keys[#keys + 1] = key
+    end
+    table.sort(keys)
+    return keys
+end
+
 return util

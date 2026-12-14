@@ -129,7 +129,7 @@ return function(s)
     s.screenshot("west-beside")
     s.wait()
 
-    -- Step slightly west so sprite no longer overlaps col 6 (x=66 -> sprite right = 74 < 80)
+    -- Step slightly west so the sprite clears the left edge of column 6 at x=80.
     s.place(player, 66, 96)
     s.wait(2)
     local playerWestClearIdx = findMergedIndex("vessel", player)

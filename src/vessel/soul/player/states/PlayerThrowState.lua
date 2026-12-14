@@ -28,7 +28,7 @@ function PlayerThrowState:enterState(opts)
     self.weapon = weapon
     self.elapsed = 0
 
-    self.player:beginAction(opts.dirX, opts.dirY)
+    self.player:beginAction(opts.dirX, opts.dirY, "throw")
     self.player:fireRangedWeapon(
         opts.weaponName,
         opts.dirX,

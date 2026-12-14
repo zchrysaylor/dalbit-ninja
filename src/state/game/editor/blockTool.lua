@@ -2,6 +2,7 @@
 ---Shares autotile classification (`tileRules`) with the map tile builder and merges adjacent
 ---same-apex same-capTileset neighbor cells so previews match compiled caps, inner corners, and walls.
 
+local grid = require("src.tilemap.grid")
 local tileRules = require("src.tilemap.tileRules")
 
 ---@class BlockPlaceCell
@@ -33,7 +34,7 @@ local tileRules = require("src.tilemap.tileRules")
 ---@field removeBoxes BlockRemoveBox[]
 
 local MAX_ZSPAN = 8
-local inLookup = require("src.tilemap.grid").contains
+local inLookup = grid.contains
 
 local blockTool = {
     id = "block",

@@ -42,6 +42,38 @@ return function(t)
         end, "cannot be called inside init", "changeState inside init() must error")
     end)
 
+    t.test("Player animations divide the sheet cleanly and preserve walk phase across turns", function()
+        local player = Player.new({
+            x = 0,
+            y = 0,
+            width = Player.SPRITE.width,
+            height = Player.SPRITE.height,
+            speed = 50,
+            spriteSheet = GArt["sprite-player"],
+            inert = true,
+        })
+        local imgW, imgH = player.spriteSheet:getDimensions()
+        t.eq(imgW % player.width, 0, "player frame width divides sheet width")
+        t.eq(imgH % player.height, 0, "player frame height divides sheet height")
+
+        player:changeState(PlayerWalkState.STATE_NAME)
+        player.animations.current:update(0.2)
+        local phase = player.animations.current.timer
+
+        player:faceAim(-1, -1)
+        t.eq(player.animations.current, player.animations.back.walk, "upward facing uses back view")
+        t.eq(player.animations.current.flippedH, true, "leftward facing mirrors horizontally")
+        t.near(player.animations.current.timer, phase, 1e-4, "turning preserves walk phase")
+
+        player:faceAim(0, -1)
+        t.eq(player.animations.current.flippedH, true, "straight up keeps previous horizontal mirror")
+
+        player:faceAim(1, 0)
+        t.eq(player.animations.current, player.animations.front.walk, "horizontal facing uses front view")
+        t.eq(player.animations.current.flippedH, false, "rightward facing clears horizontal mirror")
+        t.near(player.animations.current.timer, phase, 1e-4, "turning back preserves walk phase")
+    end)
+
     t.test("all SoulRegistry scantlings spawn cleanly with valid sheets and ground-anchor sortY", function()
         local world = love.physics.newWorld(0, 0)
         local physics = Physics.new(world)

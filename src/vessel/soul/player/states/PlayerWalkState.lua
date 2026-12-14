@@ -15,11 +15,7 @@ PlayerWalkState.ACCEPTS_ACTIONS = true
 ---@param opts? table Optional options.
 ---@return nil
 function PlayerWalkState:enterState(opts)
-    self.player:setIsAnimating(true)
-    self.player:refreshAnimation()
-
-    -- set immediately to walking frame for accurate animation on key press
-    self.player.animations.current:gotoFrame(2)
+    self.player:refreshMovementPose(true)
 end
 
 ---Update player movement from the current input state.
@@ -30,25 +26,16 @@ function PlayerWalkState:update(dt)
         return
     end
 
-    self:movePlayer()
+    if not self.player:steerMovement(dt) then
+        self.player:changeState(PlayerIdleState.STATE_NAME)
+    end
 end
 
----Read directional input, compute Box2D velocity, and select the correct animation.
----Transitions back to idle if no directional key is held.
+---Refresh the walk, airborne, or landing pose once physics has resolved ground height.
+---@param dt number Delta time in seconds
 ---@return nil
-function PlayerWalkState:movePlayer()
-    if not self.player:applyInputDirection() then
-        self.player:setLinearVelocity(0, 0)
-        self.player:changeState(PlayerIdleState.STATE_NAME)
-        return
-    end
-
-    -- TODO: hard to "stop" in diagonal state; have to time it just right. Let's make it so if was
-    -- moving diagonal, stop diagonally.
-
-    -- move the body with physics and animations
-    self.player:setLinearVelocity(self.player:getMoveVelocity())
-    self.player:refreshAnimation()
+function PlayerWalkState:postPhysicsUpdate(dt)
+    self.player:refreshMovementPose(true)
 end
 
 ---Create a new PlayerWalkState
