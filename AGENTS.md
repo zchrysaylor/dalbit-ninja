@@ -5,10 +5,13 @@ Dalbit Ninja is a LÖVE 11.5 (Lua) top-down game. No LuaRocks; vendored libs liv
 ## Commands
 
 ```bash
-./dev/check                # Format, lints, LuaLS typecheck, art check, unit tests
-love . --scenario <name>   # Scripted playtest (dev/scenarios/*.lua)
-love .                     # Run game
+./dev/check                                # Format, lints, LuaLS typecheck, art check, unit tests
+./dev/playtest [name ...]                  # Run top-level scenarios (or subset) with concurrency & timeout
+love . --scenario <name> [--hz N] [--sheet] # Single scenario (`-` reads stdin to dev/out/stdin/)
+love .                                     # Run game
 ```
+
+See [AGENT_TESTING.md](AGENT_TESTING.md) for a runnable stdin probe, screenshot options and how to read the current run's log.
 
 ## Guidelines
 

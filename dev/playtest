@@ -1,0 +1,129 @@
+#!/usr/bin/env python3
+"""Run LÖVE scenarios in separate processes and require a successful completion from each."""
+
+from __future__ import annotations
+
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+import math
+import os
+from pathlib import Path
+import re
+import signal
+import subprocess
+import time
+
+ROOT = Path(__file__).resolve().parent.parent
+SCENARIOS = ROOT / "dev/scenarios"
+
+
+@dataclass
+class Result:
+    name: str
+    passed: bool
+    summary: str
+    details: str = ""
+
+
+def run_process(command: list[str], output: Path, timeout: float) -> int:
+    # Stream to disk so a broken or very noisy scenario cannot flood the parent process.
+    with output.open("wb") as stream, subprocess.Popen(
+        command, cwd=ROOT, stdin=subprocess.DEVNULL, stdout=stream, stderr=subprocess.STDOUT,
+        start_new_session=True,
+    ) as process:
+        try:
+            return process.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            # LÖVE may be launched through a shell wrapper. Stop the whole group.
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            raise
+
+
+def run_one(name: str, options: argparse.Namespace, available: set[str]) -> Result:
+    if name not in available or not re.fullmatch(r"[a-zA-Z0-9_-]+(?:/[a-zA-Z0-9_-]+)*", name):
+        return Result(name, False, "unknown scenario", f"No scenario at dev/scenarios/{name}.lua")
+
+    command = ["love", ".", "--scenario", name]
+    if options.hz is not None:
+        command.extend(["--hz", options.hz])
+    if options.sheet:
+        command.append("--sheet")
+
+    directory = ROOT / "dev/out" / name
+    output = directory / "output.log"
+    log = directory / "log.txt"
+    start = time.monotonic()
+    try:
+        directory.mkdir(parents=True, exist_ok=True)
+        log.write_text("")  # Never report a previous run's shots if LÖVE fails to start.
+        code = run_process(command, output, options.timeout)
+    except subprocess.TimeoutExpired:
+        problem = f"timeout after {options.timeout:g}s"
+    except OSError as error:
+        return Result(name, False, str(error))
+    else:
+        problem = f"exit {code}" if code else ""
+
+    text = output.read_text(encoding="utf-8", errors="replace")
+    matches = re.findall(rf"^SCENARIO {re.escape(name)}: (\d+)/(\d+) checks passed$", text, re.MULTILINE)
+    failed = [line for line in text.splitlines() if line.startswith("FAIL ")]
+    error = re.search(r"^(?:SCENARIO ERROR:|Error:).*", text, re.MULTILINE | re.DOTALL)
+    if len(matches) == 1:
+        passed, total = matches[0]
+        if not problem and passed == total and not failed and not error:
+            elapsed = time.monotonic() - start
+            return Result(name, True, f"{passed}/{total} checks ({elapsed:.1f}s)")
+        problem = f"{passed}/{total} checks" if passed != total else problem
+    elif not problem:
+        problem = "missing completion" if not matches else "multiple completions"
+
+    if error:
+        failed.append(error.group().split("\nLOG ")[0])
+    details = "\n".join(failed or text.splitlines()[-12:])
+    logs = f"{output.relative_to(ROOT)}  {log.relative_to(ROOT)}"
+    return Result(name, False, problem or "scenario failed", f"{details}\n{logs}".strip())
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("names", nargs="*", help="Scenario names (default: all top-level scenarios)")
+    parser.add_argument("-j", "--jobs", type=int, default=4, help="Maximum concurrent processes (default 4)")
+    parser.add_argument("-t", "--timeout", type=float, default=45, help="Seconds per scenario (default 45)")
+    parser.add_argument("--hz", help="Override the 60 Hz simulation rate")
+    parser.add_argument("--sheet", action="store_true", help="Save a labeled sheet for each scenario")
+    options = parser.parse_args()
+    if options.jobs < 1 or not 0 < options.timeout < math.inf:
+        parser.error("jobs and timeout must be positive and finite")
+
+    # Match the on-disk spelling even on macOS, where case aliases share an output directory.
+    paths = SCENARIOS.rglob("*.lua") if options.names else SCENARIOS.glob("*.lua")
+    available = {p.relative_to(SCENARIOS).with_suffix("").as_posix() for p in paths if p.is_file()}
+    names = [name.removeprefix("dev/scenarios/").removesuffix(".lua") for name in options.names]
+    names = list(dict.fromkeys(names)) or sorted(available)
+    if not names:
+        parser.error("no scenarios found in dev/scenarios/")
+
+    start = time.monotonic()
+    failures = []
+    width = max(map(len, names))
+    with ThreadPoolExecutor(max_workers=options.jobs) as pool:
+        for result in pool.map(lambda name: run_one(name, options, available), names):
+            status = "PASS" if result.passed else "FAIL"
+            print(f"{status}  {result.name:<{width}}  {result.summary}", flush=True)
+            if not result.passed:
+                failures.append(result)
+
+    for failure in failures:
+        print(f"\n--- {failure.name} ---\n{failure.details}")
+    passed = len(names) - len(failures)
+    elapsed = time.monotonic() - start
+    print(f"\nPlaytest: {passed}/{len(names)} passed, {len(failures)} failed ({elapsed:.1f}s)")
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

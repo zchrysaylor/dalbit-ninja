@@ -31,7 +31,6 @@ return function(s)
         string.format("player pushes mage far outside wander radius (dist=%.1fpx)", mage.x - mage.ai.homeX)
     )
     s.screenshot("pushed-outside-zone")
-    s.wait(1)
 
     -- Step south out of the way so the mage has a clear path straight back and stays centered on camera
     s.place(player, mage.ai.homeX + 16, mage.ai.homeY + 32)
@@ -55,7 +54,6 @@ return function(s)
         string.format("mage walks directly back inside wander radius (dist=%.1fpx)", math.abs(mage.x - mage.ai.homeX))
     )
     s.screenshot("back-in-zone")
-    s.wait(1)
 
     -- 3. Melee nudge: hops off ground, turns to face player on landing, deals no damage/flash/hitstop
     mage.ai = nil
@@ -154,7 +152,6 @@ return function(s)
     s.expect(mage.direction == "left", "interacting turns mage to face player (" .. mage.direction .. ")")
     s.expect(stateOf(mage) == NpcIdleState.STATE_NAME, "interacting leaves mage in idle (" .. stateOf(mage) .. ")")
     s.screenshot("interact-face-player")
-    s.wait(1)
 
     -- 6. Regression: hostile enemy contact hitbox touching mage must not nudge it every frame
     s.place(player, 100, 120)

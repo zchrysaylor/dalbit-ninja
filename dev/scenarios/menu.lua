@@ -1,9 +1,8 @@
----Game menu checks: Escape opens it and freezes the world, keyboard navigation into Settings,
----adjusting settings, Escape backing out a page then closing, and mouse hover/click.
+---Title screen and game menu checks: title -> menu -> Back -> play transition through normal input,
+---gameplay HUD suppression underneath MenuState and EditorState, Escape opening/closing the pause
+---menu while freezing the world, keyboard navigation into Settings, and mouse hover/click/drag.
 ---@param s scenario
 return function(s)
-    local player = s.player()
-
     local function menu()
         return GStateStack:peek() --[[@as MenuState]]
     end
@@ -21,18 +20,48 @@ return function(s)
         return menu():currentEntry().page.title
     end
 
-    -- open while walking: the world should hold still underneath
-    s.press(KEY_RIGHT)
-    s.wait(10)
+    -- Enter through the title menu so a fresh PlayState replaces the scenario arena.
+    s.resetToTitle()
     s.tap(KEY_MENU)
+    s.expect(isMenuOpen() and focusedLabel() == "Back", "the title menu offers Back")
+    s.screenshot("title-menu")
+    s.tap(KEY_CONFIRM)
+    s.expect(GStateStack:isTop(StartState.STATE_NAME) and not Transition.isActive, "Back returns to the title")
+    s.tap(KEY_CONFIRM)
+    local started = s.waitUntil(function()
+        return GStateStack:isTop(PlayState.STATE_NAME) and not Transition.isActive
+    end, 120)
+    local realm, player = s.realm(), s.player()
+    s.expect(
+        started and realm == GStateStack:peek().realm and realm.mapData.name == "map-start" and player == realm.player,
+        "Enter fades into the active camp realm"
+    )
+
+    -- Capture the prompt and the pause menu on the same tick. The first shot must draw
+    -- immediately, and PlayState underneath the menu must leave the HUD hidden.
+    s.press(KEY_LEFT)
+    s.wait(10)
+    local hudDrawn = false
+    local drawHud = realm.hanok.drawHud
+    realm.hanok.drawHud = function(self, activeRealm)
+        hudDrawn = true
+        drawHud(self, activeRealm)
+    end
+
+    local frame = s.frame()
+    s.screenshot("camp-prompt")
+    s.expect(hudDrawn and realm.hanok:nearby(player), "gameplay draws the Hanok prompt near the entrance")
+    hudDrawn = false
+    s.press(KEY_MENU)
     s.expect(isMenuOpen(), "Escape opens the menu")
+    s.screenshot("main")
+    s.expect(not hudDrawn and s.frame() == frame, "same-frame pause capture hides the gameplay HUD")
+    s.release(KEY_MENU)
     local frozenX = player.x
     s.wait(20)
     s.expect(player.x == frozenX, "the world is frozen while the menu is open")
-    s.release(KEY_RIGHT)
+    s.release(KEY_LEFT)
     s.expect(focusedLabel() == "Resume", "focus starts on Resume")
-    s.screenshot("main")
-    s.wait()
 
     -- keyboard into Settings
     s.tap(KEY_DOWN)
@@ -54,9 +83,8 @@ return function(s)
     s.expect(focusedLabel() == "Show FPS", "focus reaches Show FPS")
     s.tap(KEY_RIGHT)
     s.expect(Debug.showFPS, "right turns Show FPS on")
-    s.wait()
     s.screenshot("settings")
-    s.wait()
+    Debug.showFPS = false
 
     -- Escape backs out one page, keeping focus on the button that opened it
     s.tap(KEY_MENU)
@@ -70,9 +98,7 @@ return function(s)
     s.expect(focusedLabel() == "Controls", "hovering a button focuses it")
     s.tap(MOUSE_PRIMARY)
     s.expect(pageTitle() == "Controls", "clicking Controls opens the Controls page")
-    s.wait()
     s.screenshot("controls")
-    s.wait()
 
     -- mouse: drag the volume slider to full
     s.tap(KEY_MENU)
@@ -98,7 +124,6 @@ return function(s)
     s.press(MOUSE_PRIMARY)
     s.wait()
     s.screenshot("resume-pressed")
-    s.wait()
     s.expect(isMenuOpen(), "a button waits for the click's release")
     s.release(MOUSE_PRIMARY)
     s.expect(not isMenuOpen(), "clicking Resume closes the menu")
@@ -107,5 +132,10 @@ return function(s)
         "menu clicks never reach the player"
     )
 
-    Debug.showFPS = false
+    hudDrawn = false
+    s.tap(KEY_EDITOR)
+    s.expect(GStateStack:isTop(EditorState.STATE_NAME), "Tab opens EditorState over PlayState")
+    s.screenshot("editor-over-play")
+    s.expect(not hudDrawn, "gameplay HUD does not draw underneath EditorState")
+    realm.hanok.drawHud = drawHud
 end

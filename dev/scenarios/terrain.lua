@@ -4,26 +4,6 @@
 ---height-aware dual-grid terrain paint (ground + elevated + underlay + multi-layer),
 ---wall-face picking (`P`), Editor Paint Tool (`5`) drag-stroke/undo/redo, and terrain save/reload parity.
 
-local function renderRealmToImageData(realm)
-    local w, h = View.getWidth(), View.getHeight()
-    local canvas = love.graphics.newCanvas(w, h)
-    love.graphics.push("all")
-    love.graphics.setCanvas(canvas)
-    realm:draw()
-    love.graphics.pop()
-    local data = canvas:newImageData()
-    canvas:release()
-    return data
-end
-
-local function worldToCanvasPixel(wx, wy)
-    -- Offscreen canvas created via `newCanvas(w, h)` has `dpiscale = 1`.
-    local offsetX, offsetY, invScale = Lens.getShaderTransform()
-    local dpi = love.graphics.getDPIScale()
-    local camScale = 1 / (invScale * dpi)
-    return math.floor((wx - offsetX) * camScale), math.floor((wy - offsetY) * camScale)
-end
-
 local function buildPolishMapDef()
     return {
         version = 1,
@@ -93,16 +73,6 @@ end
 return function(s)
     local realm = s.realm()
     local player = s.player()
-
-    local function placeAtHeight(vessel, x, y, elevation)
-        s.place(vessel, x, y)
-        vessel.elevation = elevation or 0
-        vessel.z = 0
-        vessel.vz = 0
-        vessel.isAirborne = false
-        Height.wake(vessel)
-        Height.updateFooting(vessel, realm.mapQuery)
-    end
 
     local mapData = MapData.new(buildPolishMapDef(), "terrain-test")
     realm:replaceMapData(mapData, { markClean = true })
@@ -231,17 +201,15 @@ return function(s)
     s.expect(airPaintCount == 0, "unsupported elevated terrain vertex over empty air emitted 0 tiles")
 
     -- Capture showcase overview screenshots of concave corners, cap grouping, dirt paths, L-wrap & stepped cliffs
-    placeAtHeight(player, 112, 168, 0)
+    s.place(player, 112, 168, 0)
     Lens.panTo(116, 108, mapData)
     s.wait(2)
     s.screenshot("overview-concave-and-terrain")
-    s.wait()
 
-    placeAtHeight(player, 240, 212, 0)
+    s.place(player, 240, 212, 0)
     Lens.panTo(268, 108, mapData)
     s.wait(2)
     s.screenshot("lwrap-and-stepped-cliffs")
-    s.wait()
 
     -- 6. GPU SurfaceMask shadow clipping pixel check at south cliff edge of cross plateau (col 6, row 8, apex 4)
     -- South cap edge of row 8 at apex 4 is visual Y = 8*16 - 32 = 96.
@@ -250,26 +218,25 @@ return function(s)
     local edgeX, edgeY = 88, 126
 
     -- Baseline render with player out of the way
-    placeAtHeight(player, 32, 224, 0)
+    s.place(player, 32, 224, 0)
     Lens.panTo(edgeX, edgeY - 32, mapData)
     s.wait(2)
-    local baselineImg = renderRealmToImageData(realm)
+    local baselineImg = s.captureRealm()
 
     -- Render with player standing on the south ledge of apex 4
-    placeAtHeight(player, edgeX, edgeY, 4 * TILE_Z)
+    s.place(player, edgeX, edgeY, 4 * TILE_Z)
     Lens.panTo(edgeX, edgeY - 32, mapData)
     s.wait(2)
     s.screenshot("ledge-shadow-masked")
-    s.wait()
 
-    local maskedImg = renderRealmToImageData(realm)
+    local maskedImg = s.captureRealm()
     realm.tileRenderer:setShadowMaskEnabled(false)
-    local unmaskedImg = renderRealmToImageData(realm)
+    local unmaskedImg = s.captureRealm()
     realm.tileRenderer:setShadowMaskEnabled(true)
 
     -- Sample on cliff wall 2px below south cap edge (visual Y = 98) and on cap 2px above (visual Y = 94)
-    local wallSx, wallSy = worldToCanvasPixel(edgeX, 98)
-    local capSx, capSy = worldToCanvasPixel(edgeX, 94)
+    local wallSx, wallSy = s.worldToPixel(edgeX, 98)
+    local capSx, capSy = s.worldToPixel(edgeX, 94)
 
     local br, bg, bb = baselineImg:getPixel(wallSx, wallSy)
     local mr, mg, mb = maskedImg:getPixel(wallSx, wallSy)
@@ -352,7 +319,6 @@ return function(s)
     s.aim(80, 208)
     s.wait(2)
     s.screenshot("editor-terrain-preview")
-    s.wait()
 
     local collider, query = realm.blockColliders[1], realm.mapQuery
     -- Drag-paint 3 ground vertices (vx=6..8, vy=14) in one coalesced stroke

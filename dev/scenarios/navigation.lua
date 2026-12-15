@@ -4,25 +4,6 @@
 ---with zero leak underneath the bridge, lazy NavGraph building + NPC chasing up 8px stairs and across a
 ---bridge then returning home down the stairs, unreachable-cliff give-up, and pairwise occlusion `coverTile` veto.
 
-local function renderRealmToImageData(realm)
-    local w, h = View.getWidth(), View.getHeight()
-    local canvas = love.graphics.newCanvas(w, h)
-    love.graphics.push("all")
-    love.graphics.setCanvas(canvas)
-    realm:draw()
-    love.graphics.pop()
-    local data = canvas:newImageData()
-    canvas:release()
-    return data
-end
-
-local function worldToCanvasPixel(wx, wy)
-    local offsetX, offsetY, invScale = Lens.getShaderTransform()
-    local dpi = love.graphics.getDPIScale()
-    local camScale = 1 / (invScale * dpi)
-    return math.floor((wx - offsetX) * camScale), math.floor((wy - offsetY) * camScale)
-end
-
 local function findEntryIndex(entries, count, pred)
     for i = 1, count do
         if pred(entries[i]) then
@@ -87,16 +68,6 @@ return function(s)
     local realm = s.realm()
     local player = s.player()
 
-    local function placeAtHeight(vessel, x, y, elevation)
-        s.place(vessel, x, y)
-        vessel.elevation = elevation or 0
-        vessel.z = 0
-        vessel.vz = 0
-        vessel.isAirborne = false
-        Height.wake(vessel)
-        Height.updateFooting(vessel, realm.mapQuery)
-    end
-
     local mapData = MapData.new(buildNavigationMapDef(), "navigation-test")
     realm:replaceMapData(mapData, { markClean = true })
     s.wait(2)
@@ -125,8 +96,8 @@ return function(s)
     -- 2. Simultaneous actor UNDER bridge (elev=0) and actor ON bridge deck (elev=32)
     -- First verify at identical ground (136, 96) that surfaceOnly never pulls the under-bridge actor up.
     local underNpc = s.spawn("pointNinjaMageBlack", { x = 136, y = 96, ai = false })
-    placeAtHeight(underNpc, 136, 96, 0)
-    placeAtHeight(player, 136, 96, 32)
+    s.place(underNpc, 136, 96, 0)
+    s.place(player, 136, 96, 32)
     Lens.panTo(136, 96, mapData)
     s.wait(3)
 
@@ -140,7 +111,7 @@ return function(s)
     )
 
     -- Move underNpc to (136, 82, elev=0) so its sprite visually tucks right underneath the bridge deck at y=48..80
-    placeAtHeight(underNpc, 136, 82, 0)
+    s.place(underNpc, 136, 82, 0)
     s.wait(2)
 
     local entries, count = realm.tileRenderer:getMergedEntries()
@@ -173,14 +144,13 @@ return function(s)
         )
     )
     s.screenshot("bridge-over-and-under")
-    s.wait()
 
     underNpc:markForRemoval()
     s.wait(2)
 
     -- 3. Thin-surface ceiling clamp: jumping underneath the bridge clamps against underside (32 - 4 - player.zHeight)
     local expectedClampZ = 32 - 4 - (player.zHeight or player.height or 16)
-    placeAtHeight(player, 136, 96, 0)
+    s.place(player, 136, 96, 0)
     Lens.panTo(136, 96, mapData)
     s.wait(2)
     s.tap(KEY_JUMP)
@@ -206,7 +176,7 @@ return function(s)
     )
 
     -- 4. Walk seamlessly from left plateau across horizontal bridge onto right plateau at constant elev=32
-    placeAtHeight(player, 100, 96, 32)
+    s.place(player, 100, 96, 32)
     Lens.panTo(136, 80, mapData)
     s.wait(2)
     local droppedDuringCrossing = false
@@ -235,25 +205,23 @@ return function(s)
     -- 5. Overhang drop-shadow projection pixel verification at the south edge of the horizontal bridge
     -- Bridge south edge is y=112 (elev=32 -> visual Y=80). Ground directly below is y=112..118 (visual Y=112..118).
     -- Player at (136, 110, elev=32): shadow center ground=(136, 113) -> hangs off south edge of bridge onto ground!
-    placeAtHeight(player, 32, 224, 0)
+    s.place(player, 32, 224, 0)
     s.wait(2)
     Lens.panTo(136, 96, mapData)
-    local baselineImg = renderRealmToImageData(realm)
+    local baselineImg = s.captureRealm()
 
-    placeAtHeight(player, 136, 110, 32)
+    s.place(player, 136, 110, 32)
     s.wait(2)
     Lens.panTo(136, 96, mapData)
     s.screenshot("bridge-overhang-shadow")
-    s.wait()
-    Lens.panTo(136, 96, mapData)
-    local maskedImg = renderRealmToImageData(realm)
+    local maskedImg = s.captureRealm()
 
     -- (a) Primary shadow on bridge deck at (136, 110 - 32 = 78)
-    local deckSx, deckSy = worldToCanvasPixel(136, 78)
+    local deckSx, deckSy = s.worldToPixel(136, 78)
     -- (b) Projected drop shadow on ground south of bridge at (136, 114)
-    local groundProjSx, groundProjSy = worldToCanvasPixel(136, 114)
+    local groundProjSx, groundProjSy = s.worldToPixel(136, 114)
     -- (c) Ground underneath the solid bridge deck at (136, 110) -> casterPos (136, 78) is ON deck, so must NOT leak!
-    local underLeakSx, underLeakSy = worldToCanvasPixel(136, 110)
+    local underLeakSx, underLeakSy = s.worldToPixel(136, 110)
 
     local function pixelDiff(imgA, imgB, sx, sy)
         local r1, g1, b1 = imgA:getPixel(sx, sy)
@@ -282,8 +250,8 @@ return function(s)
     -- Chaser on ground at (120, 148, elev=0) right beside the clay stairs (cols 6..7, rows 9..11);
     -- player on left plateau at (104, 120, elev=32) -> distance 32.2px <= shipped detectionRadius (40).
     local chaser = s.spawn("pointCamoRed", { x = 120, y = 148, ai = true })
-    placeAtHeight(chaser, 120, 148, 0)
-    placeAtHeight(player, 104, 120, 32)
+    s.place(chaser, 120, 148, 0)
+    s.place(player, 104, 120, 32)
     Lens.panTo(136, 112, mapData)
     s.wait(2)
 
@@ -319,15 +287,15 @@ return function(s)
     )
 
     -- Lead the shipped chaser east across the wooden bridge onto the right plateau (staying within 40px aggro).
-    placeAtHeight(player, 118, 96, 32)
+    s.place(player, 118, 96, 32)
     s.waitUntil(function()
         return chaser.x >= 104 and chaser.y <= 106
     end, 90)
-    placeAtHeight(player, 144, 96, 32)
+    s.place(player, 144, 96, 32)
     s.waitUntil(function()
         return chaser.x >= 132
     end, 90)
-    placeAtHeight(player, 174, 96, 32)
+    s.place(player, 174, 96, 32)
     local crossedOntoRightPlateau = s.waitUntil(function()
         return chaser.elevation == 32 and chaser.x >= 162
     end, 120)
@@ -341,13 +309,12 @@ return function(s)
         )
     )
     s.screenshot("npc-crossed-stairs-and-bridge")
-    s.wait()
 
     -- 6b. Plateau-gap drop-off safety: NPC on north side of left plateau chasing player on north side of right plateau
     --     (same elevation=32 across the canyon gap) must route via the bridge instead of walking off the cliff.
     local directAcrossGap = chaser:hasDirectGroundPathTo(184, 72, player.collider.body, 32)
-    placeAtHeight(chaser, 100, 72, 32)
-    placeAtHeight(player, 168, 72, 32)
+    s.place(chaser, 100, 72, 32)
+    s.place(player, 168, 72, 32)
     local gapBlocked = not chaser:hasDirectGroundPathTo(player.x, player.y, player.collider.body, player.elevation)
     s.expect(
         gapBlocked,
@@ -383,7 +350,7 @@ return function(s)
     local isolatedPath = realm.navGraph:findPath(chaser.x, chaser.y, chaser.elevation, 296, 80, 32)
     s.expect(isolatedPath == nil, "NavGraph reports isolated stone plateau as unreachable")
 
-    placeAtHeight(player, 296, 80, 32)
+    s.place(player, 296, 80, 32)
     Lens.panTo(136, 128, mapData)
     local returnedHome = s.waitUntil(function()
         return chaser.elevation == 0 and chaser.stateMachine.currentState.stateName == NpcWanderState.STATE_NAME
@@ -404,8 +371,8 @@ return function(s)
     stranded.ai.homeX = 296
     stranded.ai.homeY = 80
     stranded.ai.homeElevation = 32
-    placeAtHeight(stranded, 296, 120, 0)
-    placeAtHeight(player, 32, 224, 0)
+    s.place(stranded, 296, 120, 0)
+    s.place(player, 32, 224, 0)
     stranded:changeState(NpcReturnState.STATE_NAME)
     local settledAtNewHome = s.waitUntil(function()
         return stranded.stateMachine.currentState.stateName == NpcWanderState.STATE_NAME
@@ -425,9 +392,9 @@ return function(s)
     -- 8. Pairwise dynamic occlusion with `coverTile` veto beside west edge of left plateau (x=32, col 3)
     local behindCliffNpc = s.spawn("pointNinjaMageBlack", { x = 30, y = 96, ai = false })
     local clearNpc = s.spawn("pointNinjaMageBlack", { x = 22, y = 92, ai = false })
-    placeAtHeight(behindCliffNpc, 30, 96, 0)
-    placeAtHeight(clearNpc, 22, 92, 0)
-    placeAtHeight(player, 22, 160, 0)
+    s.place(behindCliffNpc, 30, 96, 0)
+    s.place(clearNpc, 22, 92, 0)
+    s.place(player, 22, 160, 0)
     Lens.panTo(48, 96, mapData)
     s.wait(3)
 
@@ -447,7 +414,6 @@ return function(s)
         )
     )
     s.screenshot("pairwise-cover-veto")
-    s.wait()
 
     behindCliffNpc:markForRemoval()
     clearNpc:markForRemoval()

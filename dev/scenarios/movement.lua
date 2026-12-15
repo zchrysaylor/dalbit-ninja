@@ -82,7 +82,6 @@ return function(s)
     s.release(KEY_UP)
     s.wait(10)
     s.screenshot("on-plateau")
-    s.wait()
 
     s.press(KEY_DOWN)
     s.expect(

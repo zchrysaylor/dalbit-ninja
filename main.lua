@@ -2,32 +2,22 @@ love.graphics.setDefaultFilter("nearest", "nearest", 1)
 
 require("src.deps")
 
----Return the value following a command-line flag, if present.
+---Return a flag's value (separate or after `=`), an empty string for a trailing flag, or nil if absent.
 ---@param args string[]
 ---@param flag string
 ---@return string?
 local function getArgValue(args, flag)
+    local prefix = flag .. "="
     for i, value in ipairs(args) do
         if value == flag then
-            return args[i + 1]
+            return args[i + 1] or ""
+        end
+        if value:sub(1, #prefix) == prefix then
+            return value:sub(#prefix + 1)
         end
     end
 
     return nil
-end
-
----Return whether a command-line flag is present.
----@param args string[]
----@param flag string
----@return boolean
-local function hasFlag(args, flag)
-    for _, value in ipairs(args) do
-        if value == flag then
-            return true
-        end
-    end
-
-    return false
 end
 
 ---Initialize the window, state stack, or dev runners on startup.
@@ -37,16 +27,19 @@ function love.load(args)
     love.window.setTitle("Dalbit Ninja")
     GStateStack = StateStack.new()
 
-    if hasFlag(args, "--test") then
-        local filter = getArgValue(args, "--test")
-        require("dev.test").run(filter)
+    local filter = getArgValue(args, "--test")
+    if filter then
+        require("dev.test").run(filter ~= "" and filter or nil)
         return
     end
 
     local scenarioName = getArgValue(args, "--scenario")
     if scenarioName then
         -- dev-only scripted playtest; sets up its own window, seed, and update loop
-        require("dev.scenario").start(scenarioName)
+        require("dev.scenario").start(scenarioName, {
+            hz = getArgValue(args, "--hz"),
+            sheet = getArgValue(args, "--sheet") ~= nil,
+        })
         return
     end
 

@@ -10,18 +10,8 @@ return function(s)
     realm:loadMap("test-plateau")
     s.wait(2)
 
-    local function placeAtHeight(vessel, x, y, elevation)
-        s.place(vessel, x, y)
-        vessel.elevation = elevation or 0
-        vessel.z = 0
-        vessel.vz = 0
-        vessel.isAirborne = false
-        Height.wake(vessel)
-        realm:refreshVesselSupport(vessel)
-    end
-
     -- 1. Walking into the 32px main plateau cliff (y=128) is blocked
-    placeAtHeight(player, 104, 146, 0)
+    s.place(player, 104, 146, 0)
     Lens.snapTo(player, realm.mapQuery)
     s.wait(2)
     s.press(KEY_UP)
@@ -34,7 +24,7 @@ return function(s)
     )
 
     -- 2. Climbing the connected 8px clay stairs (cols 10..11 -> x=160, rows 11..9 -> y=176..128) onto main plateau (elev=32)
-    placeAtHeight(player, 160, 184, 0)
+    s.place(player, 160, 184, 0)
     Lens.snapTo(player, realm.mapQuery)
     s.wait(2)
     s.press(KEY_UP)
@@ -53,10 +43,9 @@ return function(s)
         )
     )
     s.screenshot("climbed-stairs")
-    s.wait()
 
     -- 3. Walking off the plateau cliff edge drops smoothly with no visual snap and lands at z=0
-    placeAtHeight(player, 104, 120, 32)
+    s.place(player, 104, 120, 32)
     Lens.snapTo(player, realm.mapQuery)
     s.wait(2)
 
@@ -73,7 +62,6 @@ return function(s)
             dropDrawDelta = math.abs(curDrawY - prevDrawY)
             s.release(KEY_DOWN)
             s.screenshot("mid-fall")
-            s.wait()
             break
         end
         prevDrawY = curDrawY
@@ -97,7 +85,7 @@ return function(s)
     )
 
     -- 3b. Walking off the east cliff edge (x=176) drops as soon as visual feet leave the rim (no floating past the edge)
-    placeAtHeight(player, 170, 104, 32)
+    s.place(player, 170, 104, 32)
     Lens.snapTo(player, realm.mapQuery)
     s.wait(2)
     local eastDropX = nil
@@ -108,7 +96,6 @@ return function(s)
             eastDropX = player.x
             s.release(KEY_RIGHT)
             s.screenshot("east-edge-drop")
-            s.wait()
             break
         end
     end
@@ -125,7 +112,7 @@ return function(s)
     end, 60)
 
     -- 4. 16px (2-step) ledge (cols 6..9, row 13 -> x=80..144, y=192..208) blocks walking, but Jump clears it
-    placeAtHeight(player, 112, 220, 0)
+    s.place(player, 112, 220, 0)
     Lens.snapTo(player, realm.mapQuery)
     s.wait(2)
     s.press(KEY_UP)
@@ -153,10 +140,9 @@ return function(s)
         string.format("jumping clears 16px ledge and lands on top (y=%.1f, elev=%.0f)", player.y, player.elevation)
     )
     s.screenshot("jumped-ledge")
-    s.wait()
 
     -- 5. Walk cleanly underneath the floating stone block (cols 15..18, rows 5..6 -> x=224..288, y=64..96, base=24px)
-    placeAtHeight(player, 256, 110, 0)
+    s.place(player, 256, 110, 0)
     Lens.snapTo(player, realm.mapQuery)
     s.wait(2)
     s.press(KEY_UP)
@@ -164,7 +150,6 @@ return function(s)
         return player.y < 82
     end, 60)
     s.screenshot("under-floating")
-    s.wait()
     local clearedNorth = s.waitUntil(function()
         return player.y < 56
     end, 60)
@@ -176,7 +161,7 @@ return function(s)
     )
 
     -- 6. Shuriken thrown from plateau (elev=32, worldZ=35) flies over ground into taller stone wall (x=304, base=24..top=40)
-    placeAtHeight(player, 160, 82, 32)
+    s.place(player, 160, 82, 32)
     Lens.snapTo(player, realm.mapQuery)
     s.wait(2)
     -- Aim east at world Y = 82 - 32 = 50 (unprojects back to 82 on the player's plane)
@@ -203,7 +188,6 @@ return function(s)
                 if not shotShuriken and proj.x > 210 and proj.x < 245 then
                     shotShuriken = true
                     s.screenshot("shuriken-over-ground")
-                    s.wait()
                 end
             end
         else
@@ -221,8 +205,8 @@ return function(s)
 
     -- 6b. Downhill shuriken from plateau (elev=32, set back from south rim y=128) hits a ground enemy (elev=0)
     local downhillTarget = s.spawn("pointCamoRed", { x = 120, y = 152, ai = false })
-    placeAtHeight(downhillTarget, 120, 152, 0)
-    placeAtHeight(player, 120, 114, 32)
+    s.place(downhillTarget, 120, 152, 0)
+    s.place(player, 120, 114, 32)
     Lens.panTo(120, 108, realm.mapQuery)
     s.wait(2)
 
@@ -249,7 +233,6 @@ return function(s)
         if not shotDownhillArc and dProj and not dProj:isRemoved() and dProj.y >= 136 then
             shotDownhillArc = true
             s.screenshot("downhill-shuriken-arc")
-            s.wait()
         end
         if #s.events(Events.REALM_HIT_LANDED) > downhillHitsBefore then
             downhillHitLanded = true
@@ -270,8 +253,8 @@ return function(s)
 
     -- 6b2. Close-range downhill throw: player right at the rim (y=124) hits an enemy hugging the cliff base (y=138)
     local closeTarget = s.spawn("pointCamoRed", { x = 120, y = 138, ai = false })
-    placeAtHeight(closeTarget, 120, 138, 0)
-    placeAtHeight(player, 120, 124, 32)
+    s.place(closeTarget, 120, 138, 0)
+    s.place(player, 120, 124, 32)
     Lens.panTo(120, 108, realm.mapQuery)
     s.wait(2)
     local closeHitsBefore = #s.events(Events.REALM_HIT_LANDED)
@@ -285,7 +268,7 @@ return function(s)
     s.wait(10)
 
     -- 6c. Downhill shuriken aimed at empty lower ground (92, 160 -> apex 0) arcs down and impacts near cursor
-    placeAtHeight(player, 120, 114, 32)
+    s.place(player, 120, 114, 32)
     Lens.snapTo(player, realm.mapQuery)
     s.wait(2)
     s.aim(92, 160)
@@ -313,14 +296,14 @@ return function(s)
 
     -- 6d. Ground shooter aiming uphill at an elevated plateau enemy stays flat and stops against the cliff wall
     local highEnemy = s.spawn("pointCamoRed", { x = 120, y = 108, ai = false })
-    placeAtHeight(highEnemy, 120, 108, 32)
-    placeAtHeight(player, 120, 160, 0)
+    s.place(highEnemy, 120, 108, 32)
+    s.place(player, 120, 160, 0)
     Lens.snapTo(player, realm.mapQuery)
     s.wait(2)
 
     local uphillHitsBefore = #s.events(Events.REALM_HIT_LANDED)
     -- Aim visually at highEnemy on the 32px plateau (120, 108 - 32 = 76)
-    s.aim(120, 76)
+    s.aimAt(highEnemy)
     s.tap(KEY_SECONDARY_ATTACK, 2)
     local uphillSpawned = s.waitUntil(function()
         return #realm.projectiles > 0
@@ -345,8 +328,8 @@ return function(s)
 
     -- 7. Melee swing across a 2-step (16px) height difference misses, while the same 12px distance at equal height hits
     local groundEnemy = s.spawn("pointCamoRed", { x = 112, y = 212, ai = false })
-    placeAtHeight(groundEnemy, 112, 212, 0)
-    placeAtHeight(player, 112, 200, 16)
+    s.place(groundEnemy, 112, 212, 0)
+    s.place(player, 112, 200, 16)
     Lens.snapTo(player, realm.mapQuery)
     s.wait(2)
 
@@ -364,7 +347,7 @@ return function(s)
     )
 
     -- Same-height control at the exact same 12px 2D separation
-    placeAtHeight(player, 112, 224, 0)
+    s.place(player, 112, 224, 0)
     s.wait(2)
     s.aim(112, 212)
     s.tap(MOUSE_PRIMARY, 2)
@@ -379,19 +362,19 @@ return function(s)
 
     -- 8. Interaction across heights is blocked even when overlapping in 2D, and succeeds at matching height
     local ledgeChest = s.spawnHusk("pointChest", { x = 112, y = 204 })
-    placeAtHeight(ledgeChest, 112, 204, 16)
+    s.place(ledgeChest, 112, 204, 16)
     s.wait(2)
     s.expect(not ledgeChest.opened, "test ledge chest starts closed")
 
     -- Ground player at y=212 facing up overlaps the chest in 2D (query center y=206, radius=8), blocked only by height
-    placeAtHeight(player, 112, 212, 0)
+    s.place(player, 112, 212, 0)
     player:setFacingFromVector(0, -1)
     s.tap(KEY_INTERACT, 2)
     s.wait(4)
     s.expect(not ledgeChest.opened, "ground player cannot interact with chest 16px above despite 2D overlap")
 
     -- Same-height control: player on the 16px ledge next to the chest opens it
-    placeAtHeight(player, 126, 204, 16)
+    s.place(player, 126, 204, 16)
     player:setFacingFromVector(-1, 0)
     s.tap(KEY_INTERACT, 2)
     s.wait(4)
@@ -401,8 +384,8 @@ return function(s)
 
     -- 9. Chasing NPC at cliff base gives up when player is up on the plateau
     local chaser = s.spawn("pointCamoRed", { x = 104, y = 152, ai = true })
-    placeAtHeight(chaser, 104, 152, 0)
-    placeAtHeight(player, 104, 136, 0)
+    s.place(chaser, 104, 152, 0)
+    s.place(player, 104, 136, 0)
     Lens.snapTo(player, realm.mapQuery)
     local startedChasing = s.waitUntil(function()
         return chaser.stateMachine.currentState.stateName == NpcChaseState.STATE_NAME
@@ -410,7 +393,7 @@ return function(s)
     s.expect(startedChasing, "NPC starts chasing player on same ground level")
 
     -- Move player onto the 32px plateau; NPC at cliff base should give up and stop chasing
-    placeAtHeight(player, 104, 104, 32)
+    s.place(player, 104, 104, 32)
     Lens.snapTo(player, realm.mapQuery)
     local gaveUp = s.waitUntil(function()
         local st = chaser.stateMachine.currentState.stateName
@@ -421,5 +404,4 @@ return function(s)
         string.format("NPC at cliff base gives up chase (state=%s)", chaser.stateMachine.currentState.stateName)
     )
     s.screenshot("npc-gives-up")
-    s.wait()
 end

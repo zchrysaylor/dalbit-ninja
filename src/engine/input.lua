@@ -151,18 +151,21 @@ local virtualDown = {}
 ---@type { x: number, y: number }?
 local virtualMouse = nil
 
+-- When false (scripted scenario runs), held queries and cursor reads ignore physical hardware.
+local hardwareInputEnabled = true
+
 ---Return whether a keyboard key is physically or virtually held down.
 ---@param key string
 ---@return boolean
 local function isKeyDown(key)
-    return virtualDown[key] == true or love.keyboard.isDown(key)
+    return virtualDown[key] == true or (hardwareInputEnabled and love.keyboard.isDown(key))
 end
 
 ---Return whether a mouse button is physically or virtually held down.
 ---@param button integer
 ---@return boolean
 local function isMouseDown(button)
-    return virtualDown[button] == true or love.mouse.isDown(button)
+    return virtualDown[button] == true or (hardwareInputEnabled and love.mouse.isDown(button))
 end
 
 ---Resolve a physical key or mouse button in the top state's context and dispatch it.
@@ -292,12 +295,22 @@ function input.setVirtualMousePosition(x, y)
     virtualMouse = x and { x = x, y = y } or nil
 end
 
+---Enable or disable physical keyboard/mouse polling (disabled by scripted dev scenarios).
+---@param enabled boolean
+---@return nil
+function input.setHardwareInputEnabled(enabled)
+    hardwareInputEnabled = enabled
+end
+
 ---Return the mouse cursor position in screen pixels.
 ---@return number screenX
 ---@return number screenY
 function input.getMousePosition()
     if virtualMouse then
         return virtualMouse.x, virtualMouse.y
+    end
+    if not hardwareInputEnabled then
+        return 0, 0
     end
 
     return love.mouse.getPosition()

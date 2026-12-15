@@ -65,13 +65,11 @@ return function(s)
     Lens.snapTo(player, realm.mapQuery)
     s.wait(2)
     s.screenshot("overview")
-    s.wait()
 
     s.place(player, 290, 96)
     Lens.snapTo(player, realm.mapQuery)
     s.wait(2)
     s.screenshot("edge-cases")
-    s.wait()
 
     -- Verify overhanging stone (rows 4..6, z=3..5) over clay base (rows 4..5, z=0..3) still emits
     -- the clay base's south wall at row 5 underneath the overhang.
@@ -92,9 +90,7 @@ return function(s)
     )
 
     -- 2. North of main plateau (cols 6..11 -> x=80..176, rows 5..8 -> y=64..128): hidden behind plateau
-    s.place(player, 104, 58)
-    player.elevation = 0
-    realm:refreshVesselSupport(player)
+    s.place(player, 104, 58, 0)
     Lens.snapTo(player, realm.mapQuery)
     s.wait(2)
     local playerNorthIdx = findMergedIndex("vessel", player)
@@ -108,12 +104,9 @@ return function(s)
         )
     )
     s.screenshot("north-behind")
-    s.wait()
 
     -- 3. West of main plateau: overlapping west edge draws behind col 6; clear of edge does not
-    s.place(player, 74, 96)
-    player.elevation = 0
-    realm:refreshVesselSupport(player)
+    s.place(player, 74, 96, 0)
     Lens.snapTo(player, realm.mapQuery)
     s.wait(2)
     local playerWestOverlapIdx = findMergedIndex("vessel", player)
@@ -127,7 +120,6 @@ return function(s)
         )
     )
     s.screenshot("west-beside")
-    s.wait()
 
     -- Step slightly west so the sprite clears the left edge of column 6 at x=80.
     s.place(player, 66, 96)
@@ -143,9 +135,7 @@ return function(s)
     )
 
     -- 4. East of main plateau (east edge x=176): overlapping east edge draws behind col 11
-    s.place(player, 182, 96)
-    player.elevation = 0
-    realm:refreshVesselSupport(player)
+    s.place(player, 182, 96, 0)
     Lens.snapTo(player, realm.mapQuery)
     s.wait(2)
     local playerEastIdx = findMergedIndex("vessel", player)
@@ -159,12 +149,9 @@ return function(s)
         )
     )
     s.screenshot("east-beside")
-    s.wait()
 
     -- 5. South of main plateau (south edge y=128): draws in front of plateau wall
-    s.place(player, 104, 134)
-    player.elevation = 0
-    realm:refreshVesselSupport(player)
+    s.place(player, 104, 134, 0)
     Lens.snapTo(player, realm.mapQuery)
     s.wait(2)
     local playerSouthIdx = findMergedIndex("vessel", player)
@@ -178,14 +165,10 @@ return function(s)
         )
     )
     s.screenshot("south-in-front")
-    s.wait()
 
     -- 6. Elevated actor standing ON main plateau: support bump puts both shadow and body above plateau tiles,
     --    and two Vessels on the plateau sort against each other by depthSortY (chest at y=112 vs player at y=106).
-    s.place(player, 132, 106)
-    player.elevation = 4 * TILE_Z
-    Height.wake(player)
-    realm:refreshVesselSupport(player)
+    s.place(player, 132, 106, 4 * TILE_Z)
     Lens.snapTo(player, realm.mapQuery)
     s.wait(2)
     local playerOnIdx = findMergedIndex("vessel", player)
@@ -232,13 +215,11 @@ return function(s)
         )
     )
     s.screenshot("on-plateau")
-    s.wait()
 
     -- Also capture debug sort inspector view once
     Debug.showColliders = true
     s.wait(2)
     s.screenshot("debug-inspector")
-    s.wait()
     Debug.showColliders = false
     s.wait(1)
 
@@ -248,20 +229,14 @@ return function(s)
     local function renderPixels(culling, batching)
         renderer:setCullingEnabled(culling)
         renderer:setBatchingEnabled(batching)
-        local canvas = love.graphics.newCanvas(View.getWidth(), View.getHeight())
-        local prevCanvas = love.graphics.getCanvas()
-        love.graphics.setCanvas(canvas)
-        realm:draw()
-        love.graphics.setCanvas(prevCanvas)
-        local pixels = canvas:newImageData():getString()
-        canvas:release()
+        local data = s.captureRealm()
+        local pixels = data:getString()
+        data:release()
         return pixels
     end
 
     -- Frame a scene with dynamic actors interleaved among multiple tilesets and off-screen tiles.
-    s.place(player, 104, 134)
-    player.elevation = 0
-    realm:refreshVesselSupport(player)
+    s.place(player, 104, 134, 0)
     Lens.snapTo(player, realm.mapQuery)
     s.wait(1)
 
@@ -319,9 +294,7 @@ return function(s)
         stickers = { { sprite = "flowers", x = 120, y = 120, apex = 1 } },
         spawns = { husks = { { id = "pointChest", x = 600, y = 112 } } },
     }))
-    s.place(player, 122, 120)
-    player.elevation = 8
-    Height.updateFooting(player, realm.mapQuery)
+    s.place(player, 122, 120, 8)
     Lens.snapTo(player, realm.mapQuery)
     s.wait(3)
     local floor, decal, cliff
@@ -344,7 +317,6 @@ return function(s)
     )
     s.expect(decal and floor < decal and decal < shadow, "stickers stay on the floor under the shadow")
     s.screenshot("adjacent-cliffs")
-    s.wait()
     local culled = renderPixels(true, true)
     s.expect(not findMergedIndex("vessel", realm.husks[1]), "offscreen chest skipped before sorting")
     local full = renderPixels(false, true)

@@ -11,22 +11,12 @@ return function(s)
     realm:loadMap("test-plateau")
     s.wait(2)
 
-    local function placeAtHeight(vessel, x, y, elevation)
-        s.place(vessel, x, y)
-        vessel.elevation = elevation or 0
-        vessel.z = 0
-        vessel.vz = 0
-        vessel.isAirborne = false
-        Height.wake(vessel)
-        realm:refreshVesselSupport(vessel)
-    end
-
     local function editor()
         return GStateStack:peek() --[[@as EditorState]]
     end
 
     -- 1. Open EditorState over PlayState and verify world pauses
-    placeAtHeight(player, 128, 168, 0)
+    s.place(player, 128, 168, 0)
     Lens.snapTo(player, realm.mapQuery)
     s.wait(2)
 
@@ -73,7 +63,6 @@ return function(s)
         "block place preview targets expected cell (4, 13)"
     )
     s.screenshot("block-preview")
-    s.wait()
 
     s.tap(MOUSE_PRIMARY, 2)
     s.wait(2)
@@ -87,7 +76,6 @@ return function(s)
         )
     )
     s.screenshot("block-placed")
-    s.wait()
 
     -- Verify removing at a higher workApex (e.g. apex=6) does NOT delete a lower 2-tall block below it
     editor().workApex = 6
@@ -115,7 +103,6 @@ return function(s)
         "erase mode previews exact [0, 2) removal volume on hover before clicking"
     )
     s.screenshot("remove-preview")
-    s.wait()
 
     -- Left-click in erase mode removes the previewed block and clears deep-compare dirty state
     s.tap(MOUSE_PRIMARY, 2)
@@ -167,7 +154,7 @@ return function(s)
     s.wait(2)
 
     -- 5. Placing a block on top of a standing actor lifts the actor onto the block
-    placeAtHeight(player, 56, 200, 0)
+    s.place(player, 56, 200, 0)
     editor().camX, editor().camY = Lens.panTo(88, 176, realm.mapQuery)
     s.aim(56, 200)
     s.wait(1)
@@ -182,7 +169,6 @@ return function(s)
         )
     )
     s.screenshot("actor-lifted")
-    s.wait()
 
     -- 6. Removing the block under a standing actor starts its fall on resume
     s.aim(56, 200)
@@ -201,7 +187,6 @@ return function(s)
     s.tap(KEY_EDITOR)
     s.wait(4)
     s.screenshot("actor-falling")
-    s.wait()
     local landed = s.waitUntil(function()
         return player.z == 0 and not player.isAirborne
     end, 60)
@@ -214,7 +199,7 @@ return function(s)
     s.wait(1)
 
     -- Feet clear the step, but a full collider rebuild here used to lift the player.
-    placeAtHeight(player, 232, 178, 0)
+    s.place(player, 232, 178, 0)
     local collider = realm.blockColliders[1]
     local stickerCountBefore = #realm.mapData.stickers
     s.tap("2")
@@ -248,7 +233,6 @@ return function(s)
         )
     )
     s.screenshot("ghost-spawn")
-    s.wait()
 
     local huskCountBefore = #realm.husks
     local huskSpawnCountBefore = #realm.mapData.spawns.husks

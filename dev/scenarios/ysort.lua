@@ -49,7 +49,6 @@ return function(s)
     )
     s.expect(isDrawnBefore(plant, player), "player south of pot draws in front of the plant")
     s.screenshot("south-in-front")
-    s.wait()
 
     -- 2. Canopy does not block walking closely behind (north of) the pot, and player draws behind it
     local behindY = anchorY - 14
@@ -64,7 +63,6 @@ return function(s)
     s.expect(reachedCenter, string.format("player walks freely behind the plant's leaves (player.x=%.1f)", player.x))
     s.expect(isDrawnBefore(player, plant), "player north of pot draws behind the plant")
     s.screenshot("north-behind")
-    s.wait()
 
     -- 3. Exact-Y tie with a moving player stays deterministic across frames
     local playerTieY = anchorY - player.sortOffsetY
@@ -111,7 +109,6 @@ return function(s)
     end
     s.expect(stableOverlapOrder, "exact-Y overlap keeps deterministic drawId order across 10 frames")
     s.screenshot("exact-y-tie")
-    s.wait()
 
     -- 5. Overhang sorting: player stepping into a doorway draws in front of the interior base
     --    and underneath the foreground arch overhang.
@@ -141,7 +138,6 @@ return function(s)
         "player stepping into tent doorway draws in front of interior base and under arch overhang"
     )
     s.screenshot("tent-under-arch")
-    s.wait()
 
     -- Tent owns its front doorway post colliders, blocking entry through the front flaps
     s.place(player, tentAnchorX - 16, tentAnchorY + 12)

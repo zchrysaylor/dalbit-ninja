@@ -1,14 +1,36 @@
 -- Keep LuaJIT FFI callbacks anchored for the lifetime of the process so GC never frees them.
 local pinnedCallbacks = {}
 
----Return whether the current process should launch without stealing desktop focus (macOS agent runs).
+local AGENT_ENV_VARS = {
+    "PI_CODING_AGENT",
+    "CLAUDECODE",
+    "CODEX_CI",
+    "T3CODE_THREAD_ID",
+    "T3_ACP_MCP_ENDPOINT",
+    "ANTIGRAVITY_AGENT",
+    "ANTIGRAVITY_CONVERSATION_ID",
+    "ANTIGRAVITY_TRAJECTORY_ID",
+}
+
+---Return whether the current process should launch without stealing desktop focus (macOS agent/scripted runs).
 ---@return boolean
 local function shouldSuppressFocus()
     local override = os.getenv("LOVE_NO_FOCUS")
     if override ~= nil and override ~= "" then
         return override ~= "0" and override ~= "false"
     end
-    return os.getenv("PI_CODING_AGENT") ~= nil or os.getenv("CLAUDECODE") ~= nil or os.getenv("CODEX_CI") ~= nil
+    for _, value in ipairs(arg or {}) do
+        local flag = value:match("^[^=]+")
+        if flag == "--scenario" or flag == "--test" then
+            return true
+        end
+    end
+    for _, name in ipairs(AGENT_ENV_VARS) do
+        if os.getenv(name) ~= nil then
+            return true
+        end
+    end
+    return false
 end
 
 ---Prevent SDL2/Cocoa from activating LÖVE or ordering its window on-screen on macOS.

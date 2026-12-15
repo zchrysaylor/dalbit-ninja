@@ -8,7 +8,6 @@ return function(s)
     local function snap(name)
         s.wait(2)
         s.screenshot(name)
-        s.wait()
     end
     local function walkTo(x)
         local key = player.x < x and KEY_RIGHT or KEY_LEFT
