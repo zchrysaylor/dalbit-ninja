@@ -152,8 +152,8 @@ local function bay(self, room, index)
         local pads = {}
         for row, group in ipairs(Flight.skinGroups) do
             self:stamp(0, row * 3, 1, 104 + row, 12)
-            for slot, id in ipairs(group) do
-                local x = 6 + (slot - 0.5) * 180 / #group
+            for slot, id in ipairs(group.ids) do
+                local x = 6 + (slot - 0.5) * 180 / #group.ids
                 pads[id] = { x = self.x + x, y = self.y + 62 + (row - 1) * 43 }
             end
         end

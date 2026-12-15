@@ -37,15 +37,21 @@ Flight.skins = {
     { name = "Giwa Hanok", detail = "Paper doors beneath dark roof tiles." },
 }
 
--- The selector and display hall share an order independent of the sheets.
+---@class SkinGroup
+---@field name string Display tab title.
+---@field ids integer[] Ordered disguise IDs belonging to this tab.
+
+-- The selector tabs (left to right) and display hall shelves share this order independent of the sheets.
 local GIWA_HANOK = 11
+---@type SkinGroup[]
 Flight.skinGroups = {
-    { name = "Playful", 1, 2, 3, 4, 5 },
-    { name = "Traditional", GIWA_HANOK, 6, 7, 8, 9, 10 },
+    { name = "Traditional", ids = { GIWA_HANOK, 6, 7, 8, 9, 10 } },
+    { name = "Playful", ids = { 1, 2, 3, 4, 5 } },
 }
-for group, ids in ipairs(Flight.skinGroups) do
-    for slot, id in ipairs(ids) do
-        Flight.skins[id].group, Flight.skins[id].slot = group, slot
+for group, spec in ipairs(Flight.skinGroups) do
+    for slot, id in ipairs(spec.ids) do
+        Flight.skins[id].group = group
+        Flight.skins[id].slot = slot
     end
 end
 

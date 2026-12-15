@@ -344,6 +344,26 @@ for _, path in ipairs(srcFiles) do
     end
 end
 
+-- 4b. Keep static require("...") calls at the top of dev/ modules too (before function definitions)
+for _, path in ipairs(devFiles) do
+    local content = assert(readFile(path))
+    local lines = splitLines(content)
+    local seenFunction = false
+    for i, rawLine in ipairs(lines) do
+        local code = stripComment(rawLine)
+        if seenFunction and code:match("%f[%w_]require%s*%(%s*\"[^\"]+\"%s*%)") then
+            fail(path, i, "Move require() calls to the top of the file (before function definitions)")
+        end
+        if
+            code:match("^%s*local%s+function%s+")
+            or code:match("^%s*function%s+")
+            or code:match("%f[%w_]function%s*%(")
+        then
+            seenFunction = true
+        end
+    end
+end
+
 -- 5. Cross-file LuaLS check: child class must not repeat identical inherited @field
 for childName, parentName in pairs(classParents) do
     local childFields = classFields[childName] or {}

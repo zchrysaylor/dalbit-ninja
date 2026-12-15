@@ -46,6 +46,11 @@ local function refreshSurveyFeed(self)
     end
 end
 
+local function setSkinGroup(self, group)
+    local ids = Flight.skinGroups[wrap(group, #Flight.skinGroups)].ids
+    self.focus = ids[math.min(Flight.skins[self.focus].slot, #ids)]
+end
+
 ---Switch the active instrument panel `mode` and initial `focus` slot.
 ---@param mode string
 ---@param focus? integer
@@ -173,14 +178,6 @@ function HanokState:select()
     end
 end
 
----Switch disguise group tab while keeping the same slot, clamping on the shorter page.
----@param group integer
----@return nil
-function HanokState:skinGroup(group)
-    local ids = Flight.skinGroups[wrap(group, #Flight.skinGroups)]
-    self.focus = ids[math.min(Flight.skins[self.focus].slot, #ids)]
-end
-
 ---Move panel focus by `(dx, dy)` according to the active mode's grid topology.
 ---@param dx integer
 ---@param dy integer
@@ -196,12 +193,12 @@ function HanokState:move(dx, dy)
     elseif mode == "skins" then
         local skin = Flight.skins[id]
         if dx ~= 0 then
-            self:skinGroup(skin.group + dx)
+            setSkinGroup(self, skin.group + dx)
         else
-            local ids = Flight.skinGroups[skin.group]
+            local ids = Flight.skinGroups[skin.group].ids
             local slot = skin.slot + dy
             if not ids[slot] then
-                ids = Flight.skinGroups[wrap(skin.group + dy, #Flight.skinGroups)]
+                ids = Flight.skinGroups[wrap(skin.group + dy, #Flight.skinGroups)].ids
                 slot = dy > 0 and 1 or #ids
             end
             self.focus = ids[slot]
@@ -264,7 +261,7 @@ function HanokState:handleInput(action, phase)
         elseif id == 0 then
             self:back()
         elseif self.mode == "skins" and id < 0 then
-            self:skinGroup(-id)
+            setSkinGroup(self, -id)
         elseif self.mode == "survey" then
             self:move(id == -1 and -1 or 1, 0)
         elseif self.mode == "annexes" and dy then

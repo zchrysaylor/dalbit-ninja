@@ -10,7 +10,8 @@ local view = {}
 local W = 208
 local H = 136
 local frame, controls, seals, rings, stand, crests
-local skins, skinPages = {}, {}
+local skins = {}
+local skinPages = {}
 local pages = {}
 
 local function sheetFrames(key, w, h)
@@ -98,12 +99,13 @@ local layouts = {
 }
 layouts.primary[7] = { 10, 95, 188, 14 }
 layouts.loft[9] = { 10, 96, 188, 16 }
+local skinTabBoxes = {
+    { 67, 6, 65, 15 },
+    { 134, 6, 48, 15 },
+}
 for i, group in ipairs(Flight.skinGroups) do
-    local step = math.floor(80 / #group)
-    local page = grid(#group, 1, 84, 24, 112, step - 1, 0, step)
-    page[-1] = { 134, 6, 48, 15 }
-    page[-2] = { 67, 6, 65, 15 }
-    skinPages[i] = page
+    local step = math.floor(80 / #group.ids)
+    skinPages[i] = grid(#group.ids, 1, 84, 24, 112, step - 1, 0, step)
 end
 for i, site in ipairs(Flight.sites) do
     layouts.map[i] = { site.u - 4, site.v + 11, 24, 22 }
@@ -141,10 +143,11 @@ function view.hit(s, sx, sy)
     local items = boxes(s)
     local group = s.mode == "skins" and Flight.skinGroups[Flight.skins[s.focus].group]
     for id = group and -#Flight.skinGroups or 0, #items do
-        local bx, by, bw, bh = unpack(id == 0 and dismiss or items[id])
+        local box = id < 0 and skinTabBoxes[-id] or id == 0 and dismiss or items[id]
+        local bx, by, bw, bh = unpack(box)
         if u >= bx and u < bx + bw and v >= by and v < by + bh then
             if group and id > 0 then
-                return group[id]
+                return group.ids[id]
             end
             if id > 0 and s.mode == "annexes" then
                 return id, v < by + bh / 2 and -1 or 1
@@ -339,7 +342,7 @@ function pages.skins(s, c)
     label("Disguises", 11, 11, c.instrumentGold)
     local group = Flight.skins[s.focus].group
     for i, tab in ipairs(Flight.skinGroups) do
-        local x, y, w, h = unpack(skinPages[group][-i])
+        local x, y, w, h = unpack(skinTabBoxes[i])
         local active = i == group
         rect(x, y, w, h, active and c.instrumentFace or c.textShadow)
         rect(x, y + h - 1, w, 1, active and c.instrumentGold or c.instrumentInk)
@@ -351,7 +354,7 @@ function pages.skins(s, c)
     image("hanok-garden", 10, 24)
     image("hanok-disguises", skins[s.focus][pose], 21, 30)
     label(s.focus == s.flight.skin and "In use" or "Preview", 10, 91, c.instrumentGlow, 70)
-    for _, i in ipairs(Flight.skinGroups[group]) do
+    for _, i in ipairs(Flight.skinGroups[group].ids) do
         local x, y, w, h, color = button(s, i)
         label(Flight.skins[i].name, x, y + math.floor((h - 6) / 2), color, w)
         if i == s.flight.skin then

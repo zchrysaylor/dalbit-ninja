@@ -98,15 +98,4 @@ return function(s)
     walkTo(Flight.sites[3].x + 25)
     s.wait(14)
     snap("09-giwa")
-
-    local interior = require("src.game.hanok.interior")
-    local function room(level, index, name)
-        realm:enterMap(interior.build(level, index))
-        s.wait(24)
-        snap(name)
-    end
-    room(3, 1, "10-sarangbang")
-    room(3, 2, "11-guest-room")
-    room(5, 1, "12-robe-hall")
-    room(interior.LOFT_LEVEL, 5, "13-costume-loft")
 end
