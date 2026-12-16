@@ -16,14 +16,14 @@ local FIELD_CAP_TEMPLATE = {
     capXcNE = { 5, 1 },
     capXcSW = { 4, 2 },
     capXcSE = { 5, 2 },
-    -- Fallback 1-wide / 1-tall slots until dedicated grass strip art is authored
-    capVN = { 2, 1 },
-    capVX = { 2, 2 },
-    capVS = { 2, 3 },
-    capHW = { 1, 1 },
-    capHX = { 2, 1 },
-    capHE = { 3, 1 },
-    capSolo = { 2, 1 },
+    -- Narrow cuts of the same grass edges and fringe.
+    capVN = { 7, 1 },
+    capVX = { 7, 2 },
+    capVS = { 7, 3 },
+    capHW = { 4, 3 },
+    capHX = { 5, 3 },
+    capHE = { 6, 3 },
+    capSolo = { 6, 1 },
 }
 
 local RELIEF_CAP_TEMPLATE = {
@@ -33,33 +33,75 @@ local RELIEF_CAP_TEMPLATE = {
     capW = { 2, 2 },
     capX = { 3, 2 },
     capE = { 4, 2 },
-    capSW = { 2, 2 },
-    capS = { 3, 2 },
-    capSE = { 4, 2 },
+    -- Front rims and narrow walls packed by TileAtlas.loadRelief.
+    capSW = { 14, 2 },
+    capS = { 15, 2 },
+    capSE = { 16, 2 },
     capXcNW = { 1, 4 },
     capXcNE = { 2, 4 },
     capXcSW = { 1, 5 },
     capXcSE = { 2, 5 },
     capVN = { 1, 1 },
     capVX = { 1, 2 },
-    capVS = { 1, 2 },
-    capHW = { 2, 1 },
-    capHX = { 3, 1 },
-    capHE = { 4, 1 },
-    capSolo = { 1, 1 },
+    capVS = { 13, 2 },
+    capHW = { 14, 1 },
+    capHX = { 15, 1 },
+    capHE = { 16, 1 },
+    capSolo = { 13, 1 },
 }
 
 local RELIEF_WALL_TEMPLATE = {
-    -- relief.png has no dedicated 1-wide tall wall with both outlines; col 10 is the closest placeholder.
-    wallV = { 10, 1 },
+    wallV = { 17, 1 },
     wallW = { 5, 1 },
     wallX = { 6, 1 },
     wallE = { 7, 1 },
-    wallVB = { 10, 2 },
+    wallVB = { 17, 2 },
     wallBW = { 5, 2 },
     wallBX = { 6, 2 },
     wallBE = { 7, 2 },
 }
+
+-- The four capXc tiles form a 2x2 square in both Ninja Adventure sheets.
+---@param x integer
+---@param y integer
+---@param wallTuck? integer
+---@return {wallTuck?: integer, seamRegions: table<string, integer[]>}
+local function capCuts(x, y, wallTuck)
+    return {
+        wallTuck = wallTuck,
+        seamRegions = {
+            turnNW = { x, y, 8, 8 },
+            turnNE = { x + 24, y, 8, 8 },
+            turnSW = { x, y + 24, 8, 8 },
+            turnSE = { x + 24, y + 24, 8, 8 },
+        },
+    }
+end
+
+-- Top-clipped wall slices tuck behind the 4px grass fringe at every step height
+-- (4px slice / clip 12 for even drops, 12px slice / clip 4 for odd drops).
+-- `wallInset` matches the normal wall face to back inset steps against taller cliffs.
+---@param y integer
+---@return {seamRegions: table<string, integer[]>}
+local function wallCuts(y)
+    return {
+        seamRegions = {
+            wallTV = { 256, y + 12, 16, 4 },
+            wallTW = { 64, y + 12, 16, 4 },
+            wallTX = { 80, y + 12, 16, 4 },
+            wallTE = { 96, y + 12, 16, 4 },
+            wallMV = { 256, y + 4, 16, 12 },
+            wallMW = { 64, y + 4, 16, 12 },
+            wallMX = { 80, y + 4, 16, 12 },
+            wallME = { 96, y + 4, 16, 12 },
+            wallMBV = { 256, y + 20, 16, 12 },
+            wallMBW = { 64, y + 20, 16, 12 },
+            wallMBX = { 80, y + 20, 16, 12 },
+            wallMBE = { 96, y + 20, 16, 12 },
+            wallInset = { 80, y, 8, 8 },
+        },
+    }
+end
 
 local DUAL_GRID_TERRAIN_TEMPLATE = {
     groundSE = { 1, 1 },
@@ -110,15 +152,14 @@ return {
     ---Ordered tileset registrations (registration order establishes `TileAtlasSet.order` tie-break rank).
     tilesets = {
         -- Grass caps from art/tiles/field.png (light grass: rows 4..6, dark grass: rows 7..9).
-        -- field.png leaves a 1px transparent bottom margin on its south edge, so `wallTuck = 1`
-        -- lets the cliff wall sit seamlessly behind the overhanging grass edge.
+        -- The 4px bottom grass fringe overhangs the wall shoulder just like clay/stone rims.
         {
             id = "cap.sod",
             artKey = "tiles-field",
             template = "fieldCap",
             colOffset = 0,
             rowOffset = 3,
-            opts = { wallTuck = 1 },
+            opts = capCuts(48, 48, 4),
         },
         {
             id = "cap.sodDark",
@@ -126,7 +167,7 @@ return {
             template = "fieldCap",
             colOffset = 0,
             rowOffset = 6,
-            opts = { wallTuck = 1 },
+            opts = capCuts(48, 96, 4),
         },
         -- Clay/tan plateau caps and cliff walls from art/tiles/relief.png
         {
@@ -135,6 +176,7 @@ return {
             template = "reliefCap",
             colOffset = 0,
             rowOffset = 5,
+            opts = capCuts(0, 128),
         },
         {
             id = "wall.clay",
@@ -142,6 +184,7 @@ return {
             template = "reliefWall",
             colOffset = 0,
             rowOffset = 6,
+            opts = wallCuts(96),
         },
         -- Snow/stone plateau caps and cliff walls from art/tiles/relief.png
         {
@@ -150,6 +193,7 @@ return {
             template = "reliefCap",
             colOffset = 0,
             rowOffset = 0,
+            opts = capCuts(0, 48),
         },
         {
             id = "wall.stone",
@@ -157,6 +201,7 @@ return {
             template = "reliefWall",
             colOffset = 0,
             rowOffset = 1,
+            opts = wallCuts(16),
         },
         -- Transparent surface detail decals from art/tiles/floor-detail.png
         {

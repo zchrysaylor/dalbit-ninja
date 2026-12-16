@@ -1,3 +1,5 @@
+local tileRules = require("src.tilemap.tileRules")
+
 ---@param t TestHarness
 return function(t)
     t.test("A jump clears two steps at every frame rate, never three", function()
@@ -141,6 +143,153 @@ return function(t)
             true,
             "airborne vessel at z=1 gets no grounded STEP_UP bonus against STEP_UP block"
         )
+    end)
+
+    t.test("Cliff caps compose all 47 shapes from the base tiles and corner cuts", function()
+        for _, material in ipairs(TileAtlas.listMaterials()) do
+            local set = TileAtlas.getTileset(TileAtlas.getMaterial(material.type, material.variant).capTileset)
+            local slots = {}
+            -- Eight surrounding cells give 256 layouts. Diagonals only matter
+            -- between connected sides, leaving 47 distinct silhouettes.
+            for mask = 0, 255 do
+                local function filled(i)
+                    return math.floor(mask / 2 ^ i) % 2 == 1
+                end
+                local cells = {
+                    { filled(0), filled(1), filled(2) },
+                    { filled(3), true, filled(4) },
+                    { filled(5), filled(6), filled(7) },
+                }
+                local id, cuts = tileRules.classifyCapTile(cells, set, 2, 2)
+                local x, y = set.quads[id]:getViewport()
+                local key = x .. "," .. y
+                for _, corner in ipairs(cuts) do
+                    local cx, cy = set.quads[corner.id]:getViewport()
+                    key = key .. "/" .. cx .. "," .. cy
+                end
+                slots[key] = true
+            end
+            t.eq(#Util.sortedKeys(slots), 47, set.id)
+        end
+    end)
+
+    t.test("Cliff faces back inset steps but leave flush ends and diagonals open", function()
+        local map = MapData.new({
+            version = 1,
+            width = 8,
+            height = 3,
+            blocks = {
+                { type = "stone", x = 2, y = 1, xSpan = 6, zSpan = 4 },
+                { type = "stone", x = 1, y = 2, zSpan = 2 }, -- diagonal only
+                { type = "clay", x = 4, y = 2, zSpan = 2 }, -- inset at both ends
+                { type = "sod", x = 7, y = 2, ySpan = 2, zSpan = 3 }, -- flush on the east
+            },
+        })
+        local seams = {}
+        for _, tile in ipairs(MapCompiler.compile(map).elevatedTiles) do
+            if tile.tileId == "wallInset" then
+                t.eq(tile.tileset, "wall.stone", "the higher wall supplies the backing")
+                seams[tile.x] = (seams[tile.x] or 0) + 1
+            end
+        end
+        t.eq(#Util.sortedKeys(seams), 3)
+        t.eq(seams[48], 1, "west clay corner")
+        t.eq(seams[56], 1, "east clay corner")
+        t.eq(seams[96], 1, "west grass corner backed while flush east edge stays open")
+    end)
+
+    t.test("joinWalls keeps continuous cliff sides next to inset steps", function()
+        local map = MapData.new({
+            version = 1,
+            width = 5,
+            height = 2,
+            blocks = {
+                { type = "stone", x = 1, y = 1, xSpan = 5, zSpan = 4 },
+                { type = "sod", x = 2, y = 2, xSpan = 3, zSpan = 2 },
+            },
+        })
+        local byCol = {}
+        for _, tile in ipairs(MapCompiler.compile(map).elevatedTiles) do
+            if tile.layer == "side" and tile.tileset == "wall.stone" and tile.y == 0 then
+                byCol[tile.x / 16 + 1] = tile.tileId
+            end
+        end
+        t.eq(byCol[1], "wallBW", "west stone face continues cleanly into the occluded wall")
+        t.eq(byCol[5], "wallBE", "east stone face continues cleanly into the occluded wall")
+    end)
+
+    t.test("Grass tucks 4px behind its front fringe at both full and half step heights", function()
+        for z = 1, 4 do
+            for _, span in ipairs({ 1, 3 }) do
+                local map = MapData.new({
+                    version = 1,
+                    width = span,
+                    height = 1,
+                    blocks = { { type = "sod", x = 1, y = 1, xSpan = span, zSpan = z } },
+                })
+                local topByCol = {}
+                for _, tile in ipairs(MapCompiler.compile(map).elevatedTiles) do
+                    if tile.layer == "side" then
+                        local quad = TileAtlas.getQuad(tile.tileset, tile.tileId)
+                        local _, _, _, h = quad:getViewport()
+                        t.eq(h, tile.height)
+                        local col = tile.x / 16 + 1
+                        topByCol[col] = math.min(topByCol[col] or 16, tile.y)
+                    end
+                end
+                for col = 1, span do
+                    t.eq(topByCol[col], 12 - z * TILE_Z, "wall starts 4px above the bottom of the grass cap")
+                end
+            end
+        end
+    end)
+
+    t.test("Grass inset steps back their interior top margin and U-shapes emit 8x8 topSeam corners", function()
+        local stepMap = MapData.new({
+            version = 1,
+            width = 5,
+            height = 2,
+            blocks = {
+                { type = "stone", x = 1, y = 1, xSpan = 5, zSpan = 4 },
+                { type = "sod", x = 2, y = 2, xSpan = 3, zSpan = 2 },
+            },
+        })
+        local midInsets = {}
+        for _, tile in ipairs(MapCompiler.compile(stepMap).elevatedTiles) do
+            if tile.tileId == "wallInset" and tile.x >= 32 and tile.x < 48 then
+                t.eq(tile.tileset, "wall.stone")
+                t.eq(tile.width, 8)
+                t.eq(tile.height, 8)
+                midInsets[tile.x] = tile.y
+            end
+        end
+        t.eq(midInsets[32], 0, "middle grass step backs west top half")
+        t.eq(midInsets[40], 0, "middle grass step backs east top half")
+
+        local uMap = MapData.new({
+            version = 1,
+            width = 4,
+            height = 3,
+            blocks = {
+                { type = "sod", x = 1, y = 1, xSpan = 1, ySpan = 3, zSpan = 2 },
+                { type = "sod", x = 2, y = 3, xSpan = 2, ySpan = 1, zSpan = 2 },
+                { type = "sod", x = 4, y = 1, xSpan = 1, ySpan = 3, zSpan = 2 },
+            },
+        })
+        local turns = {}
+        for _, tile in ipairs(MapCompiler.compile(uMap).elevatedTiles) do
+            if tile.layer == "topSeam" then
+                t.eq(tile.width, 8)
+                t.eq(tile.height, 8)
+                turns[tile.tileId] = { x = tile.x, y = tile.y }
+            end
+        end
+        t.ok(turns.turnNE ~= nil, "U-shape left corner emits turnNE")
+        t.eq(turns.turnNE.x, 8)
+        t.eq(turns.turnNE.y, 16)
+        t.ok(turns.turnNW ~= nil, "U-shape right corner emits turnNW")
+        t.eq(turns.turnNW.x, 48)
+        t.eq(turns.turnNW.y, 16)
     end)
 
     t.test("MapCompiler + MapQuery compute elevated block surfaces accurately", function()

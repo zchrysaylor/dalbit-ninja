@@ -93,7 +93,8 @@ end
 ---@param col integer
 ---@param row integer
 ---@param apex integer
----@return boolean
+---@return boolean covered
+---@return BlockLayer? layer The covering layer, for matching visible wall art.
 function mapGeometry.isCoveredAbove(mapData, col, row, apex)
     local cell = mapData:getCell(col, row)
     if not cell then
@@ -103,7 +104,7 @@ function mapGeometry.isCoveredAbove(mapData, col, row, apex)
     for i = 1, #layers do
         local layer = layers[i]
         if layer.bottom <= apex and layer.top > apex then
-            return true
+            return true, layer
         end
     end
     return false

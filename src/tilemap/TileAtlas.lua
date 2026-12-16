@@ -11,7 +11,7 @@ local tileAtlasDefs = require("src.tilemap.tileAtlasDefs")
 ---@field tileWidth integer Tile quad width in pixels.
 ---@field tileHeight integer Tile quad height in pixels.
 ---@field hasSouthLip boolean True when `capSW/capS/capSE/capVS` are transparent overhanging lips placed at `row + 1`.
----@field wallTuck integer Extra pixels to tuck the top wall row behind the south cap edge (e.g. 1 for caps with a 1px transparent bottom margin).
+---@field wallTuck integer Overlap behind a cap's front fringe in pixels (4 for grass, 0 for solid rims).
 ---@field isGrid? boolean When true, lazily resolves `"c<col>r<row>"` quads on demand against `image`.
 ---@field quads table<string, love.Quad> Semantic tile name -> quad.
 
@@ -42,6 +42,29 @@ local stickers = {}
 local terrainTypes = {}
 local nextTilesetOrder = 0
 local initialized = false
+
+---Ninja Adventure packs the front rim and a short wall into one tile.
+---Keep its exact colors and split them once so even an 8px step has a rim.
+---@return love.Image
+function tileAtlas.loadRelief()
+    local src = love.image.newImageData("art/tiles/relief.png")
+    local atlas = src:clone()
+    for _, y in ipairs({ 0, 80 }) do -- stone, clay
+        -- Empty columns 13..16: single, left, middle, right. Keep the top
+        -- outline for shallow strips and use the plain fill for deeper caps.
+        atlas:paste(src, 192, y, 0, y, 64, 8)
+        atlas:paste(src, 192, y + 8, 0, y + 29, 64, 8)
+        atlas:paste(src, 192, y + 16, 0, y + 21, 64, 16)
+
+        -- Column 17: both outside edges of the tall face and the single foot.
+        atlas:paste(src, 256, y + 16, 64, y + 16, 8, 28)
+        atlas:paste(src, 264, y + 16, 104, y + 16, 8, 28)
+        atlas:paste(src, 256, y + 44, 0, y + 44, 16, 4)
+        -- The tall left foot shares two stray pixels with the next row.
+        atlas:paste(src, 64, y + 47, 16, y + 47, 2, 1)
+    end
+    return love.graphics.newImage(atlas)
+end
 
 ---Shift every `{ col, row }` coordinate in `template` by `(colOffset, rowOffset)`.
 ---@param template table<string, integer[]>

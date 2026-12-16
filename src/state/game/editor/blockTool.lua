@@ -280,22 +280,31 @@ local function drawBlockPlacePreview(editor, target)
         if not inLookup(brushLookup, c, r + 1) then
             local hasLeft = inLookup(brushLookup, c - 1, r) and not inLookup(brushLookup, c - 1, r + 1)
             local hasRight = inLookup(brushLookup, c + 1, r) and not inLookup(brushLookup, c + 1, r + 1)
-            local wallRows = tileRules.computeWallMetrics(dropPx, tileH, inLookup(capLookup, c, r - 1), wallTuck)
+            local wallRows, clipTop = tileRules.computeWallMetrics(dropPx, tileH, wallTuck)
             local wallTopY = r * tileH - baseElev - wallRows * tileH
             for rowIdx = 0, wallRows - 1 do
                 local isBottom = (rowIdx == wallRows - 1)
-                local wallTile = tileRules.classifyWallTile(isBottom, hasLeft, hasRight)
+                local clip = rowIdx == 0 and clipTop or 0
+                local wallTile = tileRules.classifyWallTile(isBottom, hasLeft, hasRight, clip)
                 local quad = TileAtlas.getQuad(mat.wallTileset, wallTile)
-                love.graphics.draw(wallSet.image, quad, (c - 1) * tileW, wallTopY + rowIdx * tileH)
+                love.graphics.draw(wallSet.image, quad, (c - 1) * tileW, wallTopY + rowIdx * tileH + clip)
             end
         end
     end
 
     for i = 1, #target.placeCells do
         local c, r = target.placeCells[i].col, target.placeCells[i].row
-        local tileId = tileRules.classifyCapTile(capLookup, capSet, c, r)
+        local tileId, cuts = tileRules.classifyCapTile(capLookup, capSet, c, r)
         local quad = TileAtlas.getQuad(mat.capTileset, tileId)
-        love.graphics.draw(capSet.image, quad, (c - 1) * tileW, (r - 1) * tileH - elev)
+        local x, y = (c - 1) * tileW, (r - 1) * tileH - elev
+        for _, cut in ipairs(tileRules.stepBacking(mapData, capLookup, capSet, c, r, topApex)) do
+            local inset, image = TileAtlas.getQuad(cut.tileset, "wallInset")
+            love.graphics.draw(image, inset, x + tileW * cut.x, y + tileH * cut.y)
+        end
+        love.graphics.draw(capSet.image, quad, x, y)
+        for _, cut in ipairs(cuts) do
+            love.graphics.draw(capSet.image, capSet.quads[cut.id], x + tileW * cut.x, y + tileH * cut.y)
+        end
     end
 
     -- Outline eligible cells in gold and ineligible cells in red.

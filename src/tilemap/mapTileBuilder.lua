@@ -36,14 +36,6 @@ local GROUND_BORDER_TILES = 3
 
 local CARDINAL_OFFSETS = grid.cardinalOffsets
 
--- Hoisted constant seam descriptors (dx, dy, xFrac, yFrac) to avoid per-tile allocations.
-local CAP_SEAM_CHECKS = {
-    { "capSeamNW", -1, -1, 0, 0 },
-    { "capSeamNE", 1, -1, 0.5, 0 },
-    { "capSeamSW", -1, 1, 0, 0.5 },
-    { "capSeamSE", 1, 1, 0.5, 0.5 },
-}
-
 local inLookup = grid.contains
 local isCoveredAbove = mapGeometry.isCoveredAbove
 
@@ -140,6 +132,26 @@ local function buildCapGroups(clusters)
     return clusterCapGroup, capGroupLookupByCluster
 end
 
+---Place a quarter of the source art in the same sorting group as its cap.
+---@param outTiles CompiledTileRecord[]
+---@param cap CompiledTileRecord
+---@param set string
+---@param id string
+---@param x number
+---@param y number
+---@param backing boolean
+---@return nil
+local function addCorner(outTiles, cap, set, id, x, y, backing)
+    local corner = Util.shallowCopy(cap)
+    corner.x, corner.y = cap.x + cap.width * x, cap.y + cap.height * y
+    corner.width, corner.height = cap.width / 2, cap.height / 2
+    corner.tileset = set
+    corner.layer = backing and "seam" or "topSeam"
+    corner.typePriority = backing and PRIORITY.WALL_SEAM or PRIORITY.TOP_SEAM
+    corner.tileId = id
+    outTiles[#outTiles + 1] = corner
+end
+
 ---Emit stage-1/2 cap tiles (plus optional south lips and cap seams) for one cluster using its merged cap group.
 ---@param mapData MapData
 ---@param cluster CompiledCluster
@@ -169,11 +181,6 @@ local function emitClusterCaps(mapData, cluster, capGroupId, capLookup, material
         end
     end
 
-    local hasCapSeam = capSet.quads.capSeamNW ~= nil
-        or capSet.quads.capSeamNE ~= nil
-        or capSet.quads.capSeamSW ~= nil
-        or capSet.quads.capSeamSE ~= nil
-
     for r = cluster.bounds.minR, cluster.bounds.maxR do
         local rowLookup = ownLookup[r]
         if rowLookup then
@@ -181,8 +188,8 @@ local function emitClusterCaps(mapData, cluster, capGroupId, capLookup, material
                 if rowLookup[c] and not isCoveredAbove(mapData, c, r, cluster.apex) then
                     local southLip = hasSouthLip and inLookup(lipLookup, c, r + 1)
                     local run = cluster.columnRuns[r][c]
-                    local tileId = tileRules.classifyCapTile(capLookup, capSet, c, r, southLip)
-                    outTiles[#outTiles + 1] = {
+                    local tileId, cuts = tileRules.classifyCapTile(capLookup, capSet, c, r, southLip)
+                    local cap = {
                         x = (c - 1) * tileW,
                         y = (r - 1) * tileH - elevation,
                         width = capSet.tileWidth,
@@ -200,36 +207,13 @@ local function emitClusterCaps(mapData, cluster, capGroupId, capLookup, material
                         supportClusterIds = cluster.supportClusterIds,
                         columnRun = run,
                     }
+                    outTiles[#outTiles + 1] = cap
 
-                    if hasCapSeam then
-                        for si = 1, 4 do
-                            local seam = CAP_SEAM_CHECKS[si]
-                            local seamName = seam[1]
-                            if
-                                capSet.quads[seamName]
-                                and isCoveredAbove(mapData, c + seam[2], r + seam[3], cluster.apex)
-                            then
-                                local _, _, sw, sh = capSet.quads[seamName]:getViewport()
-                                outTiles[#outTiles + 1] = {
-                                    x = (c - 1) * tileW + tileW * seam[4],
-                                    y = (r - 1) * tileH - elevation + tileH * seam[5],
-                                    width = sw,
-                                    height = sh,
-                                    sortY = r * tileH,
-                                    elevation = elevation,
-                                    base = basePx,
-                                    apex = cluster.apex,
-                                    layer = "topSeam",
-                                    typePriority = PRIORITY.TOP_SEAM,
-                                    tileId = seamName,
-                                    tileset = material.capTileset,
-                                    clusterId = cluster.id,
-                                    capGroupId = capGroupId,
-                                    supportClusterIds = cluster.supportClusterIds,
-                                    columnRun = run,
-                                }
-                            end
-                        end
+                    for _, cut in ipairs(cuts) do
+                        addCorner(outTiles, cap, material.capTileset, cut.id, cut.x, cut.y, false)
+                    end
+                    for _, cut in ipairs(tileRules.stepBacking(mapData, capLookup, capSet, c, r, cluster.apex)) do
+                        addCorner(outTiles, cap, cut.tileset, "wallInset", cut.x, cut.y, true)
                     end
 
                     if southLip then
@@ -318,7 +302,7 @@ end
 
 ---@param compiled CompiledMap
 ---@param cluster CompiledCluster
-local function emitClusterWalls(compiled, cluster, capLookup, material, wallEntries)
+local function emitClusterWalls(compiled, cluster, material, wallEntries)
     local faces = compiled.southFacesByCluster[cluster.id]
     local tileW, tileH = compiled.tileWidth, compiled.tileHeight
     local outTiles = compiled.elevatedTiles
@@ -334,8 +318,7 @@ local function emitClusterWalls(compiled, cluster, capLookup, material, wallEntr
             for c = cluster.bounds.minC, cluster.bounds.maxC do
                 local face = rowFaces[c]
                 if face then
-                    local wallRows =
-                        tileRules.computeWallMetrics(face.dropPx, tileH, inLookup(capLookup, c, r - 1), wallTuck)
+                    local wallRows, clipTop = tileRules.computeWallMetrics(face.dropPx, tileH, wallTuck)
                     local floorPx = Height.toPixels(face.floorZ)
                     local wallTopY = r * tileH - floorPx - wallRows * tileH
                     local run = cluster.columnRuns[r][c]
@@ -344,13 +327,18 @@ local function emitClusterWalls(compiled, cluster, capLookup, material, wallEntr
                         addBacking(compiled, cluster, c, r, face.floorZ)
                     end
 
+                    -- `findSouthFloor` only raises `floorZ` for grounded south stacks, so the wall
+                    -- behind a step stays occluded down to `basePx` and can join side neighbors there.
+                    local faceTopY = wallTopY + clipTop
+                    local faceBottomY = r * tileH - math.min(basePx, floorPx)
                     for rowIdx = 0, wallRows - 1 do
                         local isBottom = (rowIdx == wallRows - 1)
+                        local clip = rowIdx == 0 and clipTop or 0
                         local record = {
                             x = (c - 1) * tileW,
-                            y = wallTopY + rowIdx * tileH,
+                            y = wallTopY + rowIdx * tileH + clip,
                             width = wallSet.tileWidth,
-                            height = wallSet.tileHeight,
+                            height = wallSet.tileHeight - clip,
                             sortY = r * tileH,
                             elevation = elevation,
                             base = basePx,
@@ -368,6 +356,9 @@ local function emitClusterWalls(compiled, cluster, capLookup, material, wallEntr
                             col = c,
                             row = r,
                             isBottom = isBottom,
+                            clipTop = clip,
+                            faceTopY = faceTopY,
+                            faceBottomY = faceBottomY,
                             record = record,
                         }
                     end
@@ -380,11 +371,11 @@ end
 ---Reclassify every emitted wall tile against `(col ± 1, row)` neighbors sharing the same wall tileset
 ---whose vertical pixel spans overlap, so adjacent cliffs of different heights merge cleanly on shared rows
 ---and keep crisp outer edges where one rises taller. Also emits optional `wallSeam*` overlays if present.
----@param wallEntries {col: integer, row: integer, isBottom: boolean, record: CompiledTileRecord}[]
+---@param wallEntries {col: integer, row: integer, isBottom: boolean, clipTop: integer, faceTopY: number, faceBottomY: number, record: CompiledTileRecord}[]
 ---@param outTiles CompiledTileRecord[]
 ---@return nil
 local function joinWalls(wallEntries, outTiles)
-    ---@type table<integer, table<integer, {col: integer, row: integer, isBottom: boolean, record: CompiledTileRecord}[]>>
+    ---@type table<integer, table<integer, {col: integer, row: integer, isBottom: boolean, clipTop: integer, faceTopY: number, faceBottomY: number, record: CompiledTileRecord}[]>>
     local byRowCol = {}
     for _, entry in ipairs(wallEntries) do
         local row = byRowCol[entry.row] or {}
@@ -419,8 +410,9 @@ local function joinWalls(wallEntries, outTiles)
             return nil
         end
         for i = 1, #list do
-            local other = list[i].record
-            if other.tileset == tileset and other.y < bottomY and (other.y + other.height) > topY then
+            local candidate = list[i]
+            local other = candidate.record
+            if other.tileset == tileset and candidate.faceTopY < bottomY and candidate.faceBottomY > topY then
                 return other
             end
         end
@@ -437,7 +429,7 @@ local function joinWalls(wallEntries, outTiles)
         local leftMatch = findOverlappingNeighbor(rowMap[entry.col - 1], rec.tileset, topY, bottomY)
         local rightMatch = findOverlappingNeighbor(rowMap[entry.col + 1], rec.tileset, topY, bottomY)
 
-        rec.tileId = tileRules.classifyWallTile(entry.isBottom, leftMatch ~= nil, rightMatch ~= nil)
+        rec.tileId = tileRules.classifyWallTile(entry.isBottom, leftMatch ~= nil, rightMatch ~= nil, entry.clipTop)
 
         addSeam(rec, leftMatch, "wallSeamNW", false)
         addSeam(rec, rightMatch, "wallSeamNE", true)
@@ -560,7 +552,7 @@ function mapTileBuilder.build(mapData, compiled)
         local material = TileAtlas.getMaterial(cluster.blockType, cluster.blockVariant)
         local lookup = lookups[cluster.id]
         emitClusterCaps(mapData, cluster, groups[cluster.id], lookup, material, compiled.elevatedTiles)
-        emitClusterWalls(compiled, cluster, lookup, material, walls)
+        emitClusterWalls(compiled, cluster, material, walls)
     end
     joinWalls(walls, compiled.elevatedTiles)
 
