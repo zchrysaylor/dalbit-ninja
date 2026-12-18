@@ -143,7 +143,7 @@ function capture.sheet(shots)
     local h = pad + rows * (tileH + header + pad)
     local target = love.graphics.newCanvas(w, h, { dpiscale = 1 })
     drawOn(target, function()
-        local font = GTheme.fonts.title
+        local font = Fonts.get("title", 1.6)
         love.graphics.setFont(font)
         love.graphics.clear(GTheme.colors.textShadow)
         for i, shot in ipairs(shots) do

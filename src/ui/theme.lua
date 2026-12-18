@@ -28,12 +28,13 @@
 ---@field buttonFaceTop integer Pixels of top border/highlight above the button text face.
 ---@field buttonFaceBottom integer Pixels of bottom lip/shadow below the button text face.
 ---@field buttonPressedOffsetY integer Vertical shift of button label while pressed.
----@field bodyCapTop integer Blank pixels above capital glyphs in `theme.fonts.body`.
 ---@field arrowRightOffsetX integer Rightward nudge compensating for transparent sprite padding.
 
 ---@class ThemeFonts
 ---@field title love.Font
 ---@field body love.Font
+---@field dialogue love.Font
+---@field small love.Font
 
 ---@class ThemeColors
 ---@field text ThemeColor
@@ -111,15 +112,27 @@ theme.metrics = {
     buttonFaceTop = 2,
     buttonFaceBottom = 2,
     buttonPressedOffsetY = 1,
-    bodyCapTop = 3, -- ninjaSmall (8px mono) has 3px blank leading above its 6px capitals
     arrowRightOffsetX = 2,
 }
 
 ---@type ThemeFonts
 theme.fonts = {
-    title = GFonts["ninjaMedium"],
-    body = GFonts["ninjaSmall"],
+    title = Fonts.get("title"),
+    body = Fonts.get("body"),
+    dialogue = Fonts.get("dialogue"),
+    small = Fonts.get("small"),
 }
+
+---Refresh theme font handles whenever `Fonts.rebuild()` runs on window resize.
+---@return nil
+function theme.syncFonts()
+    theme.fonts.title = Fonts.get("title")
+    theme.fonts.body = Fonts.get("body")
+    theme.fonts.dialogue = Fonts.get("dialogue")
+    theme.fonts.small = Fonts.get("small")
+end
+
+Fonts.onRebuild(theme.syncFonts)
 
 -- UI colors come from the Apollo palette (art/apollo.gpl), like the theme art
 ---@type ThemeColors

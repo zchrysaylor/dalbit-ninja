@@ -49,15 +49,18 @@ function love.load(args)
         resizable = true,
     })
     Lens.setZoom(View.getScale())
+    Fonts.rebuild(View.getScale())
     GStateStack:push(StartState.new())
 end
 
----Recompute camera zoom when the window is resized.
+---Recompute camera zoom and scale-aware fonts when the window is resized.
 ---@param w number
 ---@param h number
 ---@return nil
 function love.resize(w, h)
-    Lens.setZoom(View.getScale())
+    local scale = View.getScale()
+    Lens.setZoom(scale)
+    Fonts.rebuild(scale)
 end
 
 ---Forward keyboard presses to the input manager.

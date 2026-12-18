@@ -589,6 +589,7 @@ function scenario.start(name, opts)
     local script = loadScenarioScript(name)
     love.window.setMode(SCENARIO_WINDOW_WIDTH, SCENARIO_WINDOW_HEIGHT, { vsync = 0 })
     Lens.setZoom(View.getScale())
+    Fonts.rebuild(View.getScale())
     installLogging()
 
     GStateStack:push(PlayState.new())

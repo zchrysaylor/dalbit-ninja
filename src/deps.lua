@@ -20,6 +20,7 @@ Events = require("src.engine.events")
 Input = require("src.engine.input")
 Lens = require("src.engine.lens")
 View = require("src.engine.view")
+Fonts = require("src.engine.fonts")
 Physics = require("src.engine.physics")
 Height = require("src.engine.height")
 Herald = require("src.engine.herald")
@@ -167,16 +168,20 @@ GArt["hanok-garden"] = love.graphics.newImage("art/ui/hanok/disguise-garden.png"
 GArt["hanok-frame"] = love.graphics.newImage("art/ui/hanok/instrument-case.png")
 GArt["hanok-chart"] = love.graphics.newImage("art/ui/hanok/astral-map.png")
 
----@type table<string, love.Font> Global font table.
-GFonts = {
-    ["debug"] = love.graphics.newFont("fonts/ninja-font.ttf", 24),
-    ["ninjaLarge"] = love.graphics.newFont("fonts/ninja-font.ttf", 36),
-    ["ninjaMedium"] = love.graphics.newFont("fonts/ninja-font.ttf", 16),
-    -- drawn at world pixel scale by menus and world-space debug overlays; mono hinting keeps 8px pixel-crisp
-    ["ninjaSmall"] = love.graphics.newFont("fonts/ninja-font.ttf", 8, "mono"),
-    ["startTitle"] = love.graphics.newFont("fonts/ninja-font.ttf", 220),
-    ["startPrompt"] = love.graphics.newFont("fonts/ninja-font.ttf", 20 * 2),
-}
+local OPENMONO_REGULAR = "fonts/openmono-kinky/OpenMonoKinky-Regular.ttf"
+local OPENMONO_BOLD = "fonts/openmono-kinky/OpenMonoKinky-Bold.ttf"
+
+---@type table<string, love.Font> Global font table populated and refreshed by `Fonts.rebuild()`.
+GFonts = {}
+
+Fonts.register("title", { path = OPENMONO_BOLD, baseSize = 10 })
+Fonts.register("body", { path = OPENMONO_REGULAR, baseSize = 6.5 })
+Fonts.register("dialogue", { path = OPENMONO_REGULAR, baseSize = 7.5 })
+Fonts.register("small", { path = OPENMONO_REGULAR, baseSize = 5.5 })
+Fonts.register("debug", { path = OPENMONO_REGULAR, baseSize = 4.5 })
+Fonts.register("startTitle", { path = "fonts/ninja-font.ttf", baseSize = 44, pixel = true, lineHeight = 0.7 })
+Fonts.register("startPrompt", { path = OPENMONO_BOLD, baseSize = 7 })
+Fonts.rebuild(View.getScale())
 
 GTheme = require("src.ui.theme")
 GShaders = require("src.engine.shaders")

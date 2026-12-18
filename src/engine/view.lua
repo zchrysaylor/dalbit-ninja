@@ -24,4 +24,10 @@ function view.getScale()
     return view.getHeight() / BASE_VIEW_HEIGHT
 end
 
+---Get the integer screen pixels per logical UI pixel, matching the world camera's zoom.
+---@return integer
+function view.getUiScale()
+    return math.max(1, math.floor(view.getScale()))
+end
+
 return view

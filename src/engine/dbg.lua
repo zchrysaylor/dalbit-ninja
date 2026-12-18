@@ -40,12 +40,12 @@ end
 function dbg.drawSortInspector(entries, count, alpha)
     Util.safeDraw(function()
         alpha = alpha or 1
-        local font = GFonts["ninjaSmall"]
-        love.graphics.setFont(font)
+        local zoom = Lens.zoom
 
         ---@type {x: number, y: number, w: number, h: number}[]
         local placedBoxes = {}
-        local labelH = 18
+        local lineH = math.ceil(Fonts.measureHeight("small", zoom))
+        local labelH = lineH * 2
         local left, top, right, bottom = Lens.getVisibleBounds()
 
         for i = 1, count do
@@ -64,7 +64,9 @@ function dbg.drawSortInspector(entries, count, alpha)
                     meta[#meta + 1] = string.format("c%d:%d", entry.columnRun.clusterId, entry.columnRun.col)
                 end
                 local line2 = table.concat(meta, " ")
-                local labelW = math.max(font:getWidth(line1), font:getWidth(line2))
+                local labelW = math.ceil(
+                    math.max(Fonts.measureWidth("small", line1, zoom), Fonts.measureWidth("small", line2, zoom))
+                )
                 local labelX = math.floor(vessel.x + halfW + 2)
                 if labelX + labelW > right then
                     labelX = math.floor(vessel.x - halfW - labelW - 2)
@@ -96,8 +98,8 @@ function dbg.drawSortInspector(entries, count, alpha)
                 love.graphics.rectangle("fill", labelX - 1, labelY - 1, labelW + 2, labelH + 1)
                 love.graphics.setColor(love.math.colorFromBytes(232, 193, 112, alpha * 255))
                 love.graphics.line(vessel.x - halfW, visualY, vessel.x + halfW, visualY)
-                love.graphics.print(line1, labelX, labelY)
-                love.graphics.print(line2, labelX, labelY + 9)
+                Fonts.print("small", line1, labelX, labelY, { scale = zoom })
+                Fonts.print("small", line2, labelX, labelY + lineH, { scale = zoom })
             end
         end
     end)
@@ -106,10 +108,11 @@ end
 ---Draw the current FPS counter in the top-left corner of the screen.
 ---@return nil
 function dbg.drawFPS()
-    local font = GFonts["debug"]
+    local scale = View.getScale()
+    local font = Fonts.get("debug", scale)
     local text = "FPS: " .. love.timer.getFPS()
-    local padding = 8
-    local screenMargin = 16
+    local padding = math.max(4, math.floor(1.6 * scale + 0.5))
+    local screenMargin = math.max(6, math.floor(3.2 * scale + 0.5))
 
     local textWidth = font:getWidth(text)
     local textHeight = font:getHeight()

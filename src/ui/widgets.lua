@@ -89,51 +89,6 @@ function widgets.contains(rect, x, y)
     return x >= rect.x and x < rect.x + rect.w and y >= rect.y and y < rect.y + rect.h
 end
 
----Print text with a 1px drop shadow.
----@param text string
----@param x number
----@param y number
----@param color ThemeColor
----@return nil
-function widgets.printShadowed(text, x, y, color)
-    love.graphics.setColor(GTheme.colors.textShadow)
-    love.graphics.print(text, x, y + 1)
-    love.graphics.setColor(color)
-    love.graphics.print(text, x, y)
-end
-
----Return the x that centers `text` in a box, snapped to a whole pixel.
----@param font love.Font
----@param text string
----@param x number
----@param w number
----@return number
-function widgets.centeredX(font, text, x, w)
-    return x + math.floor((w - font:getWidth(text)) / 2)
-end
-
----Return the y that centers one line of `font` in a box, snapped to a whole pixel.
----@param font love.Font
----@param y number
----@param h number
----@return number
-function widgets.centeredY(font, y, h)
-    return y + math.floor((h - font:getHeight()) / 2)
-end
-
----Return the y that centers a line of capitals in a box, snapped to a whole pixel.
----Centers the glyphs' actual cap ink (between `bodyCapTop` and the baseline) rather than the
----full line box, which pads above capitals and below the baseline.
----@param font love.Font
----@param y number
----@param h number
----@return number
-function widgets.capsCenteredY(font, y, h)
-    local capTop = GTheme.metrics.bodyCapTop
-    local capHeight = font:getBaseline() - capTop
-    return y + math.floor((h - capHeight) / 2) - capTop
-end
-
 ---Return the text color for a menu row based on disabled and focus state.
 ---@param disabled? boolean
 ---@param isFocused boolean
@@ -147,31 +102,29 @@ local function rowTextColor(disabled, isFocused)
     return GTheme.colors.text
 end
 
----Draw a row's left-aligned label.
+---Draw a row's left-aligned label at 1:1 native screen pixels.
 ---@param placed MenuItemLayout
 ---@param isFocused boolean
 ---@return nil
 local function drawRowLabel(placed, isFocused)
-    local font = GTheme.fonts.body
-    love.graphics.setFont(font)
-    widgets.printShadowed(
-        placed.item.label,
-        placed.x,
-        widgets.capsCenteredY(font, placed.y, placed.h),
-        rowTextColor(placed.item.disabled, isFocused)
-    )
+    Fonts.print("body", placed.item.label, placed.x, placed.y, {
+        height = placed.h,
+        valign = "middle",
+        color = rowTextColor(placed.item.disabled, isFocused),
+        shadow = GTheme.colors.textShadow,
+    })
 end
 
----Return the width needed to display the widest option of a choice item.
+---Return the width needed to display the widest option of a choice item, in UI pixels.
 ---@param item MenuChoice
 ---@return number
 local function choiceValueWidth(item)
-    local font = GTheme.fonts.body
+    local scale = View.getUiScale()
     local widest = 0
     for _, option in ipairs(item.options) do
-        widest = math.max(widest, font:getWidth(option))
+        widest = math.max(widest, Fonts.measureWidth("body", option, scale))
     end
-    return math.max(CHOICE_VALUE_MIN_WIDTH, widest + CHOICE_VALUE_PADDING_X)
+    return math.max(CHOICE_VALUE_MIN_WIDTH, math.ceil(widest) + CHOICE_VALUE_PADDING_X)
 end
 
 ---Set a dragged slider's value from the mouse's x over its track.
@@ -211,7 +164,7 @@ widgets.TYPES = {
             return BUTTON_HEIGHT
         end,
         minWidth = function(item)
-            return GTheme.fonts.body:getWidth(item.label) + BUTTON_PADDING_X * 2
+            return math.ceil(Fonts.measureWidth("body", item.label, View.getUiScale())) + BUTTON_PADDING_X * 2
         end,
         activate = function(item, menu)
             local button = item --[[@as MenuButton]]
@@ -239,12 +192,14 @@ widgets.TYPES = {
             love.graphics.setColor(1, 1, 1, 1)
             skin:draw(placed.x, placed.y, placed.w, placed.h)
 
-            local font = GTheme.fonts.body
-            love.graphics.setFont(font)
-            love.graphics.setColor(textColor)
             local faceH = placed.h - metrics.buttonFaceTop - metrics.buttonFaceBottom
-            local textY = widgets.capsCenteredY(font, placed.y + metrics.buttonFaceTop, faceH) + textOffsetY
-            love.graphics.print(item.label, widgets.centeredX(font, item.label, placed.x, placed.w), textY)
+            Fonts.print("body", item.label, placed.x, placed.y + metrics.buttonFaceTop + textOffsetY, {
+                width = placed.w,
+                height = faceH,
+                align = "center",
+                valign = "middle",
+                color = textColor,
+            })
         end,
     },
 
@@ -257,7 +212,10 @@ widgets.TYPES = {
         end,
         minWidth = function(item)
             local knobHalf = math.ceil(GTheme.sliderKnobs.normal:getWidth() / 2)
-            return GTheme.fonts.body:getWidth(item.label) + ROW_CONTROL_GAP + SLIDER_TRACK_WIDTH + knobHalf
+            return math.ceil(Fonts.measureWidth("body", item.label, View.getUiScale()))
+                + ROW_CONTROL_GAP
+                + SLIDER_TRACK_WIDTH
+                + knobHalf
         end,
         layout = function(item, placed)
             local rowRight = placed.x + placed.w
@@ -317,7 +275,7 @@ widgets.TYPES = {
             local choice = item --[[@as MenuChoice]]
             local arrowW = GTheme.arrows.left.normal:getWidth()
             local controlW = arrowW * 2 + choiceValueWidth(choice) - GTheme.metrics.arrowRightOffsetX
-            return GTheme.fonts.body:getWidth(choice.label) + ROW_CONTROL_GAP + controlW
+            return math.ceil(Fonts.measureWidth("body", choice.label, View.getUiScale())) + ROW_CONTROL_GAP + controlW
         end,
         layout = function(item, placed)
             local choice = item --[[@as MenuChoice]]
@@ -357,14 +315,15 @@ widgets.TYPES = {
             love.graphics.draw(GTheme.arrows.left[arrowState], placed.left.x, placed.left.y)
             love.graphics.draw(GTheme.arrows.right[arrowState], placed.right.x, placed.right.y)
 
-            local font = GTheme.fonts.body
             local text = item.options[item.get()] or ""
-            widgets.printShadowed(
-                text,
-                widgets.centeredX(font, text, placed.value.x, placed.value.w),
-                widgets.capsCenteredY(font, placed.value.y, placed.value.h),
-                rowTextColor(item.disabled, state.focused)
-            )
+            Fonts.print("body", text, placed.value.x, placed.value.y, {
+                width = placed.value.w,
+                height = placed.value.h,
+                align = "center",
+                valign = "middle",
+                color = rowTextColor(item.disabled, state.focused),
+                shadow = GTheme.colors.textShadow,
+            })
         end,
     },
 
@@ -377,21 +336,27 @@ widgets.TYPES = {
         end,
         minWidth = function(item)
             local info = item --[[@as MenuInfo]]
-            local font = GTheme.fonts.body
-            return font:getWidth(info.label) + ROW_CONTROL_GAP + font:getWidth(info.value)
+            local scale = View.getUiScale()
+            return math.ceil(Fonts.measureWidth("body", info.label, scale))
+                + ROW_CONTROL_GAP
+                + math.ceil(Fonts.measureWidth("body", info.value, scale))
         end,
         draw = function(placed)
             local item = placed.item --[[@as MenuInfo]]
-            local font = GTheme.fonts.body
-            local y = widgets.capsCenteredY(font, placed.y, placed.h)
-            love.graphics.setFont(font)
-            widgets.printShadowed(item.label, placed.x, y, GTheme.colors.text)
-            widgets.printShadowed(
-                item.value,
-                placed.x + placed.w - font:getWidth(item.value),
-                y,
-                GTheme.colors.textFocused
-            )
+            Fonts.print("body", item.label, placed.x, placed.y, {
+                height = placed.h,
+                valign = "middle",
+                color = GTheme.colors.text,
+                shadow = GTheme.colors.textShadow,
+            })
+            Fonts.print("body", item.value, placed.x, placed.y, {
+                width = placed.w,
+                height = placed.h,
+                align = "right",
+                valign = "middle",
+                color = GTheme.colors.textFocused,
+                shadow = GTheme.colors.textShadow,
+            })
         end,
     },
 }

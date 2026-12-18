@@ -49,23 +49,21 @@ local function rect(x, y, w, h, color)
     love.graphics.rectangle("fill", x, y, w, h)
 end
 
--- At eight pixels this font has a one-pixel space. Give words two extra
--- pixels of separation before both wrapping and measuring the text.
-local function spaced(text)
-    return (text:gsub(" +", "%0  "))
+local function panelScale()
+    local _, _, scale = transform()
+    return scale
 end
 
 local function line(text, x, y, color, width, align)
-    love.graphics.setColor(color)
-    if width then
-        local space = width - GTheme.fonts.body:getWidth(text)
-        x = x + (align == "right" and space or math.floor(space / 2))
-    end
-    love.graphics.print(text, x, y - GTheme.metrics.bodyCapTop)
+    Fonts.print("small", text, x, y - 0.5, {
+        width = width,
+        align = width and (align or "center") or "left",
+        color = color,
+    })
 end
 
 local function label(text, x, y, color, width, align)
-    line(spaced(text), x, y, color, width, align)
+    line(text, x, y, color, width, align)
 end
 
 local function image(sheet, ...)
@@ -379,7 +377,7 @@ local function directory(s, c)
         else
             text = id == 1 and "Main console" or ("%02d %s"):format(id - 1, interior.decks[id - 1].name)
         end
-        local _, lines = GTheme.fonts.body:getWrap(spaced(text), w - 6)
+        local _, lines = Fonts.wrap("small", text, w - 6, panelScale())
         for i, part in ipairs(lines) do
             line(part, x, y + math.floor((h - #lines * 8) / 2) + 1 + (i - 1) * 8, color, w)
         end
@@ -407,7 +405,7 @@ end
 
 function pages.info(s, c)
     label(s.point.label, 11, 11, c.instrumentGold)
-    local _, lines = GTheme.fonts.body:getWrap(spaced(s.point.detail), 170)
+    local _, lines = Fonts.wrap("small", s.point.detail, 170, panelScale())
     for i, part in ipairs(lines) do
         line(part, 0, 60 - #lines * 6 + i * 12, c.textFocused, W)
     end
@@ -463,7 +461,6 @@ local function startPanel()
     local x, y, scale = transform()
     love.graphics.translate(x, y)
     love.graphics.scale(scale, scale)
-    love.graphics.setFont(GTheme.fonts.body)
     return GTheme.colors
 end
 
@@ -483,8 +480,7 @@ function view.panel(s)
 end
 
 local function tag(text, x, y, color, align)
-    text = spaced(text)
-    local w = GTheme.fonts.body:getWidth(text) + 10
+    local w = math.ceil(Fonts.measureWidth("small", text, panelScale())) + 10
     x = align == "right" and x - w or align == "center" and math.floor(x - w / 2) or x
     rect(x, y, w, 13, GTheme.colors.instrumentShade)
     line(text, x + 5, y + 3, color)
@@ -534,8 +530,8 @@ function view.hud(realm)
         else
             local location = interior.location(area)
             local status = flying and flight:status() or guide
-            local font = GTheme.fonts.body
-            if font:getWidth(spaced(location)) + font:getWidth(spaced(status)) > W - 22 then
+            local scale = panelScale()
+            if Fonts.measureWidth("small", location, scale) + Fonts.measureWidth("small", status, scale) > W - 22 then
                 status = "In flight"
             end
             tag(location, 0, 0, c.textFocused)

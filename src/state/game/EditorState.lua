@@ -472,13 +472,13 @@ end
 ---@return nil
 function EditorState:drawHud()
     local screenW = View.getWidth()
-    local scale = math.max(1, math.floor(View.getScale() / 2))
-    local font = GFonts["ninjaSmall"]
+    local hudScale = math.max(1.8, View.getScale() * 0.55)
+    local font = Fonts.get("small", hudScale)
     love.graphics.setFont(font)
 
-    local padX = 8
-    local padY = 5
-    local lineH = 10 * scale
+    local padX = math.max(6, math.floor(1.6 * View.getScale() + 0.5))
+    local padY = math.max(4, math.floor(1.0 * View.getScale() + 0.5))
+    local lineH = math.ceil(font:getHeight() * 1.15)
     local barH = padY * 2 + lineH * 2
 
     local mapName = self.realm.mapData.name
@@ -504,22 +504,23 @@ function EditorState:drawHud()
     love.graphics.setColor(GTheme.colors.editorAccent)
     love.graphics.line(0, barH, screenW, barH)
 
+    local shadow = math.max(1, math.floor(hudScale * 0.5))
     love.graphics.setColor(GTheme.colors.textShadow)
-    love.graphics.print(line1, padX + 1, padY + 1, 0, scale, scale)
-    love.graphics.print(line2, padX + 1, padY + lineH + 1, 0, scale, scale)
+    love.graphics.print(line1, padX + shadow, padY + shadow)
+    love.graphics.print(line2, padX + shadow, padY + lineH + shadow)
 
     love.graphics.setColor(GTheme.colors.textFocused)
-    love.graphics.print(line1, padX, padY, 0, scale, scale)
+    love.graphics.print(line1, padX, padY)
     love.graphics.setColor(GTheme.colors.text)
-    love.graphics.print(line2, padX, padY + lineH, 0, scale, scale)
+    love.graphics.print(line2, padX, padY + lineH)
 
     if self.statusMessage ~= "" then
-        local toastW = font:getWidth(self.statusMessage) * scale
-        local toastX = screenW - toastW - padX
+        local toastW = font:getWidth(self.statusMessage)
+        local toastX = math.floor(screenW - toastW - padX)
         love.graphics.setColor(GTheme.colors.textShadow)
-        love.graphics.print(self.statusMessage, toastX + 1, padY + 1, 0, scale, scale)
+        love.graphics.print(self.statusMessage, toastX + shadow, padY + shadow)
         love.graphics.setColor(GTheme.colors.editorAccent)
-        love.graphics.print(self.statusMessage, toastX, padY, 0, scale, scale)
+        love.graphics.print(self.statusMessage, toastX, padY)
     end
 end
 

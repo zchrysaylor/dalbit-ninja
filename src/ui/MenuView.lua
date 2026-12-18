@@ -5,7 +5,7 @@
 local widgets = require("src.ui.widgets")
 
 -- Layout sizes are in UI pixels: the same pixel size as the game world, so the UI theme art
--- draws at the world's chunky scale (see `getUiScale`).
+-- draws at the world's chunky scale (see `View.getUiScale`).
 local PANEL_PADDING_X = 10
 local PANEL_PADDING_TOP = 7
 local PANEL_PADDING_BOTTOM = 10
@@ -38,12 +38,6 @@ local ROW_GAP = 3
 ---@field lastMouseY number?
 local MenuView = {}
 MenuView.__index = MenuView
-
----Return the integer screen pixels per UI pixel, matching the world camera's zoom.
----@return integer
-local function getUiScale()
-    return math.max(1, math.floor(View.getScale()))
-end
 
 ---Return the index of the first focusable item at or after `start`, wrapping around,
 ---or `nil` when no item on the page is focusable.
@@ -192,14 +186,13 @@ end
 ---@return MenuPageLayout
 function MenuView:layoutPage()
     local page = assert(self:currentEntry(), "MenuView has no open pages").page
-    local scale = getUiScale()
+    local scale = View.getUiScale()
     local uiWidth = math.floor(View.getWidth() / scale)
     local uiHeight = math.floor(View.getHeight() / scale)
-    local titleFont = GTheme.fonts.title
-    local titleHeight = titleFont:getHeight()
+    local titleHeight = math.ceil(Fonts.measureHeight("title", scale))
 
     local rowsHeight = 0
-    local minContentWidth = titleFont:getWidth(page.title)
+    local minContentWidth = Fonts.measureWidth("title", page.title, scale)
     for i, item in ipairs(page.items) do
         local handler = widgets.getHandler(item)
         rowsHeight = rowsHeight + handler.height(item) + (i > 1 and ROW_GAP or 0)
@@ -247,7 +240,7 @@ end
 ---@return number x
 ---@return number y
 function MenuView:getMouseUiPosition()
-    local scale = getUiScale()
+    local scale = View.getUiScale()
     local x, y = Input.getMousePosition()
     return x / scale, y / scale
 end
@@ -390,7 +383,7 @@ function MenuView:draw()
             love.graphics.rectangle("fill", 0, 0, View.getWidth(), View.getHeight())
         end
 
-        love.graphics.scale(getUiScale())
+        love.graphics.scale(View.getUiScale())
         love.graphics.setColor(1, 1, 1, 1)
 
         local panel = layout.panel
@@ -398,15 +391,14 @@ function MenuView:draw()
         GTheme.panels.outer:draw(panel.x, panel.y, panel.w, panel.h)
         GTheme.panels.inner:draw(content.x, content.y, content.w, content.h)
 
-        local titleFont = GTheme.fonts.title
-        local title = entry.page.title
-        love.graphics.setFont(titleFont)
-        widgets.printShadowed(
-            title,
-            widgets.centeredX(titleFont, title, panel.x, panel.w),
-            widgets.centeredY(titleFont, panel.y + PANEL_PADDING_TOP, layout.titleHeight),
-            GTheme.colors.textFocused
-        )
+        Fonts.print("title", entry.page.title, panel.x, panel.y + PANEL_PADDING_TOP, {
+            width = panel.w,
+            height = layout.titleHeight,
+            align = "center",
+            valign = "middle",
+            color = GTheme.colors.textFocused,
+            shadow = GTheme.colors.textShadow,
+        })
 
         for _, placed in ipairs(layout.items) do
             local item = placed.item
@@ -427,7 +419,7 @@ function MenuView:getItemScreenCenter(label)
         return nil
     end
 
-    local scale = getUiScale()
+    local scale = View.getUiScale()
     for _, placed in ipairs(self:layoutPage().items) do
         if placed.item.label == label then
             return (placed.x + placed.w / 2) * scale, (placed.y + placed.h / 2) * scale
