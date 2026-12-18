@@ -51,8 +51,8 @@
 ---@field y number Spawn Y position.
 ---@field width number Sprite frame width.
 ---@field height number Sprite frame height.
----@field colliderWidth? number Physics body width. Defaults to `width - 2`.
----@field colliderHeight? number Physics body height. Defaults to `height`.
+---@field colliderWidth? number Physics body width. Defaults to `width - 2` (0 with `noCollider`).
+---@field colliderHeight? number Physics body height. Defaults to `height` (0 with `noCollider`).
 ---@field originX? number Sprite draw origin X. Defaults to half frame or image width.
 ---@field originY? number Sprite draw origin Y. Defaults to half frame or image height.
 ---@field occlusionInsets? OcclusionInsets Transparent padding excluded from depth comparisons.
@@ -68,6 +68,7 @@
 ---@field spriteSheet love.Image Sprite sheet image.
 ---@field physics? physics Physics world wrapper (omitted when `inert = true`).
 ---@field inert? boolean When true, creates a visual-only preview Vessel with no Box2D body or sensors.
+---@field noCollider? boolean When true, skips the Box2D body so actors pass through (e.g. logs, floor clutter).
 ---@field shape? "rectangle"|"octagon" Collider shape. Defaults to "octagon".
 ---@field extraColliders? VesselExtraCollider[] Optional additional solid box fixtures on the body.
 ---@field bodyType? love.BodyType Physics body type. Defaults to "dynamic".
@@ -102,13 +103,18 @@
 ---@field elevation number Height in pixels of the supporting surface.
 ---@field z number Height in pixels above `elevation`.
 ---@field vz number Vertical velocity in pixels/sec while airborne.
+---@field prevWorldZ? number Previous tick's `worldZ`, recorded by `Height.updateVertical` for top-bounce checks.
 ---@field isAirborne boolean True while gravity controls `z` (jumping or falling off a ledge).
 ---@field zHeight number Physical vertical height in pixels.
 ---@field supportId? integer Supporting surface or cluster ID, or nil on ground.
+---@field groundEffect? boolean Flat floor prop drawn above the ground under every actor (Husk).
+---@field walkableTop? boolean Solid prop whose top can be jumped onto (Husk).
+---@field bounceable? boolean Whether airborne actors rebound off this Vessel's top (Husk).
+---@field onPropBounce? fun(self: Vessel) Optional hook called when this Vessel rebounds off a bounceable prop.
 ---@field shadow? VesselShadow Optional normalized ground shadow.
 ---@field overhang? VesselOverhang Optional independently Y-sorted foreground overhang.
 ---@field spriteSheet love.Image Sprite sheet image.
----@field collider? collider Primary physics collider (`nil` for `inert` preview Vessels).
+---@field collider? collider Primary physics collider (`nil` for `inert` or `noCollider` Vessels).
 ---@field linearDamping? number Body drag amount.
 ---@field team? string Allegiance (`Damage.TEAMS`); hitboxes never damage their own team.
 ---@field rotation number Draw rotation in radians.
@@ -410,8 +416,13 @@ function Vessel:init(def)
     self.y = def.y
     self.width = def.width
     self.height = def.height
-    self.colliderWidth = def.colliderWidth or (def.width - 2)
-    self.colliderHeight = def.colliderHeight or def.height
+    if def.noCollider then
+        self.colliderWidth = def.colliderWidth or 0
+        self.colliderHeight = def.colliderHeight or 0
+    else
+        self.colliderWidth = def.colliderWidth or (def.width - 2)
+        self.colliderHeight = def.colliderHeight or def.height
+    end
     self.originX = def.originX
     self.originY = def.originY
     self.occlusionInsets = def.occlusionInsets
@@ -461,7 +472,7 @@ function Vessel:init(def)
     self.destroyed = false
 
     self.linearDamping = def.linearDamping
-    if not def.inert then
+    if not def.inert and not def.noCollider then
         self.collider = def.physics:collider(def.x, def.y, {
             width = self.colliderWidth,
             height = self.colliderHeight,

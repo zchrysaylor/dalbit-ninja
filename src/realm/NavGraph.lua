@@ -216,20 +216,23 @@ function NavGraph:build()
                 and not husk.platform
                 and husk.collider
                 and not husk.collider:isDestroyed()
-                and not husk.collider.fixture:isSensor()
             then
-                local hw = (husk.colliderWidth or husk.width or 12) / 2
-                local hh = (husk.colliderHeight or husk.height or 12) / 2
                 local minZ = husk.elevation or 0
                 local maxZ = minZ + (husk.zHeight or husk.height or 16)
-                solidHusks[#solidHusks + 1] = {
-                    left = husk.x - hw,
-                    right = husk.x + hw,
-                    top = husk.y - hh,
-                    bottom = husk.y + hh,
-                    minZ = minZ,
-                    maxZ = maxZ,
-                }
+                -- Every solid fixture counts, so `extraColliders` posts block too.
+                for _, fixture in ipairs(husk.collider.body:getFixtures()) do
+                    if not fixture:isSensor() then
+                        local left, top, right, bottom = fixture:getBoundingBox()
+                        solidHusks[#solidHusks + 1] = {
+                            left = left,
+                            right = right,
+                            top = top,
+                            bottom = bottom,
+                            minZ = minZ,
+                            maxZ = maxZ,
+                        }
+                    end
+                end
             end
         end
     end

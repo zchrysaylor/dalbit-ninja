@@ -122,7 +122,7 @@ function Realm:setEditorGhost(vessel, alpha)
     self.editorGhostAlpha = alpha or 0.5
 end
 
----Collect active runtime platform decks from live platform Husks (e.g. bridges).
+---Collect active runtime platform decks from live platform Husks (e.g. bridges) and walkableTop props.
 ---@return PlatformRecord[]
 function Realm:collectPlatforms()
     local platforms = {}
@@ -140,11 +140,42 @@ function Realm:collectPlatforms()
                 underside = elev - p.thickness,
                 thickness = p.thickness,
                 surfaceOnly = p.surfaceOnly,
+                isSolidTop = false,
+                owner = husk,
+            }
+        elseif
+            husk
+            and not husk:isRemoved()
+            and husk.walkableTop
+            and husk.colliderWidth > 0
+            and husk.colliderHeight > 0
+        then
+            local baseElev = husk.elevation or 0
+            local zHeight = husk.zHeight or 0
+            platforms[#platforms + 1] = {
+                left = husk.x - husk.colliderWidth / 2,
+                right = husk.x + husk.colliderWidth / 2,
+                top = husk.y - husk.colliderHeight / 2,
+                bottom = husk.y + husk.colliderHeight / 2,
+                elevation = baseElev + zHeight,
+                underside = baseElev,
+                thickness = zHeight,
+                surfaceOnly = false,
+                noStepUp = true,
+                isSolidTop = true,
                 owner = husk,
             }
         end
     end
     return platforms
+end
+
+---Return true when `husk` has a live dynamic (pushable) Box2D body.
+---@param husk Husk
+---@return boolean
+local function isDynamicHusk(husk)
+    local collider = husk.collider
+    return collider ~= nil and not collider:isDestroyed() and collider.body:getType() == "dynamic"
 end
 
 local function spawnAll(spawner, context, records)
@@ -378,6 +409,8 @@ function Realm:update(dt)
 
     local mapQuery = self.mapQuery
 
+    Height.updateTemporaryIgnores(dt)
+
     self.player:update(dt)
     self.player:updateDamageTimers(dt)
     Height.updateVertical(self.player, dt, mapQuery)
@@ -390,6 +423,9 @@ function Realm:update(dt)
 
     for _, husk in pairs(self.husks) do
         husk:update(dt)
+        if isDynamicHusk(husk) then
+            Height.updateVertical(husk, dt, mapQuery)
+        end
     end
 
     for _, projectile in pairs(self.projectiles) do
@@ -397,6 +433,8 @@ function Realm:update(dt)
     end
 
     self.world:update(dt)
+    -- Apply top-bounce rebounds before footing so bounced actors stay airborne (vz is not zeroed).
+    Height.flushBounces()
 
     self.player:syncPosition()
     Height.updateFooting(self.player, mapQuery)
@@ -406,6 +444,13 @@ function Realm:update(dt)
         soul:syncPosition()
         Height.updateFooting(soul, mapQuery)
         soul:postPhysicsUpdate(dt)
+    end
+
+    for _, husk in pairs(self.husks) do
+        if isDynamicHusk(husk) then
+            husk:syncPosition()
+            Height.updateFooting(husk, mapQuery)
+        end
     end
 
     for _, projectile in pairs(self.projectiles) do
@@ -476,6 +521,7 @@ end
 ---Destroy all map-scoped entities (walls, warps, souls, husks, projectiles) and reset map references.
 ---@return nil
 function Realm:destroyAll()
+    Height.clearTemporaryIgnores()
     self.weather = nil
     self.hanok:detach()
     WallSpawner.destroyAll(self.walls)

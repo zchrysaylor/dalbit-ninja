@@ -11,8 +11,8 @@
 
 ---Preset pattern for a Husk spawned from a map object (Early Modern English "scantling": a pattern or sample).
 ---Coordinate convention: Husk scantlings treat `(obj.x, obj.y)` as the ground-contact anchor
----(`y = obj.y - colliderHeight / 2`, so `getSortY() == obj.y` by default; presets like
----`props.tent` may override `colliderOffsetY` or `sortOffsetY`).
+---(`y = obj.y - colliderHeight / 2`, or `obj.y` without a collider, so `getSortY() == obj.y` by default;
+---presets like `props.tent` may override `colliderOffsetY` or `sortOffsetY`).
 ---@class HuskScantling
 ---@field spawn fun(ctx: HuskSpawnContext, obj: HuskMapObject): Husk
 ---@field hiddenInEditor? boolean When true, omitted from the flat map editor Husk picker.
@@ -39,12 +39,15 @@
 ---@field spriteKey string Key in `GArt` for the prop sprite or sprite sheet.
 ---@field width? integer Frame width in pixels. Defaults to the image width.
 ---@field height? integer Frame height in pixels. Defaults to the image height.
----@field colliderWidth number Primary base collider width in pixels.
----@field colliderHeight number Primary base collider height in pixels.
+---@field collider? boolean Set `false` for a pass-through prop with no Box2D body. Omitting either collider size
+---  also skips the body; `extraColliders`, `platform` and `onInteract` require one.
+---@field colliderWidth? number Primary base collider width in pixels.
+---@field colliderHeight? number Primary base collider height in pixels.
 ---@field baseY? number Exclusive bottom Y in frame space (one row past the last opaque pixel). Defaults to `height - 1`
 ---  for extracted object sprites (which keep a 1px transparent bottom margin); set `baseY = height` when art fills the
 ---  last row (e.g. `pottedPlant`, `mossyLog`).
----@field colliderOffsetY? number Vertical shift of primary body center from `obj.y - colliderHeight / 2`.
+---@field colliderOffsetY? number Vertical shift of primary body center from `obj.y - colliderHeight / 2`
+---  (from `obj.y` without a collider).
 ---@field shape? "rectangle"|"octagon" Primary collider shape. Defaults to `"rectangle"`.
 ---@field sensor? boolean Whether colliders overlap without pushing other bodies (e.g. walkable grass/rugs).
 ---@field extraColliders? HuskExtraColliderSpec[] Additional solid box fixtures relative to `(obj.x, obj.y)`.
@@ -55,6 +58,14 @@
 ---@field shadow? HuskShadowSpec Optional ground shadow specification.
 ---@field overhang? HuskOverhangSpec Optional foreground overhang specification.
 ---@field platform? HuskPlatformDef Optional surface-only platform deck descriptor (forces `sensor = true`).
+---@field zHeight? number Physical vertical height in pixels. Defaults to `height / 2`.
+---@field groundEffect? boolean Flat floor prop drawn above the ground under every actor.
+---@field walkableTop? boolean Solid prop whose top is a jump-onto walkable surface (no auto-climb).
+---@field bounceable? boolean Whether actors bounce off this prop. Defaults to true for solid non-platform props.
+---@field occlusionInsets? OcclusionInsets Transparent padding excluded from depth comparisons.
+---@field bodyType? love.BodyType Physics body type. Defaults to `"static"`.
+---@field linearDamping? number Body drag amount. Defaults to 8 for `"dynamic"` bodies.
+---@field density? number Primary fixture density.
 ---@field hiddenInEditor? boolean When true, omitted from the flat map editor Husk picker.
 
 local huskFactory = {}
@@ -81,6 +92,15 @@ function huskFactory.define(spec)
             "Husk scantling '" .. spec.spriteKey .. "' sets onInteract and custom tags without \"interactable\""
         )
     end
+    local noCollider = spec.collider == false or not (spec.colliderWidth and spec.colliderHeight)
+    assert(
+        not (noCollider and (spec.extraColliders or spec.platform or spec.onInteract)),
+        "Husk scantling '" .. spec.spriteKey .. "' needs a collider for extraColliders, platform or onInteract"
+    )
+    local linearDamping = spec.linearDamping
+    if spec.bodyType == "dynamic" then
+        linearDamping = linearDamping or 8
+    end
 
     return {
         hiddenInEditor = spec.hiddenInEditor,
@@ -93,7 +113,8 @@ function huskFactory.define(spec)
             local imgW, imgH = sprite:getDimensions()
             local width = spec.width or imgW
             local height = spec.height or imgH
-            local bodyOffsetY = -(spec.colliderHeight / 2) + (spec.colliderOffsetY or 0)
+            local colliderHeight = not noCollider and spec.colliderHeight or 0
+            local bodyOffsetY = -(colliderHeight / 2) + (spec.colliderOffsetY or 0)
             local baseY = spec.baseY or (height - 1)
             local originX = math.floor(width / 2)
             local originY = baseY + bodyOffsetY
@@ -148,15 +169,24 @@ function huskFactory.define(spec)
                 y = obj.y + bodyOffsetY,
                 width = width,
                 height = height,
-                colliderWidth = spec.colliderWidth,
-                colliderHeight = spec.colliderHeight,
+                colliderWidth = not noCollider and spec.colliderWidth or nil,
+                colliderHeight = not noCollider and spec.colliderHeight or nil,
+                noCollider = noCollider,
                 shape = spec.shape,
                 sensor = spec.sensor or (spec.platform ~= nil),
                 extraColliders = extraColliders,
                 originX = originX,
                 originY = originY,
+                occlusionInsets = spec.occlusionInsets,
                 sortOffsetY = (spec.sortOffsetY or 0) - bodyOffsetY,
                 elevation = obj.elevation or Height.toPixels(obj.apex),
+                zHeight = spec.zHeight,
+                groundEffect = spec.groundEffect,
+                walkableTop = spec.walkableTop,
+                bounceable = spec.bounceable,
+                bodyType = spec.bodyType,
+                linearDamping = linearDamping,
+                density = spec.density,
                 spriteSheet = sprite,
                 animOpts = spec.animOpts,
                 platform = spec.platform,

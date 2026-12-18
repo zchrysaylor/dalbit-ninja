@@ -13,6 +13,8 @@ local terrain = require("src.tilemap.terrain")
 ---@field underside number Underside ceiling height in pixels (`elevation - thickness`).
 ---@field thickness number Deck thickness in pixels.
 ---@field surfaceOnly boolean True when actors underneath do not snap up through the deck.
+---@field noStepUp? boolean True for walkableTop props that must be jumped onto (no grounded auto-climb).
+---@field isSolidTop? boolean True for ground-resting solid walkableTop props (not floating decks).
 ---@field owner Husk Owning Husk entity (used for sprite masking & draw sorting).
 
 ---@class SurfacePickHit
@@ -130,7 +132,8 @@ function MapQuery:ceilingAt(x, y, z)
         end
     end
     for _, deck in ipairs(self.platforms) do
-        if contains(deck, x, y) and deck.elevation > z then
+        -- Solid ground props have no walkable space underneath, so only floating decks act as ceilings.
+        if not deck.isSolidTop and contains(deck, x, y) and deck.elevation > z then
             if deck.underside <= z then
                 inside = true
             else
@@ -142,7 +145,8 @@ function MapQuery:ceilingAt(x, y, z)
 end
 
 ---Return the highest walkable surface at ground-plane pixel `(worldX, worldY)` reachable from `currentZ` up to `maxZ`.
----Checks both the cell matrix and runtime `surfaceOnly` platform decks (bridges).
+---Checks both the cell matrix and runtime platform decks (bridges and walkableTop props).
+---`noStepUp` decks are reachable only from at or above their top, so they must be jumped onto.
 ---@param worldX number
 ---@param worldY number
 ---@param maxZ number Maximum surface elevation in pixels (e.g. `worldZ + stepUp`).
@@ -161,11 +165,13 @@ function MapQuery:surfaceAtPoint(worldX, worldY, maxZ, currentZ)
     local platforms = self.platforms
     for i = 1, #platforms do
         local plat = platforms[i]
-        if
-            contains(plat, worldX, worldY)
-            and plat.elevation <= maxZ
-            and (not plat.surfaceOnly or curZ >= plat.elevation - STEP_UP)
-        then
+        local reachable
+        if plat.noStepUp then
+            reachable = plat.elevation <= curZ
+        else
+            reachable = plat.elevation <= maxZ and (not plat.surfaceOnly or curZ >= plat.elevation - STEP_UP)
+        end
+        if reachable and contains(plat, worldX, worldY) then
             if not bestElev or plat.elevation > bestElev then
                 bestElev = plat.elevation
                 bestClusterId = nil

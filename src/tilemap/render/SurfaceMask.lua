@@ -34,7 +34,7 @@ end
 
 ---Rebuild the surface mask from `compiled`, the already-sorted `staticPool[1..staticCount]`,
 ---and any active runtime platform decks (`platforms`).
----Rasterizes elevated caps, cap-backing underlays, opaque cliff wall faces, and platform decks
+---Rasterizes elevated caps, cap-backing underlays, opaque cliff wall faces, platform decks, and solid prop tops
 ---(encoded with `groupId = 0` so shadows cross cliff-to-bridge seams seamlessly).
 ---@param compiled CompiledMap
 ---@param staticPool RenderEntry[]
@@ -71,22 +71,31 @@ function SurfaceMask:build(compiled, staticPool, staticCount, groundBlock, platf
             local plat = platforms[i]
             local owner = plat.owner
             if owner and not owner:isRemoved() then
-                local dx, dy = owner:getDrawPosition()
-                local ox = owner.originX or (owner.width / 2)
-                local oy = owner.originY or (owner.height / 2)
-                local x0, y0 = dx - ox * owner.scale, dy - oy * owner.scale
-                local x1, y1 = x0 + owner.width * owner.scale, y0 + owner.height * owner.scale
-                if x0 < minX then
-                    minX = x0
-                end
-                if x1 > maxX then
-                    maxX = x1
-                end
-                if y0 < minY then
-                    minY = y0
-                end
-                if y1 > maxY then
-                    maxY = y1
+                if plat.isSolidTop then
+                    if plat.elevation > 0 then
+                        minX = math.min(minX, plat.left)
+                        maxX = math.max(maxX, plat.right)
+                        minY = math.min(minY, plat.top - plat.elevation)
+                        maxY = math.max(maxY, plat.bottom - plat.elevation)
+                    end
+                else
+                    local dx, dy = owner:getDrawPosition()
+                    local ox = owner.originX or (owner.width / 2)
+                    local oy = owner.originY or (owner.height / 2)
+                    local x0, y0 = dx - ox * owner.scale, dy - oy * owner.scale
+                    local x1, y1 = x0 + owner.width * owner.scale, y0 + owner.height * owner.scale
+                    if x0 < minX then
+                        minX = x0
+                    end
+                    if x1 > maxX then
+                        maxX = x1
+                    end
+                    if y0 < minY then
+                        minY = y0
+                    end
+                    if y1 > maxY then
+                        maxY = y1
+                    end
                 end
             end
         end
@@ -192,7 +201,18 @@ function SurfaceMask:build(compiled, staticPool, staticCount, groundBlock, platf
                     encoded[1], encoded[2], encoded[3], encoded[4] = encodeSurface(encHeight, 0)
                     shader:send("uEncoded", encoded)
                 end
-                owner:draw()
+                if plat.isSolidTop then
+                    -- The default 1x1 white texture keeps alpha at 1 so `uEncoded` writes verbatim.
+                    love.graphics.rectangle(
+                        "fill",
+                        plat.left,
+                        plat.top - plat.elevation,
+                        plat.right - plat.left,
+                        plat.bottom - plat.top
+                    )
+                else
+                    owner:draw()
+                end
             end
         end
     end

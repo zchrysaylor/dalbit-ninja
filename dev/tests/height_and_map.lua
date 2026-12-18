@@ -388,4 +388,139 @@ return function(t)
         t.eq(hitGround.apex, 0, "ground outside projected bridge returns apex 0")
         t.eq(hitGround.platform, nil, "ground hit has no platform")
     end)
+
+    t.test("walkableTop platforms require jumping (no auto-climb) and cast no underside ceiling", function()
+        local map = MapData.new({
+            version = 1,
+            width = 6,
+            height = 6,
+            tileWidth = 16,
+            tileHeight = 16,
+            defaultSpawn = { x = 24, y = 24, apex = 0 },
+            groundBlock = "sod",
+            blocks = {},
+            layers = { ground = {}, overhead = {} },
+            stickers = {},
+            spawns = { souls = {}, husks = {}, warps = {} },
+        }, "test-walkable-top")
+
+        local compiled = MapCompiler.compile(map)
+        local lowBox = {
+            left = 32,
+            right = 58,
+            top = 32,
+            bottom = 46,
+            elevation = STEP_UP, -- even at STEP_UP height, noStepUp must NOT auto-climb
+            underside = 0,
+            thickness = STEP_UP,
+            surfaceOnly = true,
+            noStepUp = true,
+            isSolidTop = true,
+            owner = nil,
+        }
+        local query = MapQuery.new(map, compiled, { lowBox })
+
+        -- Grounded actor (curZ = 0, maxZ = STEP_UP) must NOT auto-climb onto lowBox.
+        local groundElev, _, groundPlat = query:surfaceAtPoint(45, 39, STEP_UP, 0)
+        t.eq(groundElev, 0, "grounded actor does not auto-climb onto walkableTop prop")
+        t.eq(groundPlat, nil, "no walkableTop platform returned while below top")
+
+        -- Airborne actor at or above elevation lands on lowBox.
+        local airElev, _, airPlat = query:surfaceAtPoint(45, 39, STEP_UP + STEP_UP, STEP_UP)
+        t.eq(airElev, STEP_UP, "actor at/above top height stands on walkableTop prop")
+        t.eq(airPlat, lowBox, "walkableTop platform record is returned")
+
+        -- Solid-top props do not act as overhead ceilings.
+        local ceiling, inside = query:ceilingAt(45, 39, 0)
+        t.eq(ceiling, math.huge, "isSolidTop prop casts no overhead ceiling")
+        t.eq(inside, false, "isSolidTop prop does not flag inside-ceiling")
+    end)
+
+    t.test("Height.hasLineOfSight clears low static Husks and blocks at matching height", function()
+        local world = love.physics.newWorld(0, 0)
+        local physics = Physics.new(world)
+        local chest = HuskRegistry.pointChest.spawn({ physics = physics }, { id = "pointChest", x = 80, y = 80 })
+
+        t.eq(
+            Height.hasLineOfSight(world, 40, chest.y, 120, chest.y, { sightZ = 6 }),
+            false,
+            "sight ray at z=6 is blocked by 12px chest"
+        )
+        t.eq(
+            Height.hasLineOfSight(world, 40, chest.y, 120, chest.y, { sightZ = 16 }),
+            true,
+            "sight ray at z=16 clears 12px chest"
+        )
+
+        chest:destroy()
+        world:destroy()
+    end)
+
+    t.test("Top-bounce rebounds airborne actors off bounceable props and ignores non-bounceable props", function()
+        local world = love.physics.newWorld(0, 0)
+        world:setCallbacks(nil, nil, Height.preSolve, nil)
+        local physics = Physics.new(world)
+        local ctx = { physics = physics }
+
+        local chest = HuskRegistry.pointChest.spawn(ctx, { id = "pointChest", x = 100, y = 100 })
+        local bounced = 0
+        local actor = Husk.new({
+            x = 100,
+            y = 100 - chest.colliderHeight / 2,
+            width = 12,
+            height = 12,
+            colliderWidth = 10,
+            colliderHeight = 8,
+            bodyType = "dynamic",
+            bounceable = false,
+            spriteSheet = chest.spriteSheet,
+            physics = physics,
+            zHeight = 14,
+        })
+        actor.onPropBounce = function()
+            bounced = bounced + 1
+        end
+
+        -- Descend across chest top (zHeight = 12): prevWorldZ = 13 -> curWorldZ = 11.
+        actor.elevation = 0
+        actor.z = 13
+        actor.vz = -120
+        actor.isAirborne = true
+        Height.updateVertical(actor, 1 / 60)
+        world:update(1 / 60)
+        Height.flushBounces()
+
+        t.eq(bounced, 1, "descending onto bounceable chest triggers onPropBounce once")
+        t.ok(actor.vz > 100, "top-bounce sets upward rebound velocity")
+        t.eq(actor.isAirborne, true, "rebounded actor remains airborne")
+        t.eq(
+            Height.isPairIgnored(actor.collider, chest.collider),
+            true,
+            "actor/prop pair is temporarily ignored after bounce"
+        )
+
+        -- Advance timers past ignore duration so collision re-enables cleanly.
+        Height.updateTemporaryIgnores(0.3)
+        t.eq(Height.isPairIgnored(actor.collider, chest.collider), false, "temporary ignore expires after duration")
+
+        -- Non-bounceable prop (roastingSpit, zHeight = 16) must not bounce.
+        local spit = HuskRegistry.pointRoastingSpit.spawn(ctx, { id = "pointRoastingSpit", x = 200, y = 100 })
+        actor.collider.body:setPosition(200, 100 - spit.colliderHeight / 2)
+        actor:syncPosition()
+        actor.elevation = 0
+        actor.z = 17
+        actor.vz = -120
+        actor.isAirborne = true
+        Height.updateVertical(actor, 1 / 60)
+        world:update(1 / 60)
+        Height.flushBounces()
+
+        t.eq(bounced, 1, "non-bounceable roastingSpit does not trigger top-bounce")
+
+        Height.clearTemporaryIgnores()
+        actor:destroy()
+        chest:destroy()
+        spit:destroy()
+        world:destroy()
+    end)
 end

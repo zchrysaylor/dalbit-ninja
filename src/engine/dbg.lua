@@ -54,7 +54,9 @@ function dbg.drawSortInspector(entries, count, alpha)
                 local vessel = entry.vessel
                 local sortY = entry.sortY
                 local visualY = sortY - entry.worldZ
-                local halfW = vessel.colliderWidth / 2
+                local halfW = (
+                    (vessel.colliderWidth and vessel.colliderWidth > 0) and vessel.colliderWidth or vessel.width
+                ) / 2
                 local line1 = string.format("#%d %s y%.0f z%.0f", i, entry.sortReason or "base", sortY, entry.worldZ)
                 local meta = { string.format("%.7g/%.7g", entry.effectiveSortY, entry.depthSortY) }
                 if entry.clusterId then

@@ -93,7 +93,15 @@ function occlusion.place(sorter, entry)
     local z = entry.worldZ
     local top = z + (entry.kind == "shadow" and 1 or entry.vessel.zHeight)
     local support = entry.clusterId and sorter.clusterMax[entry.clusterId]
-    if support then
+    if entry.groundEffect then
+        entry.sortReason = "groundEffect"
+        if not support then
+            -- Flat floor props on the ground draw right after the flat ground pass.
+            entry.effectiveSortY, entry.depthSortY = -math.huge, entry.sortY
+            return
+        end
+        entry.effectiveSortY, entry.depthSortY = support + layers.SUPPORT_BUMP_EPS, -math.huge
+    elseif support then
         entry.effectiveSortY = support + layers.SUPPORT_BUMP_EPS
         entry.sortReason = "support"
     end
@@ -159,26 +167,36 @@ end
 local function orderDeck(deck, entries)
     local owner = deck.vessel
     local platform = owner.platform
-    local function onDeck(entry, margin)
-        return math.abs(entry.vessel.x - owner.x) <= platform.width / 2 + margin
-            and math.abs(entry.vessel.y - owner.y) <= platform.height / 2 + margin
+    local deckW, deckH
+    if platform then
+        deckW, deckH = platform.width, platform.height
+    else
+        deckW, deckH = owner.colliderWidth, owner.colliderHeight
     end
-    -- First settle the deck above everyone underneath it.
-    for _, entry in ipairs(entries) do
-        if
-            not entry.isPlatform
-            and entry.worldZ < deck.worldZ
-            and before(deck, entry)
-            and (onDeck(entry, 0) or (entry.sortY <= owner.y + platform.height / 2 and overlap(entry, deck)))
-        then
-            move(deck, entry.effectiveSortY + EPS, deck.sortY, "over actor")
+    local topZ = deck.platformTopZ or deck.worldZ
+    local function onDeck(entry, margin)
+        return math.abs(entry.vessel.x - owner.x) <= deckW / 2 + margin
+            and math.abs(entry.vessel.y - owner.y) <= deckH / 2 + margin
+    end
+    -- First settle a floating deck above everyone underneath it. Solid tops
+    -- rest on the ground and Y-sort normally against actors around them.
+    if not deck.isSolidTop then
+        for _, entry in ipairs(entries) do
+            if
+                not entry.isPlatform
+                and entry.worldZ < deck.worldZ
+                and before(deck, entry)
+                and (onDeck(entry, 0) or (entry.sortY <= owner.y + deckH / 2 and overlap(entry, deck)))
+            then
+                move(deck, entry.effectiveSortY + EPS, deck.sortY, "over actor")
+            end
         end
     end
     -- Then place riders and their shadows above the final deck position.
     for _, entry in ipairs(entries) do
         if
             not entry.isPlatform
-            and entry.worldZ >= deck.worldZ
+            and entry.worldZ >= topZ
             and before(entry, deck)
             and (onDeck(entry, layers.PLATFORM_DECK_MARGIN_PX) or overlap(entry, deck))
         then
@@ -188,8 +206,19 @@ local function orderDeck(deck, entries)
 end
 
 local function byHeight(a, b)
+    local az, bz = a.platformTopZ or a.worldZ, b.platformTopZ or b.worldZ
+    if az ~= bz then
+        return az < bz
+    end
+    return a.drawId < b.drawId
+end
+
+local function byAltitude(a, b)
     if a.worldZ ~= b.worldZ then
         return a.worldZ < b.worldZ
+    end
+    if a.sortY ~= b.sortY then
+        return a.sortY < b.sortY
     end
     return a.drawId < b.drawId
 end
@@ -204,7 +233,7 @@ local function byFeet(a, b)
     return a.drawId < b.drawId
 end
 
----Resolve platform decks, pairwise body overlap, and primary shadow clamping.
+---Resolve platform decks, pairwise body overlap, jump-over ordering, and primary shadow clamping.
 ---@param entries RenderEntry[]
 ---@return nil
 function occlusion.resolve(entries)
@@ -213,7 +242,7 @@ function occlusion.resolve(entries)
     for _, entry in ipairs(entries) do
         if entry.isPlatform then
             decks[#decks + 1] = entry
-        elseif entry.kind == "vessel" or entry.kind == "overhang" then
+        elseif (entry.kind == "vessel" or entry.kind == "overhang") and not entry.groundEffect then
             bodies[#bodies + 1] = entry
         end
     end
@@ -233,6 +262,24 @@ function occlusion.resolve(entries)
                 and before(front, back)
             then
                 move(front, back.effectiveSortY, math.max(front.depthSortY, back.depthSortY + EPS), "overlap")
+            end
+        end
+    end
+
+    -- Bodies clearing the top of an overlapping lower body draw over it.
+    table.sort(bodies, byAltitude)
+    for j, upper in ipairs(bodies) do
+        for i = 1, j - 1 do
+            local lower = bodies[i]
+            local lowerTop = lower.worldZ + (lower.vessel.zHeight or lower.vessel.height or 0)
+            if
+                upper.vessel ~= lower.vessel
+                and upper.worldZ > lower.worldZ
+                and upper.worldZ >= lowerTop
+                and overlap(lower, upper)
+                and before(upper, lower)
+            then
+                move(upper, lower.effectiveSortY, math.max(upper.depthSortY, lower.depthSortY + EPS), "above")
             end
         end
     end

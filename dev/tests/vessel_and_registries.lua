@@ -97,7 +97,7 @@ return function(t)
     t.test("all HuskRegistry scantlings spawn cleanly with valid sheets, anchors, and platforms", function()
         local world = love.physics.newWorld(0, 0)
         local physics = Physics.new(world)
-        local sortOffsets = { pointTent = -20, propBangseok = -16 }
+        local sortOffsets = { pointTent = -20 }
         local count = 0
         for id, scantling in pairs(HuskRegistry) do
             count = count + 1
@@ -109,13 +109,68 @@ return function(t)
             t.eq(imgW % husk.width, 0, id .. " frame width divides sheet width")
             t.eq(imgH % husk.height, 0, id .. " frame height divides sheet height")
             t.near(husk:getSortY(), anchorY + (sortOffsets[id] or 0), 0.01, id .. " sort anchor")
+            t.ok(husk.zHeight > 0, id .. " has positive zHeight")
             if husk.platform then
                 t.ok(husk.platform.width > 0 and husk.platform.height > 0, id .. " platform has positive dimensions")
                 t.ok(husk.collider.fixture:isSensor(), id .. " platform body fixture must be a sensor")
             end
+            if husk.walkableTop then
+                t.ok(husk.collider and not husk.collider.fixture:isSensor(), id .. " walkableTop needs solid collider")
+                t.eq(husk.bounceable, false, id .. " walkableTop must not be bounceable")
+            end
             husk:destroy()
         end
         t.ok(count > 0, "at least one HuskRegistry entry exists")
+        world:destroy()
+    end)
+
+    t.test("Husk prop model: noCollider, groundEffect, walkableTop, bounceable, and zHeight default", function()
+        local world = love.physics.newWorld(0, 0)
+        local physics = Physics.new(world)
+        local ctx = { physics = physics }
+
+        -- Pass-through clutter has no Box2D collider and anchors sortY at obj.y.
+        for _, id in ipairs({ "pointCampLog", "pointMossyLog", "pointLogStool", "pointNotchedStump" }) do
+            local h = HuskRegistry[id].spawn(ctx, { id = id, x = 80, y = 120 })
+            t.eq(h.collider, nil, id .. " spawns without a Box2D collider")
+            t.eq(h.bounceable, false, id .. " is not bounceable")
+            t.eq(h.groundEffect, false, id .. " Y-sorts as normal pass-through prop")
+            t.near(h:getSortY(), 120, 0.01, id .. " keeps ground anchor sortY")
+            h:destroy()
+        end
+
+        -- Flat floor props use groundEffect without a Box2D collider.
+        for _, id in ipairs({ "pointCampfirePit", "pointBoots", "propBangseok", "propRope", "propOpenBook" }) do
+            local h = HuskRegistry[id].spawn(ctx, { id = id, x = 80, y = 120 })
+            t.eq(h.collider, nil, id .. " spawns without a Box2D collider")
+            t.eq(h.groundEffect, true, id .. " is flagged as groundEffect")
+            h:destroy()
+        end
+
+        -- Roasting spit is 1 block high, solid, and not bounceable so a single jump clears it cleanly.
+        local spit = HuskRegistry.pointRoastingSpit.spawn(ctx, { id = "pointRoastingSpit", x = 80, y = 120 })
+        t.ok(spit.collider ~= nil, "roastingSpit has solid collider")
+        t.eq(spit.zHeight, 16, "roastingSpit is 16px (1 block) tall")
+        t.eq(spit.bounceable, false, "roastingSpit is not bounceable")
+        spit:destroy()
+
+        -- Solid bounceable props rebound airborne actors by default.
+        local chest = HuskRegistry.pointChest.spawn(ctx, { id = "pointChest", x = 80, y = 120 })
+        t.eq(chest.bounceable, true, "pointChest is bounceable")
+        t.eq(chest.walkableTop, false, "pointChest is not walkableTop")
+        chest:destroy()
+
+        -- Flat-topped solid props opt into walkableTop (which disables bounce).
+        local stump = HuskRegistry.pointLargeStump.spawn(ctx, { id = "pointLargeStump", x = 80, y = 120 })
+        t.eq(stump.walkableTop, true, "largeStump is walkableTop")
+        t.eq(stump.bounceable, false, "largeStump is not bounceable")
+        stump:destroy()
+
+        -- Default zHeight on extracted objects is math.floor(height / 2).
+        local vase = HuskRegistry.propVase.spawn(ctx, { id = "propVase", x = 80, y = 120 })
+        t.eq(vase.zHeight, math.max(1, math.floor(vase.height / 2)), "propVase defaults zHeight to height / 2")
+        vase:destroy()
+
         world:destroy()
     end)
 

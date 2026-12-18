@@ -49,6 +49,9 @@ drawLayers.PRIORITY = {
     STICKER = 0.15,
     PROXY_SHADOW = 0.49,
     SHADOW = 0.50,
+    -- Above SHADOW so a groundEffect prop's own clamped shadow draws underneath it;
+    -- other actors' shadows have larger effectiveSortY/depthSortY and still draw over it.
+    GROUND_EFFECT = 0.55,
     PLATFORM = 1.50,
     HUSK = 2.00,
     OVERHANG = 2.00,

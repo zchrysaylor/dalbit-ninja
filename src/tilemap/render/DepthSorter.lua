@@ -26,7 +26,10 @@ local shadowProjection = require("src.tilemap.render.shadowProjection")
 ---@field vessel? Vessel Owning Vessel (for `vessel`/`shadow`/`proxyShadow`/`overhang`).
 ---@field overhang? VesselOverhang Owning VesselOverhang (for `overhang`).
 ---@field ownerEntry? RenderEntry Owning body entry (for primary `shadow` clamping).
----@field isPlatform? boolean True for surface-only platform deck Husks (e.g. bridges).
+---@field isPlatform? boolean True for platform deck Husks (bridges and `walkableTop` props).
+---@field isSolidTop? boolean True for ground-resting `walkableTop` props whose top is a deck.
+---@field groundEffect? boolean True for flat floor props drawn just above the ground they rest on.
+---@field platformTopZ? number Absolute height of the deck surface riders stand on.
 ---@field spriteLeft? number Projected screen left X (dynamic entries).
 ---@field spriteRight? number Projected screen right X (dynamic entries).
 ---@field spriteTop? number Projected screen top Y (dynamic entries).
@@ -173,6 +176,9 @@ local function acquire(self, kind, source, vessel, priority, worldZ)
     entry.overhang = nil
     entry.ownerEntry = nil
     entry.isPlatform = false
+    entry.isSolidTop = false
+    entry.groundEffect = false
+    entry.platformTopZ = nil
     entry.previewAlpha = nil
     entry.shadowTargetElev = nil
     entry.shadowTargetCluster = nil
@@ -202,6 +208,7 @@ local function addSprite(self, vessel, priority, alpha, overhang)
         entry.spriteBottom = entry.spriteBottom - insets.bottom * vessel.scale
     end
     entry.overhang, entry.previewAlpha = overhang, alpha
+    entry.groundEffect = not overhang and not alpha and vessel.groundEffect == true
     occlusion.place(self, entry)
     return entry
 end
@@ -245,9 +252,17 @@ end
 ---@param mapQuery? MapQuery
 ---@return nil
 function DepthSorter:addVessel(vessel, priority, alpha, mapQuery)
-    local platform = vessel.platform ~= nil and not alpha
-    local body = addSprite(self, vessel, platform and PRIORITY.PLATFORM or priority, alpha)
+    local isGroundEffect = vessel.groundEffect == true and not alpha
+    local isSolidTop = vessel.walkableTop == true and not alpha
+    local platform = (vessel.platform ~= nil or isSolidTop) and not alpha
+    local bodyPriority = isGroundEffect and PRIORITY.GROUND_EFFECT
+        or (platform and not isSolidTop and PRIORITY.PLATFORM or priority)
+    local body = addSprite(self, vessel, bodyPriority, alpha)
+    local worldZ = Height.getWorldZ(vessel)
     body.isPlatform = platform
+    body.isSolidTop = isSolidTop
+    body.groundEffect = isGroundEffect
+    body.platformTopZ = isSolidTop and (worldZ + (vessel.zHeight or 0)) or worldZ
     if vessel.shadow and not alpha then
         addShadows(self, body, mapQuery)
     end

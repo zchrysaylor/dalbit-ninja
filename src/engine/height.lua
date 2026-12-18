@@ -29,6 +29,24 @@ local BODY_SAMPLE_RATIO = 0.45
 local DIAMOND_DX = { 0, -1, 1, 0, 0 }
 local DIAMOND_DY = { 0, 0, 0, -1, 1 }
 
+-- Rebound speed after landing on a bounceable prop's top (apex ~24px, a springy hop under room ceilings).
+local BOUNCE_JUMP_SPEED = 152
+-- Pixels a descending actor may already sit below a prop's top on the crossing frame and still bounce.
+local TOP_BOUNCE_TOLERANCE = 2
+-- Seconds an actor/prop pair stays non-colliding after a top-bounce so the rebound clears the prop.
+local DEFAULT_IGNORE_DURATION = 0.25
+
+---@class TemporaryIgnore
+---@field a collider
+---@field b collider
+---@field remaining number Seconds left before the pair collides again.
+
+---@type TemporaryIgnore[]
+local temporaryIgnores = {}
+-- Actors queued during `world:update` to rebound once the step finishes (set; dedups per frame).
+---@type table<Vessel, true>
+local pendingBounces = {}
+
 ---Convert height steps (`TILE_Z` units) into world pixels.
 ---@param steps? number
 ---@return number
@@ -191,7 +209,28 @@ function height.hasLineOfSight(world, fromX, fromY, toX, toY, opts)
                     end
                     return -1
                 end
+            else
+                -- Vessel-owned props (e.g. Husks) obstruct only the heights they occupy.
+                local col = fixture:getUserData()
+                local owner = type(col) == "table" and col.owner or nil
+                if owner then
+                    if vessel then
+                        if height.vesselsOverlapZ(vessel, owner) then
+                            blocked = true
+                            return 0
+                        end
+                        return -1
+                    elseif sightZ ~= nil then
+                        local minZ, maxZ = height.getZRange(owner)
+                        if minZ <= sightZ and sightZ < maxZ then
+                            blocked = true
+                            return 0
+                        end
+                        return -1
+                    end
+                end
             end
+            -- Barriers and untagged static geometry block at every height.
             blocked = true
             return 0
         end
@@ -199,6 +238,73 @@ function height.hasLineOfSight(world, fromX, fromY, toX, toY, opts)
     end)
 
     return not blocked
+end
+
+---Return whether `colA` and `colB` currently ignore each other after a top-bounce.
+---@param colA collider
+---@param colB collider
+---@return boolean
+function height.isPairIgnored(colA, colB)
+    for i = 1, #temporaryIgnores do
+        local entry = temporaryIgnores[i]
+        if (entry.a == colA and entry.b == colB) or (entry.a == colB and entry.b == colA) then
+            return true
+        end
+    end
+    return false
+end
+
+---Stop `colA` and `colB` from colliding for `duration` seconds (refreshes an existing pair).
+---@param colA collider
+---@param colB collider
+---@param duration? number Seconds; defaults to 0.25.
+---@return nil
+function height.addTemporaryIgnore(colA, colB, duration)
+    duration = duration or DEFAULT_IGNORE_DURATION
+    for i = 1, #temporaryIgnores do
+        local entry = temporaryIgnores[i]
+        if (entry.a == colA and entry.b == colB) or (entry.a == colB and entry.b == colA) then
+            entry.remaining = math.max(entry.remaining, duration)
+            return
+        end
+    end
+    temporaryIgnores[#temporaryIgnores + 1] = { a = colA, b = colB, remaining = duration }
+end
+
+---Count down temporary pair-ignores, dropping expired or destroyed pairs.
+---@param dt number Delta time in seconds.
+---@return nil
+function height.updateTemporaryIgnores(dt)
+    for i = #temporaryIgnores, 1, -1 do
+        local entry = temporaryIgnores[i]
+        entry.remaining = entry.remaining - dt
+        if entry.remaining <= 0 or entry.a:isDestroyed() or entry.b:isDestroyed() then
+            table.remove(temporaryIgnores, i)
+        end
+    end
+end
+
+---Drop every temporary pair-ignore and queued bounce (e.g. on map teardown).
+---@return nil
+function height.clearTemporaryIgnores()
+    temporaryIgnores = {}
+    pendingBounces = {}
+end
+
+---Apply rebounds queued by `preSolve` top-bounces. Call after `world:update(dt)`.
+---@return nil
+function height.flushBounces()
+    for actor in pairs(pendingBounces) do
+        if not actor:isRemoved() then
+            actor.vz = BOUNCE_JUMP_SPEED
+            actor.isAirborne = true
+            height.wake(actor)
+            if actor.onPropBounce then
+                actor:onPropBounce()
+            end
+        end
+    end
+    pendingBounces = {}
 end
 
 ---Return whether two non-sensor Box2D fixtures should collide given their vertical intervals.
@@ -209,6 +315,10 @@ end
 function height.shouldCollide(fixtureA, fixtureB)
     local colA = fixtureA:getUserData()
     local colB = fixtureB:getUserData()
+
+    if type(colA) == "table" and type(colB) == "table" and height.isPairIgnored(colA, colB) then
+        return false
+    end
 
     local blockA = height.getBlockMeta(colA)
     local blockB = height.getBlockMeta(colB)
@@ -229,13 +339,59 @@ function height.shouldCollide(fixtureA, fixtureB)
     return true
 end
 
----Box2D `preSolve` callback: disables solid contacts that do not overlap vertically.
+---Queue a rebound when airborne `actor` descends onto `prop`'s top this step, ignoring the pair so it clears.
+---@param actorCol collider
+---@param propCol collider
+---@param actor Vessel
+---@param prop Vessel
+---@param propFixture love.Fixture
+---@return boolean bounced
+local function tryTopBounce(actorCol, propCol, actor, prop, propFixture)
+    local prevWorldZ = actor.prevWorldZ
+    if not actor.isAirborne or prevWorldZ == nil or prop.bounceable ~= true or actor.bounceable then
+        return false
+    end
+
+    local curWorldZ = height.getWorldZ(actor)
+    if prevWorldZ <= curWorldZ then
+        return false
+    end
+
+    local propTop = height.getWorldZ(prop) + (prop.zHeight or prop.height or 16)
+    if prevWorldZ < propTop - TOP_BOUNCE_TOLERANCE or curWorldZ > propTop then
+        return false
+    end
+    local ax, ay = actorCol.body:getPosition()
+    if not propFixture:testPoint(ax, ay) then
+        return false
+    end
+
+    height.addTemporaryIgnore(actorCol, propCol, DEFAULT_IGNORE_DURATION)
+    pendingBounces[actor] = true
+    return true
+end
+
+---Box2D `preSolve` callback: disables solid contacts that do not overlap vertically,
+---and turns an airborne actor descending onto a bounceable prop's top into a rebound.
 ---@param fixtureA love.Fixture
 ---@param fixtureB love.Fixture
 ---@param contact love.Contact
 ---@return nil
 function height.preSolve(fixtureA, fixtureB, contact)
     if not height.shouldCollide(fixtureA, fixtureB) then
+        contact:setEnabled(false)
+        return
+    end
+
+    local colA = fixtureA:getUserData()
+    local colB = fixtureB:getUserData()
+    local vesselA = type(colA) == "table" and colA.owner or nil
+    local vesselB = type(colB) == "table" and colB.owner or nil
+    if not vesselA or not vesselB then
+        return
+    end
+
+    if tryTopBounce(colA, colB, vesselA, vesselB, fixtureB) or tryTopBounce(colB, colA, vesselB, vesselA, fixtureA) then
         contact:setEnabled(false)
     end
 end
@@ -326,17 +482,24 @@ function height.boostJump(vessel, extraHeight)
 end
 
 ---Advance vertical velocity and gravity for an airborne Vessel, clamping against overhead ceilings.
+---Records `vessel.prevWorldZ` every tick for `preSolve` top-bounce crossing checks.
 ---Leaves `z` untouched when `not vessel.isAirborne` so animation-driven hops (e.g. NPC nudges) stay intact.
 ---@param vessel Vessel
 ---@param dt number Delta time in seconds.
 ---@param mapQuery? MapQuery Optional map query facade for overhead ceiling checks.
 ---@return nil
 function height.updateVertical(vessel, dt, mapQuery)
-    if not vessel or vessel:isRemoved() or not vessel.isAirborne then
+    if not vessel or vessel:isRemoved() then
         return
     end
 
+    -- Recorded every tick so `preSolve` top-bounces compare against this step's exact crossing.
     local prevWorldZ = height.getWorldZ(vessel)
+    vessel.prevWorldZ = prevWorldZ
+    if not vessel.isAirborne then
+        return
+    end
+
     local zHeight = vessel.zHeight or vessel.height or 16
     local newZ = vessel.z + vessel.vz * dt - 0.5 * GRAVITY * dt * dt
     local newVz = vessel.vz - GRAVITY * dt

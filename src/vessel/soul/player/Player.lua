@@ -482,6 +482,13 @@ function Player:jump()
     return true
 end
 
+---Rebounding off a prop's top acts like a fresh jump: it reopens the flip window.
+---@return nil
+function Player:onPropBounce()
+    self.flipTimeLeft = FLIP_WINDOW
+    self:playPose("jump")
+end
+
 ---Query nearby interactables in front of the player's persisted facing direction.
 ---@return nil
 function Player:interact()

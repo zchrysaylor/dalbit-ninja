@@ -9,9 +9,13 @@ local Vessel = require("src.vessel.Vessel")
 ---@class HuskDef : VesselDef
 ---@field animOpts? {frames: string, row: integer, interval: number, paused?: boolean} Optional animation config.
 ---@field platform? HuskPlatformDef Optional surface-only platform deck descriptor (e.g. bridges).
+---@field groundEffect? boolean Flat floor prop drawn above the ground under every actor, excluded from body occlusion.
+---@field walkableTop? boolean Solid prop whose top (`elevation + zHeight`) can be jumped onto (no auto-climb).
+---@field bounceable? boolean Whether actors bounce off this prop. Defaults to true for solid non-platform props.
 
 ---Static or lightly animated world object (Challacade's "Prop").
 ---Concrete (`Husk.new`) and subclassable (`Projectile`).
+---`zHeight` defaults to `math.max(1, math.floor(height / 2))` when omitted.
 ---@class Husk : Vessel
 ---@field animOpts? {frames: string, row: integer, interval: number, paused?: boolean}
 ---@field platform? {width: number, height: number, thickness: number, surfaceOnly: boolean}
@@ -80,9 +84,18 @@ function Husk:init(def)
     vesselDef.shape = def.shape or "rectangle"
     vesselDef.bodyType = def.bodyType or "static"
     vesselDef.tags = def.tags or { "husk" }
+    vesselDef.zHeight = def.zHeight or math.max(1, math.floor(def.height / 2))
     Vessel.init(self, vesselDef)
 
     self.animOpts = def.animOpts
+    self.groundEffect = def.groundEffect == true
+    self.walkableTop = def.walkableTop == true
+    assert(not (self.walkableTop and (def.noCollider or def.sensor)), "walkableTop Husk needs a solid collider")
+    self.bounceable = def.bounceable ~= false
+        and not self.walkableTop
+        and not def.sensor
+        and def.platform == nil
+        and not def.noCollider
     if def.platform then
         self.platform = {
             width = def.platform.width,
