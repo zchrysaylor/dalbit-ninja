@@ -1,5 +1,6 @@
 local Flight = require("src.game.hanok.Flight")
 local interior = require("src.game.hanok.interior")
+local hanokView = require("src.ui.views.hanokView")
 
 ---@param t TestHarness
 return function(t)
@@ -125,5 +126,42 @@ return function(t)
                 end
             end
         end
+    end)
+
+    t.test("Hologram Hanok panels and HUD draw across every mode", function()
+        local realm = Realm.new()
+        realm:enterMap(interior.build(0))
+        local canvas = love.graphics.newCanvas(320, 180)
+        local function draw(name, fn, ...)
+            love.graphics.setCanvas(canvas)
+            local ok, err = pcall(fn, ...)
+            love.graphics.setCanvas()
+            t.ok(ok, ("hologram %s draws: %s"):format(name, tostring(err)))
+        end
+        draw("HUD", hanokView.hud, realm)
+        local panels = {
+            { "console", { kind = "console", primary = true } },
+            { "console", { kind = "console", primary = false } },
+            { "designs" },
+            { "map" },
+            { "skins" },
+            { "guide" },
+            { "lift" },
+            { "annexes" },
+            { "lock" },
+            { "window" },
+            { "survey" },
+            { "info", { kind = "info", label = "Note", detail = "Test room notes." } },
+        }
+        for _, entry in ipairs(panels) do
+            local mode, point = entry[1], entry[2]
+            draw(mode .. " panel", hanokView.panel, HanokState.new(realm, mode, point))
+        end
+        local rooms = HanokState.new(realm, "guide")
+        rooms.level = 1
+        rooms:open("rooms", 1)
+        draw("rooms panel", hanokView.panel, rooms)
+        canvas:release()
+        realm:destroy()
     end)
 end

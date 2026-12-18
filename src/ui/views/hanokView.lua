@@ -1,4 +1,4 @@
----Shared 208 x 136 instrument panel. Hit testing uses the very same regions
+---Shared 208 x 136 hologram panel. Hit testing uses the very same regions
 ---as drawing and only follows a real cursor movement, never a parked pointer.
 local Flight = require("src.game.hanok.Flight")
 local interior = require("src.game.hanok.interior")
@@ -9,7 +9,7 @@ local fittings = require("src.game.hanok.fittings")
 local view = {}
 local W = 208
 local H = 136
-local frame, controls, seals, rings, stand, crests
+local controls, seals, rings, stand, crests
 local skins = {}
 local skinPages = {}
 local pages = {}
@@ -21,10 +21,9 @@ local function sheetFrames(key, w, h)
 end
 
 local function init()
-    if frame then
+    if controls then
         return
     end
-    frame = NineSlice.new(GArt["hanok-frame"], 7, 7, 7, 7)
     controls = sheetFrames("hanok-controls", 32, 24)
     seals = sheetFrames("hanok-seals", 32, 24)
     rings = sheetFrames("hanok-rings", 36, 36)
@@ -170,15 +169,14 @@ function view.hit(s, sx, sy)
 end
 
 local function button(s, id)
-    local c = GTheme.colors
+    local holo = GTheme.hologram
+    local c = holo.colors
     local slot = s.mode == "skins" and Flight.skins[id].slot or id
     local x, y, w, h = unpack(boxes(s)[slot])
     local active = s.focus == id
-    rect(x, y, w, h, active and c.instrumentGold or c.instrumentInk)
-    rect(x + 1, y + 1, w - 2, h - 2, active and c.instrumentFace or c.textShadow)
-    if active then
-        rect(x + 1, y + 1, 2, h - 2, c.instrumentGold)
-    end
+    local skin = s.pressed == id and holo.slot.pressed or (active and holo.slot.selected or holo.slot.normal)
+    love.graphics.setColor(1, 1, 1, 1)
+    skin:draw(x, y, w, h)
     return x, y + (s.pressed == id and 1 or 0), w, h, active and c.textFocused or c.text
 end
 
@@ -217,10 +215,18 @@ end
 
 function pages.console(s, c)
     local f = s.flight
-    label(f:status(), 11, 11, c.instrumentGlow)
+    local holo = GTheme.hologram
+    label(f:status(), 11, 11, c.textMuted)
     label(Flight.sites[f.target or f.berth].name, 11, 11, c.textFocused, 169, "right")
-    rect(10, 21, 188, 2, c.instrumentInk)
-    rect(10, 21, math.floor(188 * f:progress()), 2, c.instrumentGlow)
+    love.graphics.setColor(1, 1, 1, 1)
+    holo.fillbar.track:draw(10, 19, 188, 5)
+    local fillW = math.floor(186 * f:progress())
+    if fillW >= 2 then
+        love.graphics.setColor(1, 1, 1, 1)
+        holo.fillbar.fill:draw(11, 20, fillW, 3)
+    elseif fillW == 1 then
+        rect(11, 20, 1, 3, c.textMuted)
+    end
     local lit = { f.phase ~= "landed", f.target ~= nil, f:inTransit(), f.brake, f.previous ~= nil, true }
     local primary = s.point.primary
     local design = Flight.consoles[f.console]
@@ -238,24 +244,23 @@ function pages.console(s, c)
             image("hanok-controls", controls[i + (lit[i] and 6 or 0)], x + 14, y + (primary and 1 or 3))
         end
         label(name, x, y + (primary and 25 or 29), color, w)
-        rect(x + w - 7, y + 4, 3, 3, lit[i] and c.instrumentOn or c.instrumentEdge)
+        rect(x + w - 7, y + 4, 3, 3, lit[i] and c.on or c.edge)
     end
     if primary then
         local x, y, w, _, color = button(s, 7)
         image("hanok-stand", crests[#crests], x + 5, y - 1)
         label("Console design", x + 24, y + 4, color)
-        label(design.name, x, y + 4, c.instrumentGlow, w - 14, "right")
-        for i = -3, 3 do
-            rect(x + w - 6 - math.abs(i), y + 7 + i, 2, 1, c.instrumentGold)
-        end
+        label(design.name, x, y + 4, c.textMuted, w - 16, "right")
+        love.graphics.setColor(1, 1, 1, 1)
+        love.graphics.draw(holo.icons.arrowRight, x + w - 13, y + 2)
     end
-    label(hint(s, element), 0, 111, c.instrumentGold, W)
-    label("E  Use     Arrows  Move     Esc  Close", 0, 121, c.instrumentGlow, W)
+    label(hint(s, element), 0, 111, c.gold, W)
+    label("E  Use     Arrows  Move     Esc  Close", 0, 121, c.textMuted, W)
 end
 
 function pages.designs(s, c)
-    label("Console design", 11, 11, c.instrumentGold)
-    label("Flight preview", 10, 11, c.instrumentGlow, 170, "right")
+    label("Console design", 11, 11, c.gold)
+    label("Flight preview", 10, 11, c.textMuted, 170, "right")
     image("hanok-stand", stand, 9, 22)
     local art = fittings.consoleArt(s.focus)
     local id = fittings.rotorFrame(s.focus, s.hanok.clock)
@@ -266,17 +271,18 @@ function pages.designs(s, c)
         image("hanok-stand", crests[i], x + 5, y)
         label(item.name, x + 24, y + 5, color)
         if i == s.flight.console then
-            rect(x + w - 8, y + 7, 3, 3, c.instrumentOn)
+            rect(x + w - 8, y + 7, 3, 3, c.on)
         end
     end
     label(Flight.consoles[s.focus].detail, 0, 108, c.text, W)
-    label("E  Apply     Esc  Cancel", 0, 120, c.instrumentGlow, W)
+    label("E  Apply     Esc  Cancel", 0, 120, c.textMuted, W)
 end
 
 function pages.map(s, c)
     local altar = s.point.primary and s.flight.console > 1
-    label("Star map", 11, 11, c.instrumentGold)
-    label("From " .. Flight.sites[s.flight.berth].name, 10, 11, c.instrumentGlow, 169, "right")
+    local holo = GTheme.hologram
+    label("Star map", 11, 11, c.gold)
+    label("From " .. Flight.sites[s.flight.berth].name, 10, 11, c.textMuted, 169, "right")
     image("hanok-chart", 8, 22)
     local here, to = Flight.sites[s.flight.berth], Flight.sites[s.focus]
     local d = math.max(1, math.floor(math.sqrt(Util.distanceSquared(here.u, here.v, to.u, to.v)) / 5))
@@ -285,65 +291,60 @@ function pages.map(s, c)
         local x = math.floor(8 + here.u + (to.u - here.u) * t)
         local y = math.floor(22 + here.v + (to.v - here.v) * t - 9 * math.sin(math.pi * t))
         if not altar or Util.distanceSquared(x, y, 8 + to.u, 22 + to.v) > 18 * 18 then
-            rect(x - 1, y - 1, 3, 3, c.instrumentInk)
+            rect(x - 1, y - 1, 3, 3, c.ink)
             rect(x, y, 1, 1, c.textFocused)
         end
     end
     for id, site in ipairs(Flight.sites) do
         local u, v = 8 + site.u, 22 + site.v
         local picked = id == s.focus
-        local color = picked and c.instrumentGold or c.textFocused
+        local color = picked and c.gold or c.textFocused
         if id == s.flight.berth then
             local y = v + (picked and altar and 17 or 8)
-            rect(u - 7, y, 15, 4, c.instrumentInk)
-            rect(u - 6, y + 1, 13, 2, c.instrumentGlow)
+            rect(u - 7, y, 15, 4, c.ink)
+            rect(u - 6, y + 1, 13, 2, c.textMuted)
         end
         if picked and altar then
             local turn = math.floor(s.hanok.clock * 8) % 12
             image("hanok-rings", rings[(s.flight.console - 2) * 12 + turn + 1], u - 18, v - 18)
         elseif picked then
-            for _, dx in ipairs({ -1, 1 }) do
-                for _, dy in ipairs({ -1, 1 }) do
-                    local x, y = u + dx * 11, v + dy * 10
-                    rect(x - 1, y - (dy > 0 and 5 or 1), 3, 7, c.instrumentInk)
-                    rect(x - (dx > 0 and 5 or 1), y - 1, 7, 3, c.instrumentInk)
-                    rect(x, y - (dy > 0 and 4 or 0), 1, 5, color)
-                    rect(x - (dx > 0 and 4 or 0), y, 5, 1, color)
-                end
-            end
+            love.graphics.setColor(1, 1, 1, 1)
+            holo.reticle:draw(u - 12, v - 11, 24, 22)
         end
         if not (picked and altar) then
             v = v - 9 - (picked and math.floor(1.5 + math.sin(s.hanok.clock * 6) * 1.5) or 0)
             for j = 0, 3 do
-                rect(u - 3 + j, v + j, 7 - j * 2, 1, c.instrumentInk)
+                rect(u - 3 + j, v + j, 7 - j * 2, 1, c.ink)
             end
             rect(u - 1, v, 3, 1, color)
             rect(u, v + 1, 1, 1, color)
         end
     end
-    label(to.name, 0, 107, c.instrumentGold, W)
+    label(to.name, 0, 107, c.gold, W)
     if altar then
         -- Read-only ship time and door anchor. Pilots still choose a fixed berth.
         local t = math.floor(s.hanok.clock)
         local clock = ("T %02d:%02d:%02d"):format(math.floor(t / 3600) % 24, math.floor(t / 60) % 60, t % 60)
-        label(clock, 10, 107, c.instrumentGlow)
-        label(("X%d Y%d"):format(to.x, to.y), 10, 107, c.instrumentGlow, 188, "right")
+        label(clock, 10, 107, c.textMuted)
+        label(("X%d Y%d"):format(to.x, to.y), 10, 107, c.textMuted, 188, "right")
     end
     local help = here == to and "Current berth" or "Arrows  Browse     E  Set course"
     if s.flight.phase ~= "powered" then
         help = "Arrows  Browse     E  Close"
     end
-    label(s.notice or help, 0, 120, c.instrumentGlow, W)
+    label(s.notice or help, 0, 120, c.textMuted, W)
 end
 
 function pages.skins(s, c)
-    label("Disguises", 11, 11, c.instrumentGold)
+    local holo = GTheme.hologram
+    label("Disguises", 11, 11, c.gold)
     local group = Flight.skins[s.focus].group
     for i, tab in ipairs(Flight.skinGroups) do
         local x, y, w, h = unpack(skinTabBoxes[i])
         local active = i == group
-        rect(x, y, w, h, active and c.instrumentFace or c.textShadow)
-        rect(x, y + h - 1, w, 1, active and c.instrumentGold or c.instrumentInk)
+        local tabSkin = active and holo.tab.selected or holo.tab.normal
+        love.graphics.setColor(1, 1, 1, 1)
+        tabSkin:draw(x, y, w, h)
         label(tab.name, x, y + (s.pressed == -i and 5 or 4), active and c.textFocused or c.text, w)
     end
     local t = s.hanok.clock % 4
@@ -351,22 +352,22 @@ function pages.skins(s, c)
     local pose = fittings.shellFrame(s.focus, door, t >= 0.85 and t < 3.25, s.hanok.clock)
     image("hanok-garden", 10, 24)
     image("hanok-disguises", skins[s.focus][pose], 21, 30)
-    label(s.focus == s.flight.skin and "In use" or "Preview", 10, 91, c.instrumentGlow, 70)
+    label(s.focus == s.flight.skin and "In use" or "Preview", 10, 91, c.textMuted, 70)
     for _, i in ipairs(Flight.skinGroups[group].ids) do
         local x, y, w, h, color = button(s, i)
         label(Flight.skins[i].name, x, y + math.floor((h - 6) / 2), color, w)
         if i == s.flight.skin then
-            rect(x + w - 8, y + math.floor((h - 3) / 2), 3, 3, c.instrumentOn)
+            rect(x + w - 8, y + math.floor((h - 3) / 2), 3, 3, c.on)
         end
     end
     label(Flight.skins[s.focus].detail, 0, 108, c.text, W)
-    label("E  Apply    Left / Right  Group    Esc  Back", 0, 120, c.instrumentGlow, W)
+    label("E  Apply    Left / Right  Group    Esc  Back", 0, 120, c.textMuted, W)
 end
 
 local function directory(s, c)
     local rooms = s.mode == "rooms"
     local title = rooms and interior.decks[s.level].name or (s.mode == "lift" and "Lift" or "Deck guide")
-    label(title, 11, 11, c.instrumentGold)
+    label(title, 11, 11, c.gold)
     for id = 1, #boxes(s) do
         local x, y, w, h, color = button(s, id)
         local text
@@ -385,72 +386,73 @@ local function directory(s, c)
     local help = s.mode == "lift" and "E  Ride lift"
         or (rooms or s.focus == 1) and "E  Guide me here"
         or "E  View rooms"
-    label(help .. "     Esc  Back", 0, 119, c.instrumentGlow, W)
+    label(help .. "     Esc  Back", 0, 119, c.textMuted, W)
 end
 
 function pages.annexes(s, c)
-    label("Annex dial", 11, 11, c.instrumentGold)
+    label("Annex dial", 11, 11, c.gold)
     label(interior.annexes[s.address].name, 0, 27, c.text, W)
     local digits = ("%02d"):format(s.address)
     for i = 1, 2 do
         local x, y, w, _, color = button(s, i)
         label("+", x, y + 5, color, w)
-        label(digits:sub(i, i), x, y + 20, c.instrumentGold, w)
+        label(digits:sub(i, i), x, y + 20, c.gold, w)
         label("-", x, y + 35, color, w)
     end
-    label("Left / Right    Up / Down", 0, 93, c.instrumentGlow, W)
-    label(("E  Visit annex %02d"):format(s.address), 0, 108, c.instrumentGold, W)
+    label("Left / Right    Up / Down", 0, 93, c.textMuted, W)
+    label(("E  Visit annex %02d"):format(s.address), 0, 108, c.gold, W)
     label("Esc  Back", 0, 120, c.text, W)
 end
 
 function pages.info(s, c)
-    label(s.point.label, 11, 11, c.instrumentGold)
+    label(s.point.label, 11, 11, c.gold)
     local _, lines = Fonts.wrap("small", s.point.detail, 170, panelScale())
     for i, part in ipairs(lines) do
         line(part, 0, 60 - #lines * 6 + i * 12, c.textFocused, W)
     end
     local x, y, w = button(s, 1)
-    label("E  Close", x, y + 4, c.instrumentGlow, w)
+    label("E  Close", x, y + 4, c.textMuted, w)
 end
 
 function pages.lock(s, c)
-    label("Time seal", 11, 11, c.instrumentGold)
+    label("Time seal", 11, 11, c.gold)
     label("Light all three seals", 0, 29, c.text, W)
     for i = 1, 3 do
         local x, y, w = button(s, i)
-        local color = s.switches[i] and c.instrumentOn or c.instrumentEdge
+        local color = s.switches[i] and c.on or c.edge
         rect(x + 11, y + 12, 22, 16, color)
         rect(x + 14, y + 9, 16, 22, color)
-        rect(x + 15, y + 12, 10, 2, c.instrumentGlow)
-        label(tostring(i), x, y + 17, c.instrumentInk, w)
+        rect(x + 15, y + 12, 10, 2, c.text)
+        label(tostring(i), x, y + 17, c.ink, w)
     end
     label("Open the relic store", 0, 96, c.text, W)
-    label("E  Press     Esc  Back", 0, 117, c.instrumentGlow, W)
+    label("E  Press     Esc  Back", 0, 117, c.textMuted, W)
 end
 
 function pages.window(s, c)
     local f = s.flight
     local id = fittings.scannerFrame(f, s.hanok.clock)
-    label("Spyglass", 11, 11, c.instrumentGold)
-    rect(14, 22, 180, 84, c.instrumentInk)
+    label("Spyglass", 11, 11, c.gold)
+    love.graphics.setColor(1, 1, 1, 1)
+    GTheme.hologram.panelInner:draw(14, 22, 180, 84)
     image("hanok-scanner", fittings.getScannerQuad(id), 16, 24, 0, 4)
     local x, y, w = button(s, 1)
-    label(f:status() .. "    " .. Flight.sites[f.target or f.berth].name, x, y + 4, c.instrumentGlow, w)
+    label(f:status() .. "    " .. Flight.sites[f.target or f.berth].name, x, y + 4, c.textMuted, w)
 end
 
 function pages.survey(s, c)
-    label(("Watch mirrors    %02d / %02d"):format(s.focus, #interior.powerRooms), 11, 11, c.instrumentGold)
-    rect(46, 21, 116, 84, c.instrumentInk)
+    label(("Watch mirrors    %02d / %02d"):format(s.focus, #interior.powerRooms), 11, 11, c.gold)
+    local holo = GTheme.hologram
+    love.graphics.setColor(1, 1, 1, 1)
+    holo.panelInner:draw(46, 21, 116, 84)
     if s.feed then
         monitor.draw(s.feed, s.hanok)
     end
-    for _, side in ipairs({ -1, 1 }) do
-        for i = -5, 5 do
-            rect(103 + side * (76 - math.abs(i)), 63 + i, 3, 1, c.instrumentGold)
-        end
-    end
+    love.graphics.setColor(1, 1, 1, 1)
+    love.graphics.draw(holo.icons.arrowLeft, 22, 58)
+    love.graphics.draw(holo.icons.arrowRight, 176, 58)
     label(s.feed and s.feed.name or "", 0, 108, c.textFocused, W)
-    label("Arrows  Scan     Esc  Back", 0, 120, c.instrumentGlow, W)
+    label("Arrows  Scan     Esc  Back", 0, 120, c.textMuted, W)
 end
 
 pages.guide = directory
@@ -461,28 +463,31 @@ local function startPanel()
     local x, y, scale = transform()
     love.graphics.translate(x, y)
     love.graphics.scale(scale, scale)
-    return GTheme.colors
+    return GTheme.hologram.colors
 end
 
----Draw the modal Hanok instrument panel for `s`.
+---Draw the modal Hanok hologram panel for `s`.
 ---@param s HanokState
 ---@return nil
 function view.panel(s)
     init()
     Util.safeDraw(function()
-        rect(0, 0, View.getWidth(), View.getHeight(), GTheme.colors.backdrop)
+        rect(0, 0, View.getWidth(), View.getHeight(), GTheme.hologram.colors.backdrop)
         local c = startPanel()
+        local hologram = GTheme.hologram
         love.graphics.setColor(1, 1, 1, 1)
-        frame:draw(0, 0, W, H)
+        hologram.panel:draw(0, 0, W, H)
         pages[s.mode](s, c)
-        label("X", 187, 11, c.text, 14)
+        love.graphics.setColor(1, 1, 1, 1)
+        love.graphics.draw(hologram.icons.close, 190, 9)
     end)
 end
 
 local function tag(text, x, y, color, align)
     local w = math.ceil(Fonts.measureWidth("small", text, panelScale())) + 10
     x = align == "right" and x - w or align == "center" and math.floor(x - w / 2) or x
-    rect(x, y, w, 13, GTheme.colors.instrumentShade)
+    love.graphics.setColor(1, 1, 1, 1)
+    GTheme.hologram.tag:draw(x, y, w, 13)
     line(text, x + 5, y + 3, color)
 end
 
@@ -501,7 +506,7 @@ function view.hud(realm)
     Util.safeDraw(function()
         local c = startPanel()
         if not area then
-            return tag("E  " .. point.label, 104, 122, c.instrumentGold, "center")
+            return tag("E  " .. point.label, 104, 122, c.gold, "center")
         end
 
         local bridge = area.level == 0
@@ -513,8 +518,8 @@ function view.hud(realm)
         local guide = "M  Guide"
         if bridge then
             if flying then
-                tag(flight:status(), 0, 0, c.instrumentGlow)
-                tag(Flight.sites[flight.target].name, W, 0, c.instrumentGlow, "right")
+                tag(flight:status(), 0, 0, c.textMuted)
+                tag(Flight.sites[flight.target].name, W, 0, c.textMuted, "right")
             end
             local brake, beside = hanok:brakePrompt(player, point)
             local pointer = brake and fittings.onBrake(point, Lens.getMouseWorldPosition())
@@ -535,25 +540,25 @@ function view.hud(realm)
                 status = "In flight"
             end
             tag(location, 0, 0, c.textFocused)
-            tag(status, W, 0, c.instrumentGlow, "right")
+            tag(status, W, 0, c.textMuted, "right")
             guide = flying and (not point or point.kind == "info") and guide
             local north, south = interior.door(area, player)
             if north and not hanok.waypoint then
-                tag("N   " .. north, 104, 18, c.instrumentGlow, "center")
-                tag("S   " .. south, 104, 108, c.instrumentGlow, "center")
+                tag("N   " .. north, 104, 18, c.textMuted, "center")
+                tag("S   " .. south, 104, 108, c.textMuted, "center")
             end
         end
         if guide then
-            tag(guide, W, 123, c.instrumentGlow, "right")
+            tag(guide, W, 123, c.textMuted, "right")
         end
         local route = hanok.waypoint and interior.guidance(hanok, player, point)
         if route then
-            tag(route, 104, 16, c.instrumentGold, "center")
+            tag(route, 104, 16, c.gold, "center")
         end
         if flying and point and point.kind == "exit" then
-            tag(bridge and "Doors sealed" or "Doors sealed in flight", 0, 123, c.instrumentWarning)
+            tag(bridge and "Doors sealed" or "Doors sealed in flight", 0, 123, c.warning)
         elseif prompt then
-            tag(prompt, 0, 123, c.instrumentGold)
+            tag(prompt, 0, 123, c.gold)
         end
     end)
 end

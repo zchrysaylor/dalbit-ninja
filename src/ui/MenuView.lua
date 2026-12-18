@@ -1,5 +1,5 @@
 ---Reusable stacked-page menu UI controller and renderer.
----Handles layout, keyboard focus navigation, mouse hover/click/drag, and wood-panel drawing.
+---Handles layout, keyboard focus navigation, mouse hover/click/drag, and paper-panel drawing.
 ---Game states supply pages and an `onClose` callback; UI widgets live in `src/ui/widgets.lua`.
 
 local widgets = require("src.ui.widgets")
@@ -7,8 +7,14 @@ local widgets = require("src.ui.widgets")
 -- Layout sizes are in UI pixels: the same pixel size as the game world, so the UI theme art
 -- draws at the world's chunky scale (see `View.getUiScale`).
 local PANEL_PADDING_X = 10
-local PANEL_PADDING_TOP = 7
 local PANEL_PADDING_BOTTOM = 10
+-- The title banner straddles the panel's top edge and may overhang each side by up to 4px.
+local BANNER_OVERHANG = 4
+local BANNER_SIDE_OVERHANG = 4
+-- Banner rows 1-13 are the ribbon face; row 14 is its lip and 15-17 the curled tails.
+local BANNER_FACE_TOP = 1
+local BANNER_FACE_HEIGHT = 13
+-- Space between the banner's bottom edge and the interior panel.
 local TITLE_GAP = 5
 local CONTENT_INSET = 4 -- interior panel margin around the rows
 local ROW_GAP = 3
@@ -21,7 +27,7 @@ local ROW_GAP = 3
 ---@class MenuPageLayout
 ---@field panel MenuRect
 ---@field content MenuRect Interior panel behind the rows.
----@field titleHeight integer
+---@field banner MenuRect Title banner straddling the panel's top edge.
 ---@field items MenuItemLayout[]
 
 ---@class MenuPageEntry
@@ -186,13 +192,18 @@ end
 ---@return MenuPageLayout
 function MenuView:layoutPage()
     local page = assert(self:currentEntry(), "MenuView has no open pages").page
+    local P = GTheme.paper
     local scale = View.getUiScale()
     local uiWidth = math.floor(View.getWidth() / scale)
     local uiHeight = math.floor(View.getHeight() / scale)
-    local titleHeight = math.ceil(Fonts.measureHeight("title", scale))
 
+    local titleW = Fonts.measureWidth("title", page.title, scale)
+    local bannerH = P.metrics.bannerHeight
+    local minContentWidth = math.ceil(titleW)
+        + P.metrics.bannerPadX * 2
+        - BANNER_SIDE_OVERHANG * 2
+        - PANEL_PADDING_X * 2
     local rowsHeight = 0
-    local minContentWidth = Fonts.measureWidth("title", page.title, scale)
     for i, item in ipairs(page.items) do
         local handler = widgets.getHandler(item)
         rowsHeight = rowsHeight + handler.height(item) + (i > 1 and ROW_GAP or 0)
@@ -201,16 +212,26 @@ function MenuView:layoutPage()
 
     local contentHeight = rowsHeight + CONTENT_INSET * 2
     local panelWidth = math.max(page.width or 0, math.ceil(minContentWidth) + PANEL_PADDING_X * 2)
-    local panelHeight = PANEL_PADDING_TOP + titleHeight + TITLE_GAP + contentHeight + PANEL_PADDING_BOTTOM
+    local headerHeight = bannerH - BANNER_OVERHANG + TITLE_GAP
+    local panelHeight = headerHeight + contentHeight + PANEL_PADDING_BOTTOM
+    -- center the whole footprint, banner overhang included
     local panel = {
         x = math.floor((uiWidth - panelWidth) / 2),
-        y = math.floor((uiHeight - panelHeight) / 2),
+        y = math.floor((uiHeight - panelHeight - BANNER_OVERHANG) / 2) + BANNER_OVERHANG,
         w = panelWidth,
         h = panelHeight,
     }
+    local bannerW =
+        math.max(40, math.min(panelWidth + BANNER_SIDE_OVERHANG * 2, math.ceil(titleW) + P.metrics.bannerPadX * 2))
+    local banner = {
+        x = math.floor(panel.x + (panelWidth - bannerW) / 2),
+        y = panel.y - BANNER_OVERHANG,
+        w = bannerW,
+        h = bannerH,
+    }
     local content = {
         x = panel.x + PANEL_PADDING_X - CONTENT_INSET,
-        y = panel.y + PANEL_PADDING_TOP + titleHeight + TITLE_GAP,
+        y = panel.y + headerHeight,
         w = panelWidth - (PANEL_PADDING_X - CONTENT_INSET) * 2,
         h = contentHeight,
     }
@@ -233,7 +254,7 @@ function MenuView:layoutPage()
         y = y + h + ROW_GAP
     end
 
-    return { panel = panel, content = content, titleHeight = titleHeight, items = items }
+    return { panel = panel, content = content, banner = banner, items = items }
 end
 
 ---Return the mouse position in UI pixels.
@@ -386,18 +407,22 @@ function MenuView:draw()
         love.graphics.scale(View.getUiScale())
         love.graphics.setColor(1, 1, 1, 1)
 
+        local P = GTheme.paper
         local panel = layout.panel
         local content = layout.content
-        GTheme.panels.outer:draw(panel.x, panel.y, panel.w, panel.h)
-        GTheme.panels.inner:draw(content.x, content.y, content.w, content.h)
+        local banner = layout.banner
+        P.panels.outer:draw(panel.x, panel.y, panel.w, panel.h)
+        P.panels.inner:draw(content.x, content.y, content.w, content.h)
+        P.banner:draw(banner.x, banner.y, banner.w, banner.h)
 
-        Fonts.print("title", entry.page.title, panel.x, panel.y + PANEL_PADDING_TOP, {
-            width = panel.w,
-            height = layout.titleHeight,
+        Fonts.print("title", entry.page.title, banner.x, banner.y + BANNER_FACE_TOP, {
+            width = banner.w,
+            height = BANNER_FACE_HEIGHT,
             align = "center",
             valign = "middle",
-            color = GTheme.colors.textFocused,
-            shadow = GTheme.colors.textShadow,
+            color = P.colors.title,
+            shadow = P.colors.textShadow,
+            shadowOffset = 0.2,
         })
 
         for _, placed in ipairs(layout.items) do

@@ -1,34 +1,104 @@
--- Dedicated module for defining the UI theme elements.
+-- Dedicated module for defining the UI theme elements: the parchment `paper` menu theme
+-- and the luminous `hologram` Hanok instrument theme.
 ---@alias ThemeColor [number, number, number, number]
 
----@class ThemePanels
+---@class PaperPanels
 ---@field outer NineSlice
 ---@field inner NineSlice
 
----@class ThemeButtons
+---@class PaperButtons
 ---@field normal NineSlice
 ---@field hover NineSlice
 ---@field pressed NineSlice Drawn one pixel lower, so the face sinks when pressed.
 ---@field disabled NineSlice
 
----@class ThemeSliderKnobs
+---@class PaperSliderKnobs
 ---@field normal love.Image
 ---@field hover love.Image
 ---@field disabled love.Image
 
----@class ThemeArrow
+---@class PaperSlider
+---@field bar NineSlice Recessed track behind the fill.
+---@field fill NineSlice Value fill drawn inside the bar.
+---@field knobs PaperSliderKnobs
+
+---@class PaperArrow
 ---@field normal love.Image
 ---@field hover love.Image
 
----@class ThemeArrows
----@field left ThemeArrow
----@field right ThemeArrow
+---@class PaperArrows
+---@field left PaperArrow
+---@field right PaperArrow
 
----@class ThemeMetrics
+---@class PaperMetrics
 ---@field buttonFaceTop integer Pixels of top border/highlight above the button text face.
 ---@field buttonFaceBottom integer Pixels of bottom lip/shadow below the button text face.
 ---@field buttonPressedOffsetY integer Vertical shift of button label while pressed.
 ---@field arrowRightOffsetX integer Rightward nudge compensating for transparent sprite padding.
+---@field sliderBarInset integer Pixels between the slider bar edge and its fill.
+---@field bannerHeight integer Height of the title banner in pixels.
+---@field bannerPadX integer Horizontal padding between banner ends and the title text.
+
+---@class PaperColors
+---@field text ThemeColor
+---@field textFocused ThemeColor
+---@field textDisabled ThemeColor
+---@field textShadow ThemeColor
+---@field title ThemeColor
+---@field buttonText ThemeColor
+---@field buttonTextDisabled ThemeColor
+---@field sliderFillDisabled ThemeColor
+---@field focusGlow ThemeColor
+---@field focusRule ThemeColor
+
+---@class PaperTheme
+---@field panels PaperPanels
+---@field banner NineSlice
+---@field buttons PaperButtons
+---@field slider PaperSlider
+---@field arrows PaperArrows
+---@field metrics PaperMetrics
+---@field colors PaperColors
+
+---@class HologramSlots
+---@field normal NineSlice
+---@field selected NineSlice
+---@field pressed NineSlice
+
+---@class HologramTabs
+---@field normal NineSlice
+---@field selected NineSlice
+
+---@class HologramFillbar
+---@field track NineSlice
+---@field fill NineSlice
+
+---@class HologramIcons
+---@field close love.Image
+---@field arrowLeft love.Image
+---@field arrowRight love.Image
+
+---@class HologramColors
+---@field text ThemeColor
+---@field textFocused ThemeColor
+---@field textMuted ThemeColor
+---@field ink ThemeColor
+---@field edge ThemeColor
+---@field gold ThemeColor
+---@field on ThemeColor
+---@field warning ThemeColor
+---@field backdrop ThemeColor
+
+---@class HologramTheme
+---@field panel NineSlice
+---@field panelInner NineSlice
+---@field slot HologramSlots
+---@field tab HologramTabs
+---@field tag NineSlice
+---@field fillbar HologramFillbar
+---@field reticle NineSlice Corner-bracket focus frame.
+---@field icons HologramIcons
+---@field colors HologramColors
 
 ---@class ThemeFonts
 ---@field title love.Font
@@ -39,32 +109,33 @@
 ---@class ThemeColors
 ---@field text ThemeColor
 ---@field textFocused ThemeColor
----@field textDisabled ThemeColor
 ---@field textShadow ThemeColor
----@field buttonText ThemeColor
----@field buttonTextDisabled ThemeColor
 ---@field backdrop ThemeColor
----@field sliderTrack ThemeColor
----@field sliderTrackOutline ThemeColor
----@field sliderFill ThemeColor
----@field sliderFillDisabled ThemeColor
 ---@field meleeSwing ThemeColor
 ---@field editorAccent ThemeColor
----@field instrumentInk ThemeColor
----@field instrumentFace ThemeColor
----@field instrumentEdge ThemeColor
----@field instrumentGlow ThemeColor
----@field instrumentGold ThemeColor
----@field instrumentOn ThemeColor
----@field instrumentWarning ThemeColor
----@field instrumentShade ThemeColor
+---@field paperText ThemeColor
+---@field paperTextFocused ThemeColor
+---@field paperTextDisabled ThemeColor
+---@field paperTextShadow ThemeColor
+---@field paperTitle ThemeColor
+---@field paperButtonText ThemeColor
+---@field paperButtonTextDisabled ThemeColor
+---@field paperSliderFillDisabled ThemeColor
+---@field paperFocusGlow ThemeColor
+---@field paperFocusRule ThemeColor
+---@field hologramText ThemeColor
+---@field hologramTextFocused ThemeColor
+---@field hologramTextMuted ThemeColor
+---@field hologramInk ThemeColor
+---@field hologramEdge ThemeColor
+---@field hologramGold ThemeColor
+---@field hologramOn ThemeColor
+---@field hologramWarning ThemeColor
+---@field hologramBackdrop ThemeColor
 
 ---@class theme
----@field panels ThemePanels
----@field buttons ThemeButtons
----@field sliderKnobs ThemeSliderKnobs
----@field arrows ThemeArrows
----@field metrics ThemeMetrics
+---@field paper PaperTheme
+---@field hologram HologramTheme
 ---@field fonts ThemeFonts
 ---@field colors ThemeColors
 local theme = {}
@@ -79,40 +150,137 @@ local function rgb(r, g, b, a)
     return { r / 255, g / 255, b / 255, a or 1 }
 end
 
----@type ThemePanels
-theme.panels = {
-    outer = NineSlice.new(GArt["ui-panel"], 6, 5, 6, 5),
-    inner = NineSlice.new(GArt["ui-panel-interior"], 5, 5, 5, 5),
+---Build a NineSlice from a loaded `GArt` key.
+---@param name string
+---@param left integer
+---@param right integer
+---@param top integer
+---@param bottom integer
+---@return NineSlice
+local function slice(name, left, right, top, bottom)
+    return NineSlice.new(GArt[name], left, right, top, bottom)
+end
+
+-- UI colors come from the Apollo palette (art/apollo.gpl), like the theme art
+---@type ThemeColors
+theme.colors = {
+    -- shared dark-surface colors
+    text = rgb(231, 213, 179), -- #e7d5b3
+    textFocused = rgb(235, 237, 233), -- #ebede9
+    textShadow = rgb(21, 29, 40), -- #151d28
+    backdrop = rgb(21, 29, 40, 0.6), -- #151d28
+    meleeSwing = rgb(232, 193, 112), -- #e8c170
+    editorAccent = rgb(232, 193, 112), -- #e8c170
+    -- paper menus: dark ink on warm parchment
+    paperText = rgb(77, 43, 50), -- #4d2b32
+    paperTextFocused = rgb(52, 28, 39), -- #341c27
+    paperTextDisabled = rgb(87, 114, 119), -- #577277
+    paperTextShadow = rgb(235, 237, 233, 0.55), -- #ebede9
+    paperTitle = rgb(52, 28, 39), -- #341c27
+    paperButtonText = rgb(52, 28, 39), -- #341c27
+    paperButtonTextDisabled = rgb(57, 74, 80), -- #394a50
+    paperSliderFillDisabled = rgb(129, 151, 150), -- #819796
+    paperFocusGlow = rgb(232, 193, 112, 0.35), -- #e8c170
+    paperFocusRule = rgb(173, 119, 87), -- #ad7757
+    -- hologram Hanok UI: luminous ice, cyan and gold on deep navy
+    hologramText = rgb(164, 221, 219), -- #a4dddb
+    hologramTextFocused = rgb(235, 237, 233), -- #ebede9
+    hologramTextMuted = rgb(115, 190, 211), -- #73bed3
+    hologramInk = rgb(16, 20, 31), -- #10141f
+    hologramEdge = rgb(79, 143, 186), -- #4f8fba
+    hologramGold = rgb(232, 193, 112), -- #e8c170
+    hologramOn = rgb(168, 202, 88), -- #a8ca58
+    hologramWarning = rgb(218, 134, 62), -- #da863e
+    hologramBackdrop = rgb(16, 20, 31, 0.22), -- #10141f
 }
 
--- 3px top keeps the highlight row (and the pressed variant's 1px drop) out of the stretched middle
----@type ThemeButtons
-theme.buttons = {
-    normal = NineSlice.new(GArt["ui-button"], 3, 3, 3, 2),
-    hover = NineSlice.new(GArt["ui-button-hover"], 3, 3, 3, 2),
-    pressed = NineSlice.new(GArt["ui-button-pressed"], 3, 3, 3, 2),
-    disabled = NineSlice.new(GArt["ui-button-disabled"], 3, 3, 3, 2),
+local c = theme.colors
+
+---@type PaperTheme
+theme.paper = {
+    panels = {
+        outer = slice("ui-paper-panel", 8, 8, 8, 8),
+        inner = slice("ui-paper-panel-interior", 4, 4, 4, 4),
+    },
+    banner = slice("ui-paper-banner", 10, 10, 4, 4),
+    -- 4px bottom keeps the lip (and the pressed variant's 1px drop) out of the stretched middle
+    buttons = {
+        normal = slice("ui-paper-button", 3, 3, 3, 4),
+        hover = slice("ui-paper-button-hover", 3, 3, 3, 4),
+        pressed = slice("ui-paper-button-pressed", 3, 3, 3, 4),
+        disabled = slice("ui-paper-button-disabled", 3, 3, 3, 4),
+    },
+    slider = {
+        bar = slice("ui-paper-slider-bar", 3, 3, 3, 3),
+        fill = slice("ui-paper-slider-fill", 1, 1, 1, 1),
+        knobs = {
+            normal = GArt["ui-paper-slider"],
+            hover = GArt["ui-paper-slider-hover"],
+            disabled = GArt["ui-paper-slider-disabled"],
+        },
+    },
+    arrows = {
+        left = { normal = GArt["ui-paper-arrow-left"], hover = GArt["ui-paper-arrow-left-hover"] },
+        right = { normal = GArt["ui-paper-arrow-right"], hover = GArt["ui-paper-arrow-right-hover"] },
+    },
+    metrics = {
+        buttonFaceTop = 1,
+        buttonFaceBottom = 4,
+        buttonPressedOffsetY = 1,
+        arrowRightOffsetX = 1,
+        sliderBarInset = 2,
+        bannerHeight = 18,
+        bannerPadX = 14,
+    },
+    colors = {
+        text = c.paperText,
+        textFocused = c.paperTextFocused,
+        textDisabled = c.paperTextDisabled,
+        textShadow = c.paperTextShadow,
+        title = c.paperTitle,
+        buttonText = c.paperButtonText,
+        buttonTextDisabled = c.paperButtonTextDisabled,
+        sliderFillDisabled = c.paperSliderFillDisabled,
+        focusGlow = c.paperFocusGlow,
+        focusRule = c.paperFocusRule,
+    },
 }
 
----@type ThemeSliderKnobs
-theme.sliderKnobs = {
-    normal = GArt["ui-slider"],
-    hover = GArt["ui-slider-hover"],
-    disabled = GArt["ui-slider-disabled"],
-}
-
----@type ThemeArrows
-theme.arrows = {
-    left = { normal = GArt["ui-arrow-left"], hover = GArt["ui-arrow-left-hover"] },
-    right = { normal = GArt["ui-arrow-right"], hover = GArt["ui-arrow-right-hover"] },
-}
-
----@type ThemeMetrics
-theme.metrics = {
-    buttonFaceTop = 2,
-    buttonFaceBottom = 2,
-    buttonPressedOffsetY = 1,
-    arrowRightOffsetX = 2,
+---@type HologramTheme
+theme.hologram = {
+    panel = slice("ui-hologram-panel", 8, 8, 8, 8),
+    panelInner = slice("ui-hologram-panel-inner", 4, 4, 4, 4),
+    slot = {
+        normal = slice("ui-hologram-slot", 4, 4, 4, 4),
+        selected = slice("ui-hologram-slot-selected", 4, 4, 4, 4),
+        pressed = slice("ui-hologram-slot-pressed", 4, 4, 4, 4),
+    },
+    tab = {
+        normal = slice("ui-hologram-tab", 4, 4, 3, 3),
+        selected = slice("ui-hologram-tab-selected", 4, 4, 3, 3),
+    },
+    tag = slice("ui-hologram-tag", 4, 4, 3, 3),
+    fillbar = {
+        track = slice("ui-hologram-fillbar-track", 2, 2, 1, 1),
+        fill = slice("ui-hologram-fillbar-fill", 1, 1, 1, 1),
+    },
+    reticle = slice("ui-hologram-reticle", 8, 8, 8, 8),
+    icons = {
+        close = GArt["ui-hologram-close"],
+        arrowLeft = GArt["ui-hologram-arrow-left"],
+        arrowRight = GArt["ui-hologram-arrow-right"],
+    },
+    colors = {
+        text = c.hologramText,
+        textFocused = c.hologramTextFocused,
+        textMuted = c.hologramTextMuted,
+        ink = c.hologramInk,
+        edge = c.hologramEdge,
+        gold = c.hologramGold,
+        on = c.hologramOn,
+        warning = c.hologramWarning,
+        backdrop = c.hologramBackdrop,
+    },
 }
 
 ---@type ThemeFonts
@@ -134,32 +302,4 @@ end
 
 Fonts.onRebuild(theme.syncFonts)
 
--- UI colors come from the Apollo palette (art/apollo.gpl), like the theme art
----@type ThemeColors
-theme.colors = {
-    text = rgb(231, 213, 179), -- #e7d5b3
-    textFocused = rgb(235, 237, 233), -- #ebede9
-    textDisabled = rgb(129, 151, 150), -- #819796
-    textShadow = rgb(21, 29, 40), -- #151d28
-    buttonText = rgb(21, 29, 40), -- #151d28
-    buttonTextDisabled = rgb(57, 74, 80), -- #394a50
-    backdrop = rgb(21, 29, 40, 0.6), -- #151d28
-    sliderTrack = rgb(57, 74, 80), -- #394a50
-    sliderTrackOutline = rgb(21, 29, 40), -- #151d28
-    sliderFill = rgb(232, 193, 112), -- #e8c170
-    sliderFillDisabled = rgb(87, 114, 119), -- #577277
-    meleeSwing = rgb(232, 193, 112), -- #e8c170
-    editorAccent = rgb(232, 193, 112), -- #e8c170
-    instrumentInk = rgb(16, 20, 31), -- #10141f
-    instrumentFace = rgb(37, 58, 94), -- #253a5e
-    instrumentEdge = rgb(87, 114, 119), -- #577277
-    instrumentGlow = rgb(164, 221, 219), -- #a4dddb
-    instrumentGold = rgb(232, 193, 112), -- #e8c170
-    instrumentOn = rgb(168, 202, 88), -- #a8ca58
-    instrumentWarning = rgb(207, 87, 60), -- #cf573c
-    instrumentShade = rgb(16, 20, 31, 0.88), -- #10141f
-}
-
--- TODO: consider refactoring to factory `theme.new(art, fonts)` to reduce global coupling
--- and/or support multiple themes.
 return theme

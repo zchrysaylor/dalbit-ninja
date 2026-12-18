@@ -8,7 +8,8 @@ local BUTTON_PADDING_X = 8
 local ROW_CONTROL_GAP = 10
 local SLIDER_TRACK_WIDTH = 40
 local SLIDER_TRACK_HEIGHT = 4
-local CHOICE_VALUE_MIN_WIDTH = 22
+-- Match the slider's 44px outer bar (40 + 2px inset each side) to `< value >` (9x9 arrow sprites with 7px visible width).
+local CHOICE_VALUE_MIN_WIDTH = 28
 local CHOICE_VALUE_PADDING_X = 4
 
 ---@class MenuButton
@@ -51,6 +52,7 @@ local CHOICE_VALUE_PADDING_X = 4
 ---@field item MenuItem
 ---@field index integer
 ---@field track? MenuRect Slider track.
+---@field knob? { x0: number, travel: number } Slider knob center start and travel span.
 ---@field left? MenuRect Choice left arrow.
 ---@field right? MenuRect Choice right arrow.
 ---@field value? MenuRect Choice value text box.
@@ -94,12 +96,24 @@ end
 ---@param isFocused boolean
 ---@return ThemeColor
 local function rowTextColor(disabled, isFocused)
+    local P = GTheme.paper
     if disabled then
-        return GTheme.colors.textDisabled
+        return P.colors.textDisabled
     elseif isFocused then
-        return GTheme.colors.textFocused
+        return P.colors.textFocused
     end
-    return GTheme.colors.text
+    return P.colors.text
+end
+
+---Highlight a focused slider or choice row: a warm glow behind it and a left accent rule.
+---@param placed MenuItemLayout
+---@return nil
+local function drawFocusIndicator(placed)
+    local P = GTheme.paper
+    love.graphics.setColor(P.colors.focusGlow)
+    love.graphics.rectangle("fill", placed.x - 2, placed.y, placed.w + 4, placed.h)
+    love.graphics.setColor(P.colors.focusRule)
+    love.graphics.rectangle("fill", placed.x - 2, placed.y, 1, placed.h)
 end
 
 ---Draw a row's left-aligned label at 1:1 native screen pixels.
@@ -111,7 +125,6 @@ local function drawRowLabel(placed, isFocused)
         height = placed.h,
         valign = "middle",
         color = rowTextColor(placed.item.disabled, isFocused),
-        shadow = GTheme.colors.textShadow,
     })
 end
 
@@ -133,10 +146,10 @@ end
 ---@return nil
 local function setSliderFromMouse(placed, mouseX)
     local item = placed.item --[[@as MenuSlider]]
-    if item.steps <= 0 then
+    if item.steps <= 0 or placed.knob.travel <= 0 then
         return
     end
-    local t = (mouseX - placed.track.x) / placed.track.w
+    local t = (mouseX - placed.knob.x0) / placed.knob.travel
     local step = math.floor(math.max(0, math.min(1, t)) * item.steps + 0.5)
     if step ~= item.get() then
         item.set(step)
@@ -175,18 +188,19 @@ widgets.TYPES = {
         end,
         draw = function(placed, state)
             local item = placed.item --[[@as MenuButton]]
-            local metrics = GTheme.metrics
-            local skin = GTheme.buttons.normal
-            local textColor = GTheme.colors.buttonText
+            local P = GTheme.paper
+            local metrics = P.metrics
+            local skin = P.buttons.normal
+            local textColor = P.colors.buttonText
             local textOffsetY = 0
             if item.disabled then
-                skin = GTheme.buttons.disabled
-                textColor = GTheme.colors.buttonTextDisabled
+                skin = P.buttons.disabled
+                textColor = P.colors.buttonTextDisabled
             elseif state.pressed then
-                skin = GTheme.buttons.pressed
+                skin = P.buttons.pressed
                 textOffsetY = metrics.buttonPressedOffsetY
             elseif state.focused then
-                skin = GTheme.buttons.hover
+                skin = P.buttons.hover
             end
 
             love.graphics.setColor(1, 1, 1, 1)
@@ -211,21 +225,29 @@ widgets.TYPES = {
             return ROW_HEIGHT
         end,
         minWidth = function(item)
-            local knobHalf = math.ceil(GTheme.sliderKnobs.normal:getWidth() / 2)
+            local inset = GTheme.paper.metrics.sliderBarInset
             return math.ceil(Fonts.measureWidth("body", item.label, View.getUiScale()))
                 + ROW_CONTROL_GAP
                 + SLIDER_TRACK_WIDTH
-                + knobHalf
+                + inset * 2
         end,
         layout = function(item, placed)
+            local P = GTheme.paper
             local rowRight = placed.x + placed.w
-            -- leave half a knob of room past the track's right end
-            local knobHalf = math.ceil(GTheme.sliderKnobs.normal:getWidth() / 2)
+            local inset = P.metrics.sliderBarInset
+            -- align the outer slider bar flush with the row's right edge and the choice pickers below it
             placed.track = {
-                x = rowRight - knobHalf - SLIDER_TRACK_WIDTH,
+                x = rowRight - inset - SLIDER_TRACK_WIDTH,
                 y = placed.y + math.floor((placed.h - SLIDER_TRACK_HEIGHT) / 2),
                 w = SLIDER_TRACK_WIDTH,
                 h = SLIDER_TRACK_HEIGHT,
+            }
+            local barLeft = placed.track.x - inset
+            local barW = placed.track.w + inset * 2
+            local knobW = P.slider.knobs.normal:getWidth()
+            placed.knob = {
+                x0 = barLeft + math.floor(knobW / 2),
+                travel = barW - knobW,
             }
         end,
         adjust = function(item, delta)
@@ -239,26 +261,42 @@ widgets.TYPES = {
         pointerDrag = setSliderFromMouse,
         draw = function(placed, state)
             local item = placed.item --[[@as MenuSlider]]
+            local P = GTheme.paper
             local track = placed.track
             local t = item.steps > 0 and (item.get() / item.steps) or 0
 
+            if state.focused and not item.disabled then
+                drawFocusIndicator(placed)
+            end
             drawRowLabel(placed, state.focused)
 
-            love.graphics.setColor(GTheme.colors.sliderTrackOutline)
-            love.graphics.rectangle("fill", track.x - 1, track.y - 1, track.w + 2, track.h + 2)
-            love.graphics.setColor(GTheme.colors.sliderTrack)
-            love.graphics.rectangle("fill", track.x, track.y, track.w, track.h)
-            love.graphics.setColor(item.disabled and GTheme.colors.sliderFillDisabled or GTheme.colors.sliderFill)
-            love.graphics.rectangle("fill", track.x, track.y, math.floor(track.w * t + 0.5), track.h)
+            local inset = P.metrics.sliderBarInset
+            local barLeft = track.x - inset
+            local barW = track.w + inset * 2
+            love.graphics.setColor(1, 1, 1, 1)
+            P.slider.bar:draw(barLeft, track.y - inset, barW, track.h + inset * 2)
 
-            local knob = GTheme.sliderKnobs.normal
+            local knob = P.slider.knobs.normal
             if item.disabled then
-                knob = GTheme.sliderKnobs.disabled
+                knob = P.slider.knobs.disabled
             elseif state.focused then
-                knob = GTheme.sliderKnobs.hover
+                knob = P.slider.knobs.hover
             end
-            local knobX = track.x + math.floor(track.w * t + 0.5) - math.floor(knob:getWidth() / 2)
+            local knobW = knob:getWidth()
+            local knobCenter = placed.knob.x0 + math.floor(placed.knob.travel * t + 0.5)
+            local knobX = knobCenter - math.floor(knobW / 2)
             local knobY = placed.y + math.floor((placed.h - knob:getHeight()) / 2)
+            local fillW = t <= 0 and 0 or (t >= 1 and track.w or math.max(2, math.min(track.w, knobCenter - track.x)))
+            if fillW > 0 then
+                if item.disabled then
+                    love.graphics.setColor(P.colors.sliderFillDisabled)
+                    love.graphics.rectangle("fill", track.x, track.y, fillW, track.h)
+                else
+                    love.graphics.setColor(1, 1, 1, 1)
+                    P.slider.fill:draw(track.x, track.y, fillW, track.h)
+                end
+            end
+
             love.graphics.setColor(1, 1, 1, 1)
             love.graphics.draw(knob, knobX, knobY)
         end,
@@ -273,18 +311,20 @@ widgets.TYPES = {
         end,
         minWidth = function(item)
             local choice = item --[[@as MenuChoice]]
-            local arrowW = GTheme.arrows.left.normal:getWidth()
-            local controlW = arrowW * 2 + choiceValueWidth(choice) - GTheme.metrics.arrowRightOffsetX
+            local P = GTheme.paper
+            local arrowW = P.arrows.left.normal:getWidth()
+            local controlW = arrowW * 2 + choiceValueWidth(choice) - P.metrics.arrowRightOffsetX
             return math.ceil(Fonts.measureWidth("body", choice.label, View.getUiScale())) + ROW_CONTROL_GAP + controlW
         end,
         layout = function(item, placed)
             local choice = item --[[@as MenuChoice]]
+            local P = GTheme.paper
             local rowRight = placed.x + placed.w
-            local arrowW, arrowH = GTheme.arrows.left.normal:getDimensions()
+            local arrowW, arrowH = P.arrows.left.normal:getDimensions()
             local arrowY = placed.y + math.floor((placed.h - arrowH) / 2)
             local valueW = choiceValueWidth(choice)
             placed.right = {
-                x = rowRight - arrowW + GTheme.metrics.arrowRightOffsetX,
+                x = rowRight - arrowW + P.metrics.arrowRightOffsetX,
                 y = arrowY,
                 w = arrowW,
                 h = arrowH,
@@ -304,16 +344,21 @@ widgets.TYPES = {
         end,
         draw = function(placed, state)
             local item = placed.item --[[@as MenuChoice]]
+            local P = GTheme.paper
+            if state.focused and not item.disabled then
+                drawFocusIndicator(placed)
+            end
             drawRowLabel(placed, state.focused)
 
             local arrowState = (not item.disabled and state.focused) and "hover" or "normal"
             if item.disabled then
-                love.graphics.setColor(GTheme.colors.textDisabled)
+                -- fade rather than tint, so the arrows' ink stays the same hue
+                love.graphics.setColor(1, 1, 1, 0.45)
             else
                 love.graphics.setColor(1, 1, 1, 1)
             end
-            love.graphics.draw(GTheme.arrows.left[arrowState], placed.left.x, placed.left.y)
-            love.graphics.draw(GTheme.arrows.right[arrowState], placed.right.x, placed.right.y)
+            love.graphics.draw(P.arrows.left[arrowState], placed.left.x, placed.left.y)
+            love.graphics.draw(P.arrows.right[arrowState], placed.right.x, placed.right.y)
 
             local text = item.options[item.get()] or ""
             Fonts.print("body", text, placed.value.x, placed.value.y, {
@@ -322,7 +367,6 @@ widgets.TYPES = {
                 align = "center",
                 valign = "middle",
                 color = rowTextColor(item.disabled, state.focused),
-                shadow = GTheme.colors.textShadow,
             })
         end,
     },
@@ -343,19 +387,18 @@ widgets.TYPES = {
         end,
         draw = function(placed)
             local item = placed.item --[[@as MenuInfo]]
+            local P = GTheme.paper
             Fonts.print("body", item.label, placed.x, placed.y, {
                 height = placed.h,
                 valign = "middle",
-                color = GTheme.colors.text,
-                shadow = GTheme.colors.textShadow,
+                color = P.colors.text,
             })
             Fonts.print("body", item.value, placed.x, placed.y, {
                 width = placed.w,
                 height = placed.h,
                 align = "right",
                 valign = "middle",
-                color = GTheme.colors.textFocused,
-                shadow = GTheme.colors.textShadow,
+                color = P.colors.textFocused,
             })
         end,
     },

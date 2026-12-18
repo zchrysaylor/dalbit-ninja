@@ -1,4 +1,5 @@
 local BaseState = require("src.state.BaseState")
+local widgets = require("src.ui.widgets")
 
 ---@param t TestHarness
 return function(t)
@@ -69,10 +70,12 @@ return function(t)
         t.eq(package.loaded["dev.scenario"], nil, "dev.scenario is not loaded during normal or test runs")
     end)
 
-    t.test("all MenuState pages fit inside the virtual UI viewport height", function()
+    t.test("all MenuState pages fit inside the virtual UI viewport bounds", function()
         local menuState = MenuState.new()
         menuState:enterState()
-        local maxUiHeight = math.floor(View.getHeight() / View.getUiScale())
+        local scale = View.getUiScale()
+        local maxUiWidth = math.floor(View.getWidth() / scale)
+        local maxUiHeight = math.floor(View.getHeight() / scale)
         local pages = {
             main = menuState:buildMainPage(),
             settings = menuState:buildSettingsPage(),
@@ -82,16 +85,68 @@ return function(t)
             menuState.menu.pages = { { page = page, focusIndex = 1 } }
             local layout = menuState.menu:layoutPage()
             t.ok(
-                layout.panel.h <= maxUiHeight,
+                layout.banner.y >= 0 and layout.panel.y + layout.panel.h <= maxUiHeight,
                 string.format(
-                    "MenuState %s page height %d exceeds virtual height %d",
+                    "MenuState %s page vertical span [%d, %d] exceeds virtual height %d",
                     name,
-                    layout.panel.h,
+                    layout.banner.y,
+                    layout.panel.y + layout.panel.h,
                     maxUiHeight
+                )
+            )
+            t.ok(
+                layout.banner.x >= 0 and layout.banner.x + layout.banner.w <= maxUiWidth,
+                string.format(
+                    "MenuState %s page banner horizontal span [%d, %d] exceeds virtual width %d",
+                    name,
+                    layout.banner.x,
+                    layout.banner.x + layout.banner.w,
+                    maxUiWidth
+                )
+            )
+            t.ok(
+                layout.panel.x >= 0 and layout.panel.x + layout.panel.w <= maxUiWidth,
+                string.format(
+                    "MenuState %s page panel horizontal span [%d, %d] exceeds virtual width %d",
+                    name,
+                    layout.panel.x,
+                    layout.panel.x + layout.panel.w,
+                    maxUiWidth
                 )
             )
         end
         menuState:exitState()
+    end)
+
+    t.test("clicking a slider knob center preserves its exact step across 0..10", function()
+        local value = 0
+        local menu = MenuView.new()
+        menu:openPage({
+            title = "Slider",
+            width = 148,
+            items = {
+                {
+                    kind = "slider",
+                    label = "Volume",
+                    steps = 10,
+                    get = function()
+                        return value
+                    end,
+                    set = function(step)
+                        value = step
+                    end,
+                },
+            },
+        })
+        local placed = menu:layoutPage().items[1]
+        local handler = widgets.getHandler(placed.item)
+        for step = 0, 10 do
+            value = step
+            local tFrac = step / 10
+            local knobCenter = placed.knob.x0 + math.floor(placed.knob.travel * tFrac + 0.5)
+            handler.pointerPressed(placed, knobCenter, placed.y + placed.h / 2, menu)
+            t.eq(value, step, "clicking knob center at step " .. step .. " keeps step unchanged")
+        end
     end)
 
     t.test("Fonts rebuilds scaled vector/pixel fonts, caches by pixel size, and syncs GTheme", function()
@@ -130,5 +185,101 @@ return function(t)
         t.eq(#rebuiltScales, 2, "rebuild listener invoked once per rebuild")
 
         Fonts.rebuild(origScale)
+    end)
+
+    t.test("Paper and Hologram themes load valid NineSlices and images that fit their widgets", function()
+        local paper, holo = GTheme.paper, GTheme.hologram
+        local slices = {
+            ["paper.panels.outer"] = paper.panels.outer,
+            ["paper.panels.inner"] = paper.panels.inner,
+            ["paper.banner"] = paper.banner,
+            ["paper.slider.bar"] = paper.slider.bar,
+            ["paper.slider.fill"] = paper.slider.fill,
+            ["hologram.panel"] = holo.panel,
+            ["hologram.panelInner"] = holo.panelInner,
+            ["hologram.tab.normal"] = holo.tab.normal,
+            ["hologram.tab.selected"] = holo.tab.selected,
+            ["hologram.tag"] = holo.tag,
+            ["hologram.fillbar.track"] = holo.fillbar.track,
+            ["hologram.fillbar.fill"] = holo.fillbar.fill,
+            ["hologram.reticle"] = holo.reticle,
+        }
+        for _, state in ipairs({ "normal", "hover", "pressed", "disabled" }) do
+            slices["paper.buttons." .. state] = paper.buttons[state]
+        end
+        for _, state in ipairs({ "normal", "selected", "pressed" }) do
+            slices["hologram.slot." .. state] = holo.slot[state]
+        end
+        for name, ns in pairs(slices) do
+            t.eq(getmetatable(ns), NineSlice, name .. " is a NineSlice")
+            t.ok(ns.midW > 0 and ns.midH > 0, name .. " keeps a stretchable middle")
+        end
+
+        local images = {
+            ["paper.slider.knobs.normal"] = paper.slider.knobs.normal,
+            ["paper.slider.knobs.hover"] = paper.slider.knobs.hover,
+            ["paper.slider.knobs.disabled"] = paper.slider.knobs.disabled,
+            ["hologram.icons.close"] = holo.icons.close,
+            ["hologram.icons.arrowLeft"] = holo.icons.arrowLeft,
+            ["hologram.icons.arrowRight"] = holo.icons.arrowRight,
+        }
+        for _, side in ipairs({ "left", "right" }) do
+            for _, state in ipairs({ "normal", "hover" }) do
+                images[("paper.arrows.%s.%s"):format(side, state)] = paper.arrows[side][state]
+            end
+        end
+        for name, img in pairs(images) do
+            t.ok(img and img:getWidth() > 0 and img:getHeight() > 0, name .. " is a loaded image")
+        end
+
+        for state, ns in pairs(paper.buttons) do
+            t.ok(ns.borders.t + ns.borders.b <= 14, "paper button " .. state .. " border fits 14px height")
+        end
+        local m = paper.metrics
+        t.ok(m.buttonFaceTop + m.buttonFaceBottom < 14, "paper button face leaves room for text")
+        for state, ns in pairs(holo.slot) do
+            local b = ns.borders
+            t.ok(b.t + b.b <= 12 and b.l + b.r <= 40, "hologram slot " .. state .. " fits 12px deck/skin rows")
+        end
+        t.ok(holo.tag.borders.t + holo.tag.borders.b <= 13, "hologram tag fits 13px HUD pills")
+        local track = holo.fillbar.track.borders
+        t.ok(track.t + track.b <= 5, "hologram fillbar track fits a 5px track")
+    end)
+
+    t.test("theme colors come from the Apollo color table and Paper menu pages draw", function()
+        local function fromPalette(color)
+            for _, entry in pairs(GTheme.colors) do
+                if rawequal(entry, color) then
+                    return true
+                end
+            end
+            return false
+        end
+        for themeName, colors in pairs({ paper = GTheme.paper.colors, hologram = GTheme.hologram.colors }) do
+            for key, color in pairs(colors) do
+                t.ok(fromPalette(color), ("%s.colors.%s references a GTheme.colors entry"):format(themeName, key))
+            end
+        end
+        for _, key in ipairs({ "text", "textFocused", "textShadow", "backdrop", "meleeSwing", "editorAccent" }) do
+            t.ok(GTheme.colors[key], "shared GTheme.colors." .. key .. " remains")
+        end
+
+        local menuState = MenuState.new()
+        menuState:enterState()
+        local canvas = love.graphics.newCanvas(320, 180)
+        local pages = {
+            main = menuState:buildMainPage(),
+            settings = menuState:buildSettingsPage(),
+            controls = menuState:buildControlsPage(),
+        }
+        for name, page in pairs(pages) do
+            menuState.menu.pages = { { page = page, focusIndex = 1 } }
+            love.graphics.setCanvas(canvas)
+            local ok, err = pcall(menuState.draw, menuState)
+            love.graphics.setCanvas()
+            t.ok(ok, ("Paper %s page draws: %s"):format(name, tostring(err)))
+        end
+        canvas:release()
+        menuState:exitState()
     end)
 end

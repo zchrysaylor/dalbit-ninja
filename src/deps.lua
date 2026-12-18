@@ -91,9 +91,6 @@ MenuState = require("src.state.game.MenuState")
 EditorState = require("src.state.game.EditorState")
 HanokState = require("src.state.game.HanokState")
 
--- UI theme art; point at another folder under art/ui/ to reskin every menu
-local UI_ART_DIR = "art/ui/wood/"
-
 ---@type table<string, love.Image> Global image table.
 GArt = {
     ["ninja-chest-little-blue-closed"] = love.graphics.newImage(
@@ -136,20 +133,50 @@ GArt = {
     ["tiles-nature"] = love.graphics.newImage("art/tiles/nature.png"),
     ["tiles-camp"] = love.graphics.newImage("art/tiles/camp.png"),
     ["tiles-floor-detail"] = love.graphics.newImage("art/tiles/floor-detail.png"),
-    ["ui-panel"] = love.graphics.newImage(UI_ART_DIR .. "panel.png"),
-    ["ui-panel-interior"] = love.graphics.newImage(UI_ART_DIR .. "panel-interior.png"),
-    ["ui-button"] = love.graphics.newImage(UI_ART_DIR .. "button.png"),
-    ["ui-button-hover"] = love.graphics.newImage(UI_ART_DIR .. "button-hover.png"),
-    ["ui-button-pressed"] = love.graphics.newImage(UI_ART_DIR .. "button-pressed.png"),
-    ["ui-button-disabled"] = love.graphics.newImage(UI_ART_DIR .. "button-disabled.png"),
-    ["ui-slider"] = love.graphics.newImage(UI_ART_DIR .. "slider.png"),
-    ["ui-slider-hover"] = love.graphics.newImage(UI_ART_DIR .. "slider-hover.png"),
-    ["ui-slider-disabled"] = love.graphics.newImage(UI_ART_DIR .. "slider-disabled.png"),
-    ["ui-arrow-left"] = love.graphics.newImage(UI_ART_DIR .. "arrow-left.png"),
-    ["ui-arrow-left-hover"] = love.graphics.newImage(UI_ART_DIR .. "arrow-left-hover.png"),
-    ["ui-arrow-right"] = love.graphics.newImage(UI_ART_DIR .. "arrow-right.png"),
-    ["ui-arrow-right-hover"] = love.graphics.newImage(UI_ART_DIR .. "arrow-right-hover.png"),
 }
+
+---Load `art/ui/<theme>/<name>.png` files into `GArt["ui-<theme>-<name>"]`.
+---@param theme string Theme folder under art/ui/.
+---@param names string[] PNG basenames without extension.
+local function uiArt(theme, names)
+    for _, name in ipairs(names) do
+        GArt["ui-" .. theme .. "-" .. name] = love.graphics.newImage("art/ui/" .. theme .. "/" .. name .. ".png")
+    end
+end
+uiArt("paper", {
+    "panel",
+    "panel-interior",
+    "banner",
+    "button",
+    "button-hover",
+    "button-pressed",
+    "button-disabled",
+    "slider-bar",
+    "slider-fill",
+    "slider",
+    "slider-hover",
+    "slider-disabled",
+    "arrow-left",
+    "arrow-left-hover",
+    "arrow-right",
+    "arrow-right-hover",
+})
+uiArt("hologram", {
+    "panel",
+    "panel-inner",
+    "slot",
+    "slot-selected",
+    "slot-pressed",
+    "tab",
+    "tab-selected",
+    "tag",
+    "fillbar-track",
+    "fillbar-fill",
+    "close",
+    "arrow-left",
+    "arrow-right",
+    "reticle",
+})
 
 local function hanokArt(dir, names)
     for _, name in ipairs(names) do
@@ -165,22 +192,21 @@ GArt["hanok-trim"] = love.graphics.newImage("art/tiles/hanok.png")
 GArt["hanok-rings"] = love.graphics.newImage("art/ui/hanok/coordinate-rings.png")
 GArt["hanok-stand"] = love.graphics.newImage("art/ui/hanok/console-stand.png")
 GArt["hanok-garden"] = love.graphics.newImage("art/ui/hanok/disguise-garden.png")
-GArt["hanok-frame"] = love.graphics.newImage("art/ui/hanok/instrument-case.png")
 GArt["hanok-chart"] = love.graphics.newImage("art/ui/hanok/astral-map.png")
 
 local OPENMONO_REGULAR = "fonts/openmono-kinky/OpenMonoKinky-Regular.ttf"
-local OPENMONO_BOLD = "fonts/openmono-kinky/OpenMonoKinky-Bold.ttf"
+local KOREAN_CALLIGRAPHY = "fonts/korean-calligraphy/Korean_Calligraphy.ttf"
 
 ---@type table<string, love.Font> Global font table populated and refreshed by `Fonts.rebuild()`.
 GFonts = {}
 
-Fonts.register("title", { path = OPENMONO_BOLD, baseSize = 10 })
-Fonts.register("body", { path = OPENMONO_REGULAR, baseSize = 6.5 })
-Fonts.register("dialogue", { path = OPENMONO_REGULAR, baseSize = 7.5 })
-Fonts.register("small", { path = OPENMONO_REGULAR, baseSize = 5.5 })
+Fonts.register("title", { path = KOREAN_CALLIGRAPHY, baseSize = 11 })
+Fonts.register("body", { path = KOREAN_CALLIGRAPHY, baseSize = 7.25 })
+Fonts.register("dialogue", { path = KOREAN_CALLIGRAPHY, baseSize = 8.5 })
+Fonts.register("small", { path = KOREAN_CALLIGRAPHY, baseSize = 6 })
 Fonts.register("debug", { path = OPENMONO_REGULAR, baseSize = 4.5 })
 Fonts.register("startTitle", { path = "fonts/ninja-font.ttf", baseSize = 44, pixel = true, lineHeight = 0.7 })
-Fonts.register("startPrompt", { path = OPENMONO_BOLD, baseSize = 7 })
+Fonts.register("startPrompt", { path = KOREAN_CALLIGRAPHY, baseSize = 8.5 })
 Fonts.rebuild(View.getScale())
 
 GTheme = require("src.ui.theme")
