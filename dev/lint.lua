@@ -410,6 +410,31 @@ for _, path in ipairs(srcFiles) do
             fail(path, i, "Only src/engine/lens.lua may instantiate HUMP camera")
         end
 
+        -- 4e1a. Sort keys owned exclusively by DepthSorter.lua and occlusion.lua.
+        -- Line-based check: catches direct/multi-LHS/table-constructor writes (not bracket indexing or `rawset`).
+        if path ~= "src/tilemap/render/DepthSorter.lua" and path ~= "src/tilemap/render/occlusion.lua" then
+            local assignLhs = not code:match("^%s*local%s+") and code:match("^%s*([%w_%.%[%]\"',%s]-)%s*=%f[^=]")
+            local assignsSortKey = assignLhs
+                and (assignLhs:match("%.effectiveSortY%f[^%w_]") or assignLhs:match("%.depthSortY%f[^%w_]"))
+            local setsTableKey = code:match("^%s*effectiveSortY%s*=%f[^=]")
+                or code:match("^%s*depthSortY%s*=%f[^=]")
+                or code:match("[{,]%s*effectiveSortY%s*=%f[^=]")
+                or code:match("[{,]%s*depthSortY%s*=%f[^=]")
+            if assignsSortKey or setsTableKey then
+                fail(path, i, "Only DepthSorter.lua and occlusion.lua may assign effectiveSortY/depthSortY")
+            end
+        end
+
+        -- 4e1b. World props must go through huskFactory.define() rather than Husk.new() directly.
+        -- Line-based check on src/ only (does not catch `Vessel.new(def, Husk)` or aliased `Husk`).
+        if
+            path ~= "src/vessel/husk/huskFactory.lua"
+            and path ~= "src/vessel/husk/Husk.lua"
+            and code:match("%f[%w_]Husk%.new%s*%(")
+        then
+            fail(path, i, "Define props via huskFactory.define() instead of calling Husk.new() directly")
+        end
+
         -- 4e2. UI modules must use GTheme.colors rather than hardcoded non-white RGB tuples (and must not alias love.graphics)
         if path:match("^src/ui/") then
             if code:match("=%s*love%.graphics%s*$") then

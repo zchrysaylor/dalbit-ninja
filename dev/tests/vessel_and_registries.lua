@@ -1,3 +1,4 @@
+local huskFactory = require("src.vessel.husk.huskFactory")
 local shapes = require("src.engine.shapes")
 
 ---@param t TestHarness
@@ -110,12 +111,21 @@ return function(t)
             t.eq(imgH % husk.height, 0, id .. " frame height divides sheet height")
             t.near(husk:getSortY(), anchorY + (sortOffsets[id] or 0), 0.01, id .. " sort anchor")
             t.ok(husk.zHeight > 0, id .. " has positive zHeight")
+            t.ok(husk.zHeight <= husk.height, id .. " zHeight does not exceed sprite frame height")
             if husk.platform then
                 t.ok(husk.platform.width > 0 and husk.platform.height > 0, id .. " platform has positive dimensions")
                 t.ok(husk.collider.fixture:isSensor(), id .. " platform body fixture must be a sensor")
             end
             if husk.walkableTop then
                 t.ok(husk.collider and not husk.collider.fixture:isSensor(), id .. " walkableTop needs solid collider")
+                t.ok(
+                    husk.colliderWidth > 0 and husk.colliderHeight > 0,
+                    id .. " walkableTop needs positive collider dimensions"
+                )
+                t.ok(
+                    husk.zHeight <= Height.JUMP_PEAK,
+                    id .. " walkableTop zHeight is single-jump reachable from its base"
+                )
                 t.eq(husk.bounceable, false, id .. " walkableTop must not be bounceable")
             end
             husk:destroy()
@@ -170,6 +180,130 @@ return function(t)
         local vase = HuskRegistry.propVase.spawn(ctx, { id = "propVase", x = 80, y = 120 })
         t.eq(vase.zHeight, math.max(1, math.floor(vase.height / 2)), "propVase defaults zHeight to height / 2")
         vase:destroy()
+
+        -- groundEffect exclusivity assertions
+        t.fails(function()
+            huskFactory.define({
+                spriteKey = "ninja-boots",
+                groundEffect = true,
+                sortOffsetY = -16,
+            })
+        end, "sortOffsetY", "groundEffect scantling cannot combine with sortOffsetY")
+
+        t.fails(function()
+            huskFactory.define({
+                spriteKey = "ninja-boots",
+                groundEffect = true,
+                sortOffsetY = 0,
+            })
+        end, "sortOffsetY", "groundEffect scantling rejects even explicit sortOffsetY = 0")
+
+        local sprite = GArt["ninja-boots"]
+        t.fails(function()
+            Husk.new({
+                x = 80,
+                y = 120,
+                width = 16,
+                height = 16,
+                colliderWidth = 12,
+                colliderHeight = 8,
+                groundEffect = true,
+                spriteSheet = sprite,
+                physics = physics,
+            })
+        end, "solid collider", "groundEffect Husk cannot have a solid blocking collider")
+
+        t.fails(function()
+            Husk.new({
+                x = 80,
+                y = 120,
+                width = 16,
+                height = 16,
+                colliderWidth = 12,
+                colliderHeight = 8,
+                sensor = true,
+                extraColliders = { { offsetX = 0, offsetY = 0, width = 6, height = 6, sensor = false } },
+                groundEffect = true,
+                spriteSheet = sprite,
+                physics = physics,
+            })
+        end, "solid collider", "groundEffect Husk cannot hide a blocking extraCollider")
+
+        t.fails(function()
+            Husk.new({
+                x = 80,
+                y = 120,
+                width = 16,
+                height = 16,
+                noCollider = true,
+                groundEffect = true,
+                walkableTop = true,
+                spriteSheet = sprite,
+                physics = physics,
+            })
+        end, "walkableTop", "groundEffect Husk cannot combine with walkableTop")
+
+        t.fails(function()
+            Husk.new({
+                x = 80,
+                y = 120,
+                width = 16,
+                height = 16,
+                noCollider = true,
+                groundEffect = true,
+                overhang = { sprite = sprite, sortOffsetY = 0 },
+                spriteSheet = sprite,
+                physics = physics,
+            })
+        end, "overhang", "groundEffect Husk cannot combine with overhang")
+
+        t.fails(function()
+            Husk.new({
+                x = 80,
+                y = 120,
+                width = 16,
+                height = 16,
+                colliderWidth = 12,
+                colliderHeight = 8,
+                sensor = true,
+                groundEffect = true,
+                platform = { width = 12, height = 8 },
+                spriteSheet = sprite,
+                physics = physics,
+            })
+        end, "platform", "groundEffect Husk cannot combine with platform")
+
+        local floorTrigger = Husk.new({
+            x = 80,
+            y = 120,
+            width = 16,
+            height = 16,
+            colliderWidth = 12,
+            colliderHeight = 8,
+            sensor = true,
+            groundEffect = true,
+            spriteSheet = sprite,
+            physics = physics,
+        })
+        t.eq(floorTrigger.groundEffect, true, "groundEffect Husk allows a non-blocking sensor trigger")
+        t.eq(floorTrigger.bounceable, false, "sensor groundEffect Husk is not bounceable")
+        floorTrigger:destroy()
+
+        local ghostDecal = Husk.new({
+            x = 80,
+            y = 120,
+            width = 16,
+            height = 16,
+            colliderWidth = 12,
+            colliderHeight = 8,
+            colliderTags = { "ghost" },
+            groundEffect = true,
+            spriteSheet = sprite,
+            physics = physics,
+        })
+        t.eq(ghostDecal.groundEffect, true, "groundEffect Husk allows soul-ignored colliderTags")
+        t.eq(ghostDecal.bounceable, false, "soul-ignored groundEffect Husk is not bounceable")
+        ghostDecal:destroy()
 
         world:destroy()
     end)

@@ -81,6 +81,10 @@ function huskFactory.define(spec)
         spec.groundEffect or not (Tag.has(spec.tags, "decal") or Tag.has(spec.defaultTags, "decal")),
         "Husk scantling '" .. spec.spriteKey .. "' cannot set metadata tag 'decal' without groundEffect = true"
     )
+    assert(
+        not (spec.groundEffect and spec.sortOffsetY ~= nil),
+        "Husk scantling '" .. spec.spriteKey .. "' cannot combine groundEffect with sortOffsetY"
+    )
     local metaTags = Tag.merge(
         spec.defaultTags,
         spec.tags,

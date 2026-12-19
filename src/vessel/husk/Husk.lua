@@ -91,22 +91,49 @@ function Husk:init(def)
         vesselDef.colliderTags = def.colliderTags and Tag.merge(def.colliderTags) or { "solid" }
     end
     vesselDef.zHeight = def.zHeight or math.max(1, math.floor(def.height / 2))
-    Vessel.init(self, vesselDef)
 
     local soulIgnored = not def.noCollider and Physics.tagsIgnore("soul", vesselDef.colliderTags)
-    self.animOpts = def.animOpts
-    self.groundEffect = def.groundEffect == true
-    self.walkableTop = def.walkableTop == true
+    local hasBlockingExtra = false
+    if not def.noCollider and not soulIgnored and def.extraColliders then
+        for i = 1, #def.extraColliders do
+            local box = def.extraColliders[i]
+            local boxSensor = def.sensor
+            if box.sensor ~= nil then
+                boxSensor = box.sensor
+            end
+            if not boxSensor then
+                hasBlockingExtra = true
+                break
+            end
+        end
+    end
+
+    local groundEffect = def.groundEffect == true
+    local walkableTop = def.walkableTop == true
     assert(
-        not (self.walkableTop and (def.noCollider or def.sensor or soulIgnored)),
+        not (groundEffect and ((not def.noCollider and not def.sensor and not soulIgnored) or hasBlockingExtra)),
+        "groundEffect Husk cannot have a solid collider that blocks Souls"
+    )
+    assert(
+        not (groundEffect and (walkableTop or def.platform or def.overhang)),
+        "groundEffect Husk cannot combine with walkableTop, platform or overhang"
+    )
+    assert(
+        not (walkableTop and (def.noCollider or def.sensor or soulIgnored)),
         "walkableTop Husk needs a solid collider that blocks Souls"
     )
-    assert(not (self.walkableTop and def.platform), "walkableTop Husk cannot also be a platform")
-    assert(not (self.walkableTop and def.bounceable == true), "walkableTop Husk cannot be bounceable")
+    assert(not (walkableTop and def.platform), "walkableTop Husk cannot also be a platform")
+    assert(not (walkableTop and def.bounceable == true), "walkableTop Husk cannot be bounceable")
     assert(
         not (def.bounceable == true and (def.noCollider or def.sensor or def.platform or soulIgnored)),
         "bounceable Husk needs a solid collider that blocks Souls"
     )
+
+    Vessel.init(self, vesselDef)
+
+    self.animOpts = def.animOpts
+    self.groundEffect = groundEffect
+    self.walkableTop = walkableTop
     self.bounceable = def.bounceable ~= false
         and not self.walkableTop
         and not def.sensor

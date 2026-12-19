@@ -1,3 +1,5 @@
+local DepthSorter = require("src.tilemap.render.DepthSorter")
+local drawLayers = require("src.tilemap.drawLayers")
 local tileRules = require("src.tilemap.tileRules")
 
 ---@param t TestHarness
@@ -17,7 +19,7 @@ return function(t)
                 Height.updateVertical(actor, 1 / hz)
                 peak = math.max(peak, actor.z)
             end
-            t.near(peak, 21.6, 0.3, "jump peak at " .. hz .. " Hz")
+            t.near(peak, Height.JUMP_PEAK, 0.3, "jump peak at " .. hz .. " Hz")
             t.eq(actor.z, 0, "landed")
         end
     end)
@@ -534,6 +536,95 @@ return function(t)
         actor:destroy()
         chest:destroy()
         spit:destroy()
+        world:destroy()
+    end)
+
+    t.test("drawLayers.PRIORITY and DepthSorter keep groundEffect decals under actors and over own shadows", function()
+        local p = drawLayers.PRIORITY
+        t.ok(p.STICKER < p.PROXY_SHADOW, "STICKER < PROXY_SHADOW")
+        t.ok(p.PROXY_SHADOW < p.SHADOW, "PROXY_SHADOW < SHADOW")
+        t.ok(p.SHADOW < p.GROUND_EFFECT, "SHADOW < GROUND_EFFECT so own clamped shadows draw underneath")
+        t.ok(p.GROUND_EFFECT < p.PLATFORM, "GROUND_EFFECT < PLATFORM")
+        t.ok(p.PLATFORM < p.HUSK, "PLATFORM < HUSK")
+        t.eq(p.OVERHANG, p.HUSK, "OVERHANG == HUSK")
+        t.ok(p.HUSK < p.VESSEL, "HUSK < VESSEL")
+        t.ok(p.VESSEL < p.PREVIEW, "VESSEL < PREVIEW")
+
+        local map = MapData.new({
+            version = 1,
+            width = 6,
+            height = 6,
+            tileWidth = 16,
+            tileHeight = 16,
+            defaultSpawn = { x = 24, y = 24, apex = 0 },
+            groundBlock = "sod",
+            blocks = {
+                { x = 2, y = 2, xSpan = 3, ySpan = 3, zSpan = 2, type = "sod" },
+            },
+            layers = { ground = {}, overhead = {} },
+            stickers = {},
+            spawns = { souls = {}, husks = {}, warps = {} },
+        }, "test-ground-effect-sort")
+        local compiled = MapCompiler.compile(map)
+        local sorter = DepthSorter.new()
+        sorter:buildStatic(compiled)
+
+        local world = love.physics.newWorld(0, 0)
+        local physics = Physics.new(world)
+        local ctx = { physics = physics }
+
+        local function indexOf(merged, vessel, kind)
+            for i = 1, #merged do
+                if merged[i].vessel == vessel and merged[i].kind == kind then
+                    return i
+                end
+            end
+            return nil
+        end
+
+        -- 1. Flat ground: decal draws after its own clamped shadow and before an actor standing north of it.
+        local pit = HuskRegistry.pointCampfirePit.spawn(ctx, { id = "pointCampfirePit", x = 24, y = 84 })
+        local actor = HuskRegistry.pointPottedPlant.spawn(ctx, { id = "pointPottedPlant", x = 24, y = 78 })
+        sorter:beginDynamicFrame()
+        sorter:addVessel(pit, p.HUSK)
+        sorter:addVessel(actor, p.VESSEL)
+        local flatMerged = sorter:mergePools()
+        t.ok(
+            indexOf(flatMerged, pit, "shadow") < indexOf(flatMerged, pit, "vessel"),
+            "flat groundEffect own shadow draws before decal"
+        )
+        t.ok(
+            indexOf(flatMerged, pit, "vessel") < indexOf(flatMerged, actor, "shadow"),
+            "flat groundEffect decal draws before actor shadow"
+        )
+        t.ok(
+            indexOf(flatMerged, pit, "vessel") < indexOf(flatMerged, actor, "vessel"),
+            "flat groundEffect decal draws before actor north of it"
+        )
+
+        -- 2. Raised plateau: decal draws after plateau cap & own shadow, and before an actor on the same cluster.
+        local clusterId = compiled.clusters[1].id
+        pit.x, pit.y, pit.elevation, pit.supportId = 48, 48, 16, clusterId
+        actor.x, actor.y, actor.elevation, actor.supportId = 48, 44, 16, clusterId
+        sorter:beginDynamicFrame()
+        sorter:addVessel(pit, p.HUSK)
+        sorter:addVessel(actor, p.VESSEL)
+        local raisedMerged = sorter:mergePools()
+        t.ok(
+            indexOf(raisedMerged, pit, "shadow") < indexOf(raisedMerged, pit, "vessel"),
+            "raised groundEffect own shadow draws before decal"
+        )
+        t.ok(
+            indexOf(raisedMerged, pit, "vessel") < indexOf(raisedMerged, actor, "shadow"),
+            "raised groundEffect decal draws before actor shadow on same plateau"
+        )
+        t.ok(
+            indexOf(raisedMerged, pit, "vessel") < indexOf(raisedMerged, actor, "vessel"),
+            "raised groundEffect decal draws before actor north of it on same plateau"
+        )
+
+        pit:destroy()
+        actor:destroy()
         world:destroy()
     end)
 end

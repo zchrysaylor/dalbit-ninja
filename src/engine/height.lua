@@ -20,6 +20,7 @@ local height = {}
 local GRAVITY = 480
 -- Peak jump height: v^2 / (2g) = 144^2 / 960 = 21.6px (clears a 2-step 16px ledge, not a 3-step 24px cliff).
 local DEFAULT_JUMP_SPEED = 144
+height.JUMP_PEAK = DEFAULT_JUMP_SPEED * DEFAULT_JUMP_SPEED / (2 * GRAVITY)
 -- Tight stance diamond for footing checks so actors cannot stand past a cliff edge with their feet in mid-air.
 local FOOT_SAMPLE_RATIO = 0.12
 -- Full collider-footprint diamond for overhead ceiling clamps and lifting actors out of newly placed blocks.
