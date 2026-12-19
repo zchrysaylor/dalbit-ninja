@@ -25,6 +25,7 @@ function WarpSpawner.spawn(physics, obj)
 end
 
 ---Check if the player collider is touching any warp; if so, return its destination.
+---Warp contacts stay touching even though `preSolve` disables their pushout via the `"warp"` ignore rules.
 ---@param playerCollider collider The player's collider
 ---@param warps collider[] Array of warps
 ---@return WarpDestination|nil destination The map transition data, or nil if no warp is triggered

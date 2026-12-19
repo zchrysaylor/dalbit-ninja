@@ -9,10 +9,16 @@ local assets = {}
 ---@param registry table<string, HuskScantling>
 ---@return nil
 function scenery.register(registry)
+    ---@param o {tags?: string[], groundEffect?: boolean}
+    ---@return string[] Entry metadata tags, plus `"ground"` for ground effects.
+    local function entryTags(o)
+        return Tag.merge(o.tags, o.groundEffect and { "ground" } or nil)
+    end
+
     -- Entries are {name, width, depth, walkable, opts} in sprite sheet order; `opts` may set
-    -- `extraColliders`, `zHeight`, `walkableTop`, `groundEffect`, `bounceable` or `noCollider`.
+    -- `extraColliders`, `zHeight`, `walkableTop`, `groundEffect`, `bounceable`, `noCollider` or `tags`.
     -- Start each strip at an explicit tile so changes stay local.
-    local function sheet(key, size, columns, cutoff, wide, zHeight)
+    local function sheet(key, size, columns, cutoff, wide, zHeight, defaultTags)
         return function(first, ...)
             for i, item in ipairs({ ... }) do
                 local id, w, h, sensor, opts = unpack(item)
@@ -35,6 +41,8 @@ function scenery.register(registry)
                     bounceable = o.bounceable,
                     animOpts = { frames = col .. "-" .. col, row = math.floor(tile / columns) + 1, interval = 1 },
                     shadow = not sensor and { spriteKey = "shadow-wide-" .. shadow, offsetY = -2 } or nil,
+                    defaultTags = defaultTags,
+                    tags = entryTags(o),
                     hiddenInEditor = true,
                 })
             end
@@ -50,13 +58,13 @@ function scenery.register(registry)
     local walkable = { walkableTop = true, zHeight = 12 }
     local passThrough = { noCollider = true }
 
-    local landmark = sheet("landmarks", 64, 6, 30, "xlarge", 40)
+    local landmark = sheet("landmarks", 64, 6, 30, "xlarge", 40, { "hanok", "landmark" })
     landmark(1, { "Shrine", 60, 24 }, { "TeaHouse", 60, 24 }, { "Torii", 32, 2, true, gate })
     landmark(4, { "SnowPine", 22, 10 }, { "Cherry", 22, 10 }, { "Pine", 22, 10 })
     landmark(7, { "Tree", 22, 10 }, { "BareTree", 22, 10 }, { "RootTree", 22, 10 })
     landmark(10, { "SnowTree", 22, 10 }, { "Bamboo", 26, 10 }, { "Ruins", 56, 15 })
 
-    local fittings = sheet("fittings", 48, 8, 26, "large", 24)
+    local fittings = sheet("fittings", 48, 8, 26, "large", 24, { "hanok", "fitting" })
     fittings(1, { "Aerial", 22, 10 }, { "Dish", 18, 8 }, { "Planet", 24, 10 }, { "Orrery", 27, 10 })
     fittings(5, { "Computer", 28, 12 }, { "Stacks", 29, 12 }, { "Crystals", 30, 11 }, { "Switches", 30, 12 })
     fittings(9, { "Protyon", 36, 13 }, { "Cell", 22, 11 }, { "AirTank", 26, 10 }, { "Fan", 32, 8 })
@@ -127,6 +135,8 @@ function scenery.register(registry)
                 groundEffect = o.groundEffect,
                 bounceable = o.bounceable,
                 shadow = { spriteKey = w > 20 and "shadow-wide-large" or "shadow-medium", offsetY = -2 },
+                defaultTags = { "scenery" },
+                tags = entryTags(o),
                 hiddenInEditor = true,
             })
         end

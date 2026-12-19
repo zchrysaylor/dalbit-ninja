@@ -2,7 +2,7 @@
 ---@class WallSpawner
 local WallSpawner = {}
 
----Create a static rectangle collider centered on the object's bounding box.
+---Create a static rectangle collider tagged `"barrier"` centered on the object's bounding box.
 ---@param physics physics Physics instance
 ---@param obj table Map object with `x`, `y`, `width`, and `height` fields
 ---@return collider wall The resulting static collider
@@ -14,6 +14,7 @@ function WallSpawner.spawn(physics, obj)
         height = obj.height,
         bodyType = "static",
     })
+    wall:addTags("barrier")
     return wall
 end
 

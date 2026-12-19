@@ -50,16 +50,16 @@ return function(t)
         return v
     end
 
-    local function stepCombat(world, combat, frames)
+    local function stepCombat(physics, combat, frames)
         for _ = 1, (frames or 2) do
-            world:update(1 / 60)
+            physics:update(1 / 60)
             combat:resolve()
         end
     end
 
     t.test("team filtering: same team ignored, opposite team and team-less hit", function()
         local world, physics = makeWorld()
-        local combat = Combat.new(world)
+        local combat = Combat.new(physics)
 
         local ally = makeDummyVessel(physics, { x = 100, y = 100, team = Damage.TEAMS.PLAYER })
         local foe = makeDummyVessel(physics, { x = 100, y = 100, team = Damage.TEAMS.ENEMY })
@@ -73,7 +73,7 @@ return function(t)
             hitOnce = true,
             damageSource = { type = Damage.TYPES.PHYSICAL, amount = 2 },
         })
-        stepCombat(world, combat, 2)
+        stepCombat(physics, combat, 2)
         t.eq(#ally.hurtHits, 0, "owner does not hit itself")
         t.eq(#foe.hurtHits, 1, "opposite team takes hit")
 
@@ -83,7 +83,7 @@ return function(t)
             hitOnce = true,
             damageSource = { type = Damage.TYPES.ENVIRONMENT, amount = 1 },
         })
-        stepCombat(world, combat, 2)
+        stepCombat(physics, combat, 2)
         t.eq(#ally.hurtHits, 1, "team-less hitbox hits player")
         t.eq(#foe.hurtHits, 2, "team-less hitbox hits enemy")
 
@@ -96,7 +96,7 @@ return function(t)
         "damageable=false hurtbox rejects contact hitboxes, accepts hitOnce via nudge without REALM_HIT_LANDED",
         function()
             local world, physics = makeWorld()
-            local combat = Combat.new(world)
+            local combat = Combat.new(physics)
 
             local hitEvents = 0
             local unsub = Herald.hearken(Events.REALM_HIT_LANDED, function()
@@ -113,7 +113,7 @@ return function(t)
                 hitOnce = false,
                 damageSource = { type = Damage.TYPES.PHYSICAL, amount = 1, knockbackSpeed = 100 },
             })
-            stepCombat(world, combat, 2)
+            stepCombat(physics, combat, 2)
             t.eq(#friendly.nudgeHits, 0, "contact hitbox ignored by damageable=false hurtbox")
             t.eq(#friendly.hurtHits, 0)
             contact:destroy()
@@ -124,7 +124,7 @@ return function(t)
                 hitOnce = true,
                 damageSource = { type = Damage.TYPES.PHYSICAL, amount = 1, knockbackSpeed = 100 },
             })
-            stepCombat(world, combat, 2)
+            stepCombat(physics, combat, 2)
             t.eq(#friendly.nudgeHits, 1, "hitOnce hitbox nudges damageable=false hurtbox")
             t.near(friendly.nudgeHits[1].knockbackSpeed, 50, 0.01, "knockback scaled by knockbackScale")
             t.eq(hitEvents, 0, "nudge must not emit REALM_HIT_LANDED")
@@ -137,7 +137,7 @@ return function(t)
 
     t.test("canDealDamage=false suppresses damage, and requiresLineOfSight is blocked by static wall", function()
         local world, physics = makeWorld()
-        local combat = Combat.new(world)
+        local combat = Combat.new(physics)
 
         local attacker = makeDummyVessel(physics, { x = 80, y = 100, team = Damage.TEAMS.PLAYER, canDeal = false })
         local target = makeDummyVessel(physics, { x = 100, y = 100, team = Damage.TEAMS.ENEMY })
@@ -149,13 +149,13 @@ return function(t)
             damageSource = { type = Damage.TYPES.PHYSICAL, amount = 1 },
         })
 
-        stepCombat(world, combat, 2)
+        stepCombat(physics, combat, 2)
         t.eq(#target.hurtHits, 0, "attacker with canDealDamage=false deals no hit")
 
         -- Place a static solid wall between x=80 and x=100, then re-enable attacker
         local wall = physics:collider(90, 100, { width = 4, height = 40, bodyType = "static", shape = "rectangle" })
         attacker.canDeal = true
-        stepCombat(world, combat, 2)
+        stepCombat(physics, combat, 2)
         t.eq(#target.hurtHits, 0, "intervening static wall blocks requiresLineOfSight hit")
 
         -- Destroy wall and verify hit now lands and emits REALM_HIT_LANDED
@@ -164,7 +164,7 @@ return function(t)
             hitEvents = hitEvents + 1
         end)
         wall:destroy()
-        stepCombat(world, combat, 2)
+        stepCombat(physics, combat, 2)
         t.eq(#target.hurtHits, 1, "hit lands once wall is removed")
         t.eq(hitEvents, 1, "damaging hit emits REALM_HIT_LANDED")
 
@@ -181,7 +181,7 @@ return function(t)
             damageSource = { type = Damage.TYPES.PHYSICAL, amount = 1 },
         })
         local hurt = HurtBox.new(actor, { radius = 40 })
-        world:update(1 / 60)
+        physics:update(1 / 60)
 
         -- Query at (130, 100) radius 5: overlaps the 40px sensors, NOT the 12x12 body at (100, 100)
         local hits = Collision.queryCircleArea(world, 130, 100, 5, { "soul" })
@@ -193,7 +193,7 @@ return function(t)
 
     t.test("Projectile hits a static damageable vessel via Combat instead of stopping as a wall", function()
         local world, physics = makeWorld()
-        local combat = Combat.new(world)
+        local combat = Combat.new(physics)
 
         -- Static body carrying an active HurtBox (like a breakable prop)
         local targetBody = physics:collider(140, 100, {
@@ -201,7 +201,7 @@ return function(t)
             height = 10,
             bodyType = "static",
             shape = "rectangle",
-            tags = { "husk" },
+            tags = { "solid" },
         })
         local target = {
             x = 140,
@@ -235,7 +235,7 @@ return function(t)
         )
         for _ = 1, 20 do
             shuriken:update(1 / 60)
-            world:update(1 / 60)
+            physics:update(1 / 60)
             shuriken:syncPosition()
             combat:resolve()
             shuriken:postPhysicsUpdate(1 / 60)

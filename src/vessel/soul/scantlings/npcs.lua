@@ -45,7 +45,7 @@ npcs.camoRed = soulFactory.define({
         spriteKey = "shadow-large",
         offsetY = -1,
     },
-    tags = { "soul", "hostile" },
+    tags = { "hostile" },
 })
 
 npcs.ninjaMageBlack = soulFactory.define({
@@ -78,7 +78,8 @@ npcs.ninjaMageBlack = soulFactory.define({
         end
         npc:changeState(NpcIdleState.STATE_NAME)
     end,
-    tags = { "soul", "pushable", "interactable" },
+    tags = { "friendly" },
+    colliderTags = { "pushable" },
 })
 
 return npcs

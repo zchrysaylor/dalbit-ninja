@@ -14,6 +14,7 @@
 ---(`y = obj.y - colliderHeight / 2`, or `obj.y` without a collider, so `getSortY() == obj.y` by default;
 ---presets like `props.tent` may override `colliderOffsetY` or `sortOffsetY`).
 ---@class HuskScantling
+---@field tags string[] Effective metadata tags (queryable via `HuskRegistry:getByTag` without spawning).
 ---@field spawn fun(ctx: HuskSpawnContext, obj: HuskMapObject): Husk
 ---@field hiddenInEditor? boolean When true, omitted from the flat map editor Husk picker.
 
@@ -53,7 +54,10 @@
 ---@field extraColliders? HuskExtraColliderSpec[] Additional solid box fixtures relative to `(obj.x, obj.y)`.
 ---@field sortOffsetY? number Base Y-sort offset relative to `obj.y`. Defaults to 0 (`getSortY() == obj.y`).
 ---@field animOpts? {frames: string, row: integer, interval: number, paused?: boolean} Optional animation config.
----@field tags? string[] Collider tags. Defaults to `{"husk", "interactable"}` with `onInteract`, else `{"husk"}`.
+---@field defaultTags? string[] Group-level metadata tags merged ahead of `tags` (e.g. from a scenery sheet).
+---@field tags? string[] Metadata tags; `"interactive"` is merged in with `onInteract`.
+---@field colliderTag? ColliderTag Primary Box2D collider tag. Defaults to `"solid"`.
+---@field colliderTags? ColliderTag[] Extra Box2D collider tags; `"interactable"` is merged in for interactive scantlings.
 ---@field onInteract? fun(husk: Husk, interactor?: Vessel): nil Optional interaction callback attached as `husk.interact`.
 ---@field shadow? HuskShadowSpec Optional ground shadow specification.
 ---@field overhang? HuskOverhangSpec Optional foreground overhang specification.
@@ -70,27 +74,21 @@
 
 local huskFactory = {}
 
----@param tags string[]
----@param target string
----@return boolean
-local function hasTag(tags, target)
-    for i = 1, #tags do
-        if tags[i] == target then
-            return true
-        end
-    end
-    return false
-end
-
 ---Build a `HuskScantling` from a declarative prop specification.
 ---@param spec HuskScantlingSpec
 ---@return HuskScantling
 function huskFactory.define(spec)
-    if spec.onInteract and spec.tags then
-        assert(
-            hasTag(spec.tags, "interactable"),
-            "Husk scantling '" .. spec.spriteKey .. "' sets onInteract and custom tags without \"interactable\""
-        )
+    local metaTags = Tag.merge(spec.defaultTags, spec.tags, spec.onInteract and { "interactive" } or nil)
+    for i = 1, #metaTags do
+        Physics.assertMetadataTag(metaTags[i])
+    end
+    local colliderTags = Tag.merge(
+        { spec.colliderTag or "solid" },
+        spec.colliderTags,
+        Tag.has(metaTags, "interactive") and { "interactable" } or nil
+    )
+    for i = 1, #colliderTags do
+        Physics.assertColliderTag(colliderTags[i])
     end
     local noCollider = spec.collider == false or not (spec.colliderWidth and spec.colliderHeight)
     assert(
@@ -103,6 +101,7 @@ function huskFactory.define(spec)
     end
 
     return {
+        tags = metaTags,
         hiddenInEditor = spec.hiddenInEditor,
         ---Spawn a Husk anchored at ground-contact `(obj.x, obj.y)`.
         ---@param ctx HuskSpawnContext
@@ -159,11 +158,6 @@ function huskFactory.define(spec)
                 end
             end
 
-            local tags = spec.tags
-            if not tags and spec.onInteract then
-                tags = { "husk", "interactable" }
-            end
-
             local husk = Husk.new({
                 x = obj.x,
                 y = obj.y + bodyOffsetY,
@@ -190,7 +184,8 @@ function huskFactory.define(spec)
                 spriteSheet = sprite,
                 animOpts = spec.animOpts,
                 platform = spec.platform,
-                tags = tags,
+                tags = metaTags,
+                colliderTags = colliderTags,
                 shadow = shadow,
                 overhang = overhang,
                 physics = ctx.physics,

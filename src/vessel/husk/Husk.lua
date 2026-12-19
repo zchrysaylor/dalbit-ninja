@@ -12,6 +12,7 @@ local Vessel = require("src.vessel.Vessel")
 ---@field groundEffect? boolean Flat floor prop drawn above the ground under every actor, excluded from body occlusion.
 ---@field walkableTop? boolean Solid prop whose top (`elevation + zHeight`) can be jumped onto (no auto-climb).
 ---@field bounceable? boolean Whether actors bounce off this prop. Defaults to true for solid non-platform props.
+---@field colliderTag? ColliderTag Primary Box2D collider tag. Defaults to `"solid"` unless `colliderTags` is given alone.
 
 ---Static or lightly animated world object (Challacade's "Prop").
 ---Concrete (`Husk.new`) and subclassable (`Projectile`).
@@ -83,7 +84,12 @@ function Husk:init(def)
     local vesselDef = Util.shallowCopy(def)
     vesselDef.shape = def.shape or "rectangle"
     vesselDef.bodyType = def.bodyType or "static"
-    vesselDef.tags = def.tags or { "husk" }
+    -- An explicit `colliderTags` list alone replaces the `"solid"` default (e.g. projectiles).
+    if def.colliderTags and not def.colliderTag then
+        vesselDef.colliderTags = Tag.merge(def.colliderTags)
+    else
+        vesselDef.colliderTags = Tag.merge({ def.colliderTag or "solid" }, def.colliderTags)
+    end
     vesselDef.zHeight = def.zHeight or math.max(1, math.floor(def.height / 2))
     Vessel.init(self, vesselDef)
 

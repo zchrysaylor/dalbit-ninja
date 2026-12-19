@@ -1,4 +1,6 @@
 -- Collision queries and debug rendering for Box2D colliders.
+local physicsIgnore = require("src.engine.physicsIgnore")
+
 ---@class collision
 local collision = {}
 
@@ -201,6 +203,170 @@ function collision.isColliding(c1, c2)
         end
     end
     return false
+end
+
+---@class BlockingContact
+---@field collider collider Collider pushing back.
+---@field nx number Contact normal X, pointing from the queried collider toward `collider`.
+---@field ny number Contact normal Y, pointing from the queried collider toward `collider`.
+
+---Per-step snapshot of touching and blocking contacts between colliders, rebuilt after `world:update`.
+---@class CollisionTracker
+---@field data table<collider, collider[]> Touching colliders per collider.
+---@field blocking table<collider, BlockingContact[]> Enabled (pushing) contacts per collider.
+local CollisionTracker = {}
+CollisionTracker.__index = CollisionTracker
+
+---Return true when `col` is a collider wrapper (not a Hitbox/HurtBox or nil).
+---@param col any
+---@return boolean
+local function isCollider(col)
+    return type(col) == "table" and col.hasTag ~= nil
+end
+
+---Assert that `tagOrTags` contains only valid Box2D collider tags (nil is allowed).
+---@param tagOrTags? ColliderTag|ColliderTag[]
+---@return nil
+local function assertColliderTagFilter(tagOrTags)
+    if tagOrTags == nil then
+        return
+    end
+    if type(tagOrTags) == "string" then
+        physicsIgnore.assertColliderTag(tagOrTags)
+        return
+    end
+    for i = 1, #tagOrTags do
+        physicsIgnore.assertColliderTag(tagOrTags[i])
+    end
+end
+
+---Return true when `col` has `tagOrTags` (a tag or any of an array of tags); nil matches everything.
+---@param col collider
+---@param tagOrTags? ColliderTag|ColliderTag[]
+---@return boolean
+local function matchesTags(col, tagOrTags)
+    if tagOrTags == nil then
+        return true
+    end
+    if type(tagOrTags) == "string" then
+        return col:hasTag(tagOrTags)
+    end
+    for _, tag in ipairs(tagOrTags) do
+        if col:hasTag(tag) then
+            return true
+        end
+    end
+    return false
+end
+
+---Append `value` to the list stored at `map[key]`.
+---@param map table
+---@param key any
+---@param value any
+---@return nil
+local function push(map, key, value)
+    local list = map[key]
+    if not list then
+        list = {}
+        map[key] = list
+    end
+    list[#list + 1] = value
+end
+
+---Append `value` to `map[key]` if not already present (deduplicates multi-fixture bodies).
+---@param map table
+---@param key any
+---@param value any
+---@return nil
+local function pushUnique(map, key, value)
+    local list = map[key]
+    if not list then
+        map[key] = { value }
+        return
+    end
+    for i = 1, #list do
+        if list[i] == value then
+            return
+        end
+    end
+    list[#list + 1] = value
+end
+
+---Rebuild touching and blocking contact maps from every contact in `world`.
+---@param world love.World
+---@return nil
+function CollisionTracker:refresh(world)
+    self.data = {}
+    self.blocking = {}
+    for _, contact in ipairs(world:getContacts()) do
+        if contact:isTouching() then
+            local fixtureA, fixtureB = contact:getFixtures()
+            local colA = fixtureA:getUserData()
+            local colB = fixtureB:getUserData()
+            if isCollider(colA) and isCollider(colB) and colA ~= colB then
+                pushUnique(self.data, colA, colB)
+                pushUnique(self.data, colB, colA)
+                if contact:isEnabled() and not fixtureA:isSensor() and not fixtureB:isSensor() then
+                    -- Box2D normals point from fixture A toward fixture B.
+                    local nx, ny = contact:getNormal()
+                    push(self.blocking, colA, { collider = colB, nx = nx, ny = ny })
+                    push(self.blocking, colB, { collider = colA, nx = -nx, ny = -ny })
+                end
+            end
+        end
+    end
+end
+
+---Return colliders touching `col`, optionally filtered by tag(s).
+---@param col collider
+---@param tagOrTags? ColliderTag|ColliderTag[]
+---@return collider[]
+function CollisionTracker:get(col, tagOrTags)
+    assertColliderTagFilter(tagOrTags)
+    local results = {}
+    for _, other in ipairs(self.data[col] or {}) do
+        if matchesTags(other, tagOrTags) then
+            results[#results + 1] = other
+        end
+    end
+    return results
+end
+
+---Return colliders physically blocking `col` along direction `(dirX, dirY)`, optionally filtered by tag(s).
+---@param col collider
+---@param tagOrTags? ColliderTag|ColliderTag[]
+---@param dirX number
+---@param dirY number
+---@return collider[]
+function CollisionTracker:getBlocking(col, tagOrTags, dirX, dirY)
+    assertColliderTagFilter(tagOrTags)
+    local results = {}
+    for _, entry in ipairs(self.blocking[col] or {}) do
+        if dirX * entry.nx + dirY * entry.ny > 0.1 and matchesTags(entry.collider, tagOrTags) then
+            results[#results + 1] = entry.collider
+        end
+    end
+    return results
+end
+
+---Return true when `col` touches any collider, optionally filtered by tag(s).
+---@param col collider
+---@param tagOrTags? ColliderTag|ColliderTag[]
+---@return boolean
+function CollisionTracker:isTouching(col, tagOrTags)
+    assertColliderTagFilter(tagOrTags)
+    for _, other in ipairs(self.data[col] or {}) do
+        if matchesTags(other, tagOrTags) then
+            return true
+        end
+    end
+    return false
+end
+
+---Create an empty contact tracker.
+---@return CollisionTracker
+function collision.newTracker()
+    return setmetatable({ data = {}, blocking = {} }, CollisionTracker)
 end
 
 ---Draw collision outlines for all bodies in the world. Debug use only.

@@ -47,9 +47,6 @@ TILE_Z = 8
 -- maximum height in pixels a grounded Vessel automatically steps up without jumping
 STEP_UP = TILE_Z
 
--- default for player/souls so their colliders pass through each other unless tagged "pushable"
-COLLISION_GROUP_PASS_THROUGH = -1
-
 -- Box2D fixture category bit flags. Body fixtures use the default category. Hitbox and hurtbox
 -- sensors only overlap each other, so attacks never contact walls or bodies directly.
 COLLISION_CATEGORY_DEFAULT = 1

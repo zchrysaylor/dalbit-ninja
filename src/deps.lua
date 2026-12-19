@@ -24,6 +24,7 @@ Fonts = require("src.engine.fonts")
 Physics = require("src.engine.physics")
 Height = require("src.engine.height")
 Herald = require("src.engine.herald")
+Tag = require("src.engine.tag")
 Debug = require("src.engine.dbg") -- depends on Herald & Events; must be loaded after
 Transition = require("src.engine.transition")
 Weather = require("src.engine.weather")

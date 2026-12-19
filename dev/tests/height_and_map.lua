@@ -456,9 +456,24 @@ return function(t)
         world:destroy()
     end)
 
+    t.test("ignore/ghost/warp static colliders never obstruct line of sight or projectiles", function()
+        local world = love.physics.newWorld(0, 0)
+        local physics = Physics.new(world)
+        local wall = physics:collider(80, 80, { width = 8, height = 40, bodyType = "static" })
+        t.eq(Height.hasLineOfSight(world, 40, 80, 120, 80), false, "untagged static wall blocks sight")
+        t.eq(Height.staticColliderBlocksAtZ(wall, 0), true, "untagged static wall blocks projectiles")
+
+        for _, tag in ipairs({ "ignore", "ghost", "warp" }) do
+            wall:addTags(tag)
+            t.eq(Height.hasLineOfSight(world, 40, 80, 120, 80), true, tag .. " wall clears sight")
+            t.eq(Height.staticColliderBlocksAtZ(wall, 0), false, tag .. " wall clears projectiles")
+            wall:removeTags(tag)
+        end
+        world:destroy()
+    end)
+
     t.test("Top-bounce rebounds airborne actors off bounceable props and ignores non-bounceable props", function()
         local world = love.physics.newWorld(0, 0)
-        world:setCallbacks(nil, nil, Height.preSolve, nil)
         local physics = Physics.new(world)
         local ctx = { physics = physics }
 
@@ -487,21 +502,20 @@ return function(t)
         actor.vz = -120
         actor.isAirborne = true
         Height.updateVertical(actor, 1 / 60)
-        world:update(1 / 60)
-        Height.flushBounces()
+        physics:update(1 / 60)
 
         t.eq(bounced, 1, "descending onto bounceable chest triggers onPropBounce once")
         t.ok(actor.vz > 100, "top-bounce sets upward rebound velocity")
         t.eq(actor.isAirborne, true, "rebounded actor remains airborne")
         t.eq(
-            Height.isPairIgnored(actor.collider, chest.collider),
+            physics:isPairIgnored(actor.collider, chest.collider),
             true,
             "actor/prop pair is temporarily ignored after bounce"
         )
 
         -- Advance timers past ignore duration so collision re-enables cleanly.
-        Height.updateTemporaryIgnores(0.3)
-        t.eq(Height.isPairIgnored(actor.collider, chest.collider), false, "temporary ignore expires after duration")
+        physics:update(0.3)
+        t.eq(physics:isPairIgnored(actor.collider, chest.collider), false, "temporary ignore expires after duration")
 
         -- Non-bounceable prop (roastingSpit, zHeight = 16) must not bounce.
         local spit = HuskRegistry.pointRoastingSpit.spawn(ctx, { id = "pointRoastingSpit", x = 200, y = 100 })
@@ -512,12 +526,11 @@ return function(t)
         actor.vz = -120
         actor.isAirborne = true
         Height.updateVertical(actor, 1 / 60)
-        world:update(1 / 60)
-        Height.flushBounces()
+        physics:update(1 / 60)
 
         t.eq(bounced, 1, "non-bounceable roastingSpit does not trigger top-bounce")
 
-        Height.clearTemporaryIgnores()
+        physics:clearTemporaryIgnores()
         actor:destroy()
         chest:destroy()
         spit:destroy()

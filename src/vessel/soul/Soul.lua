@@ -194,8 +194,12 @@ end
 ---@return nil
 function Soul:init(def)
     local vesselDef = Util.shallowCopy(def)
-    -- TODO: assert that soul is required when passing custom tag or always append soul to def
-    vesselDef.tags = def.tags or { "soul" }
+    vesselDef.tags = Tag.merge(def.tags)
+    -- Souls overlap each other (`passThrough` ignores `passThrough`) unless they opt into shoving as `pushable`.
+    vesselDef.colliderTags = Tag.merge({ "soul" }, def.colliderTags)
+    if not Tag.has(vesselDef.colliderTags, "pushable") then
+        vesselDef.colliderTags = Tag.merge(vesselDef.colliderTags, { "passThrough" })
+    end
     -- Characters physically occupy 14px vertically so they fit under 16px bridges and miss melee across 2-step (16px) ledges.
     vesselDef.zHeight = def.zHeight or 14
     Vessel.init(self, vesselDef)

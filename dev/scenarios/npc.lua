@@ -18,7 +18,8 @@ return function(s)
 
     s.expect(mage.collider:hasTag("pushable"), "ninjaMageBlack is tagged pushable")
     s.expect(mage.collider:hasTag("interactable"), "ninjaMageBlack is tagged interactable")
-    s.expect(not mage.collider:hasTag("hostile"), "ninjaMageBlack is not tagged hostile")
+    s.expect(mage:hasTag("friendly"), "ninjaMageBlack is tagged friendly")
+    s.expect(not mage:hasTag("hostile"), "ninjaMageBlack is not tagged hostile")
 
     -- 1. Push mage far outside its wanderRadius (24px) by walking into it
     s.press(KEY_RIGHT)

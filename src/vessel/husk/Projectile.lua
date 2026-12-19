@@ -118,7 +118,7 @@ function Projectile:init(def)
     -- Projectiles never push bodies: damage comes from the hitbox and walls stop them via
     -- checkStaticHits, so a solid body would only bounce shurikens off targets before they land.
     projectileDef.sensor = true
-    projectileDef.tags = projectileDef.tags or { "projectile" }
+    projectileDef.colliderTags = def.colliderTags or { "projectile" }
     projectileDef.team = def.team or (def.owner and def.owner.team)
 
     Husk.init(self, projectileDef)

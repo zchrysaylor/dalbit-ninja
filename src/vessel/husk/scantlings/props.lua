@@ -11,6 +11,7 @@ local props = {}
 
 props.littleChest = huskFactory.define({
     spriteKey = "ninja-chest-little-blue-closed",
+    tags = { "camp", "container" },
     colliderWidth = 14,
     colliderHeight = 10,
     zHeight = 12,
@@ -30,6 +31,7 @@ props.littleChest = huskFactory.define({
 
 props.pottedPlant = huskFactory.define({
     spriteKey = "potted-plant",
+    tags = { "foliage", "furniture" },
     colliderWidth = 12,
     colliderHeight = 8,
     zHeight = 16,
@@ -43,6 +45,7 @@ props.pottedPlant = huskFactory.define({
 
 props.tent = huskFactory.define({
     spriteKey = "ninja-tent",
+    tags = { "camp", "structure" },
     colliderWidth = 48,
     colliderHeight = 20,
     colliderOffsetY = -20, -- back wall; front doorway posts below frame the walkable entrance gap
@@ -65,6 +68,7 @@ props.tent = huskFactory.define({
 
 props.boulderLarge = huskFactory.define({
     spriteKey = "ninja-boulder-large",
+    tags = { "nature" },
     colliderWidth = 28,
     colliderHeight = 14,
     zHeight = 28,
@@ -77,6 +81,7 @@ props.boulderLarge = huskFactory.define({
 
 props.roastingSpit = huskFactory.define({
     spriteKey = "ninja-roasting-spit",
+    tags = { "camp" },
     colliderWidth = 28, -- slimmed to the wooden legs so a single jump clears it
     colliderHeight = 8,
     zHeight = 16,
@@ -89,6 +94,7 @@ props.roastingSpit = huskFactory.define({
 
 props.campfirePit = huskFactory.define({
     spriteKey = "ninja-campfire-pit",
+    tags = { "camp", "ground" },
     groundEffect = true,
     zHeight = 4,
     shadow = {
@@ -99,6 +105,7 @@ props.campfirePit = huskFactory.define({
 
 props.mossyLog = huskFactory.define({
     spriteKey = "ninja-mossy-log",
+    tags = { "nature" },
     zHeight = 8,
     baseY = 32,
     shadow = {
@@ -109,6 +116,7 @@ props.mossyLog = huskFactory.define({
 
 props.campLog = huskFactory.define({
     spriteKey = "ninja-camp-log",
+    tags = { "camp" },
     zHeight = 8,
     shadow = {
         spriteKey = "shadow-box-small",
@@ -118,6 +126,7 @@ props.campLog = huskFactory.define({
 
 props.notchedStump = huskFactory.define({
     spriteKey = "ninja-notched-stump",
+    tags = { "nature" },
     zHeight = 8,
     shadow = {
         spriteKey = "shadow-medium",
@@ -127,6 +136,7 @@ props.notchedStump = huskFactory.define({
 
 props.largeStump = huskFactory.define({
     spriteKey = "ninja-large-stump",
+    tags = { "nature" },
     colliderWidth = 26,
     colliderHeight = 14,
     zHeight = 16,
@@ -139,6 +149,7 @@ props.largeStump = huskFactory.define({
 
 props.campTub = huskFactory.define({
     spriteKey = "ninja-camp-tub",
+    tags = { "camp", "container" },
     colliderWidth = 14,
     colliderHeight = 10,
     zHeight = 14,
@@ -151,6 +162,7 @@ props.campTub = huskFactory.define({
 
 props.logStool = huskFactory.define({
     spriteKey = "ninja-log-stool",
+    tags = { "camp", "furniture" },
     zHeight = 8,
     shadow = {
         spriteKey = "shadow-medium",
@@ -160,6 +172,7 @@ props.logStool = huskFactory.define({
 
 props.choppingStump = huskFactory.define({
     spriteKey = "ninja-chopping-stump",
+    tags = { "camp" },
     colliderWidth = 12,
     colliderHeight = 10,
     zHeight = 12,
@@ -172,6 +185,7 @@ props.choppingStump = huskFactory.define({
 
 props.supplySack = huskFactory.define({
     spriteKey = "ninja-supply-sack",
+    tags = { "camp", "container" },
     colliderWidth = 14,
     colliderHeight = 10,
     zHeight = 14,
@@ -184,6 +198,7 @@ props.supplySack = huskFactory.define({
 
 props.boots = huskFactory.define({
     spriteKey = "ninja-boots",
+    tags = { "camp", "ground" },
     groundEffect = true,
     zHeight = 4,
     shadow = {
@@ -194,6 +209,7 @@ props.boots = huskFactory.define({
 
 props.woodBridgeH = huskFactory.define({
     spriteKey = "bridge-wood-h",
+    tags = { "bridge", "structure" },
     colliderWidth = 48,
     colliderHeight = 32,
     baseY = 32,
@@ -207,6 +223,7 @@ props.woodBridgeH = huskFactory.define({
 
 props.woodBridgeV = huskFactory.define({
     spriteKey = "bridge-wood-v",
+    tags = { "bridge", "structure" },
     colliderWidth = 32,
     colliderHeight = 48,
     baseY = 48,

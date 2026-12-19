@@ -75,7 +75,8 @@
 ---@field density? number Primary fixture density. Defaults to 1.
 ---@field group? number Collision filter group.
 ---@field sensor? boolean Whether the body fixture overlaps without pushing other bodies.
----@field tags? string[] Collider tag names.
+---@field tags? string[] Metadata tags (semantic/catalog; independent of physics), stored on `Vessel.tags`.
+---@field colliderTags? ColliderTag[] Box2D collider tags added to the primary collider.
 ---@field linearDamping? number Body drag amount.
 ---@field team? string Allegiance (`Damage.TEAMS`); hitboxes never damage their own team.
 ---@field rotation? number Draw rotation in radians.
@@ -117,6 +118,7 @@
 ---@field collider? collider Primary physics collider (`nil` for `inert` or `noCollider` Vessels).
 ---@field linearDamping? number Body drag amount.
 ---@field team? string Allegiance (`Damage.TEAMS`); hitboxes never damage their own team.
+---@field tags string[] Metadata tags (always set, even for `inert` or `noCollider` Vessels).
 ---@field rotation number Draw rotation in radians.
 ---@field scale number Draw scale.
 ---@field animations? {current: any} Animation set; `current` is drawn when present.
@@ -218,6 +220,22 @@ function Vessel:syncPosition()
     end
 
     self.x, self.y = self.collider:getPosition()
+end
+
+---Return whether this Vessel carries metadata `tag`.
+---@param tag string
+---@return boolean
+function Vessel:hasTag(tag)
+    Physics.assertMetadataTag(tag)
+    return Tag.has(self.tags, tag)
+end
+
+---Return whether this Vessel's live primary collider carries Box2D collider `tag`.
+---@param tag ColliderTag
+---@return boolean
+function Vessel:hasColliderTag(tag)
+    Physics.assertColliderTag(tag)
+    return self.collider ~= nil and not self.collider:isDestroyed() and self.collider:hasTag(tag)
 end
 
 ---Return whether this Vessel is no longer participating in gameplay.
@@ -465,6 +483,10 @@ function Vessel:init(def)
     self.rotation = def.rotation or 0
     self.scale = def.scale or 1
     self.team = def.team
+    self.tags = Tag.merge(def.tags)
+    for i = 1, #self.tags do
+        Physics.assertMetadataTag(self.tags[i])
+    end
     if self.team then
         Damage.assertValidTeam(self.team)
     end
@@ -500,8 +522,8 @@ function Vessel:init(def)
                 })
             end
         end
-        if def.tags then
-            self.collider:addTags(unpack(def.tags))
+        if def.colliderTags then
+            self.collider:addTags(unpack(def.colliderTags))
         end
         self.collider.owner = self
 

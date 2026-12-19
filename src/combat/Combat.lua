@@ -204,23 +204,14 @@ function Combat:resolve()
     end
 end
 
----Create a resolver and register it as the world's contact listener.
----Box2D allows one listener per world, so this owns the world's callbacks.
----@param world love.World
+---Create a resolver and register it as `physics`'s contact listener for begin/end contacts.
+---@param physics physics
 ---@return Combat
-function Combat.new(world)
+function Combat.new(physics)
     local self = setmetatable({}, Combat)
-    self.world = world
+    self.world = physics.world
     self.overlaps = {}
-
-    world:setCallbacks(function(fixtureA, fixtureB)
-        self:beginContact(fixtureA, fixtureB)
-    end, function(fixtureA, fixtureB)
-        self:endContact(fixtureA, fixtureB)
-    end, function(fixtureA, fixtureB, contact)
-        Height.preSolve(fixtureA, fixtureB, contact)
-    end)
-
+    physics:setContactListener(self)
     return self
 end
 

@@ -1,4 +1,4 @@
----Height physics, unit conversions, z-range overlap checks, Box2D `preSolve` contact filtering,
+---Height physics, unit conversions, z-range overlap checks, `preSolve` vertical filtering and top-bounces,
 ---height-aware raycasts, diamond footing, falling, jumping, and ceiling clamping.
 ---Simulation stays in ground-plane `(x, y)` coordinates; height is represented by
 ---`elevation` (supporting surface) + `z` (airborne offset above `elevation`).
@@ -35,17 +35,11 @@ local BOUNCE_JUMP_SPEED = 152
 local TOP_BOUNCE_TOLERANCE = 2
 -- Seconds an actor/prop pair stays non-colliding after a top-bounce so the rebound clears the prop.
 local DEFAULT_IGNORE_DURATION = 0.25
-
----@class TemporaryIgnore
----@field a collider
----@field b collider
----@field remaining number Seconds left before the pair collides again.
-
----@type TemporaryIgnore[]
-local temporaryIgnores = {}
--- Actors queued during `world:update` to rebound once the step finishes (set; dedups per frame).
+-- Tags whose colliders never obstruct projectiles or line of sight.
+local NON_OBSTRUCTING_TAGS = { "ignore", "ghost", "warp" }
+-- Actors with a rebound already deferred this step (weak keys; each entry clears when its rebound runs).
 ---@type table<Vessel, true>
-local pendingBounces = {}
+local bounceQueued = setmetatable({}, { __mode = "k" })
 
 ---Convert height steps (`TILE_Z` units) into world pixels.
 ---@param steps? number
@@ -136,6 +130,21 @@ function height.getBlockMeta(fixtureOrCollider)
     return nil
 end
 
+---Return true when `col` carries a tag that never obstructs projectiles or line of sight.
+---@param col any
+---@return boolean
+local function isNonObstructing(col)
+    if type(col) ~= "table" or not col.hasTag then
+        return false
+    end
+    for _, tag in ipairs(NON_OBSTRUCTING_TAGS) do
+        if col:hasTag(tag) then
+            return true
+        end
+    end
+    return false
+end
+
 ---Return true if a z-ranged block `[base, top)` collides with `vessel`.
 ---@param block BlockHeightMeta
 ---@param vessel Vessel
@@ -149,13 +158,13 @@ end
 
 ---Return true if a static collider blocks a point/projectile flying at `worldZ`.
 ---Block colliders stop only when `base <= worldZ < top`; vessel-owned colliders check vertical overlap;
----barriers and untagged static geometry block at every height.
+---barriers and untagged static geometry block at every height; `"ignore"`, `"ghost"` and `"warp"` never block.
 ---@param collider collider
 ---@param worldZ number
 ---@param vessel? Vessel Optional flying Vessel for Vessel-vs-Vessel vertical overlap checks.
 ---@return boolean
 function height.staticColliderBlocksAtZ(collider, worldZ, vessel)
-    if collider.body:getType() ~= "static" then
+    if collider.body:getType() ~= "static" or isNonObstructing(collider) then
         return false
     end
 
@@ -193,7 +202,13 @@ function height.hasLineOfSight(world, fromX, fromY, toX, toY, opts)
     local blocked = false
     world:rayCast(fromX, fromY, toX, toY, function(fixture)
         local body = fixture:getBody()
-        if body ~= ignoreA and body ~= ignoreB and body:getType() == "static" and not fixture:isSensor() then
+        if
+            body ~= ignoreA
+            and body ~= ignoreB
+            and body:getType() == "static"
+            and not fixture:isSensor()
+            and not isNonObstructing(fixture:getUserData())
+        then
             local block = height.getBlockMeta(fixture)
             if block then
                 if vessel then
@@ -240,84 +255,17 @@ function height.hasLineOfSight(world, fromX, fromY, toX, toY, opts)
     return not blocked
 end
 
----Return whether `colA` and `colB` currently ignore each other after a top-bounce.
----@param colA collider
----@param colB collider
+---Return whether two colliders (or their fixtures) should collide given their vertical intervals.
+---Barriers, warps and non-block static walls are z-agnostic and always collide.
+---@param colA collider|love.Fixture
+---@param colB collider|love.Fixture
 ---@return boolean
-function height.isPairIgnored(colA, colB)
-    for i = 1, #temporaryIgnores do
-        local entry = temporaryIgnores[i]
-        if (entry.a == colA and entry.b == colB) or (entry.a == colB and entry.b == colA) then
-            return true
-        end
+function height.shouldCollide(colA, colB)
+    if type(colA) ~= "table" then
+        colA = colA:getUserData()
     end
-    return false
-end
-
----Stop `colA` and `colB` from colliding for `duration` seconds (refreshes an existing pair).
----@param colA collider
----@param colB collider
----@param duration? number Seconds; defaults to 0.25.
----@return nil
-function height.addTemporaryIgnore(colA, colB, duration)
-    duration = duration or DEFAULT_IGNORE_DURATION
-    for i = 1, #temporaryIgnores do
-        local entry = temporaryIgnores[i]
-        if (entry.a == colA and entry.b == colB) or (entry.a == colB and entry.b == colA) then
-            entry.remaining = math.max(entry.remaining, duration)
-            return
-        end
-    end
-    temporaryIgnores[#temporaryIgnores + 1] = { a = colA, b = colB, remaining = duration }
-end
-
----Count down temporary pair-ignores, dropping expired or destroyed pairs.
----@param dt number Delta time in seconds.
----@return nil
-function height.updateTemporaryIgnores(dt)
-    for i = #temporaryIgnores, 1, -1 do
-        local entry = temporaryIgnores[i]
-        entry.remaining = entry.remaining - dt
-        if entry.remaining <= 0 or entry.a:isDestroyed() or entry.b:isDestroyed() then
-            table.remove(temporaryIgnores, i)
-        end
-    end
-end
-
----Drop every temporary pair-ignore and queued bounce (e.g. on map teardown).
----@return nil
-function height.clearTemporaryIgnores()
-    temporaryIgnores = {}
-    pendingBounces = {}
-end
-
----Apply rebounds queued by `preSolve` top-bounces. Call after `world:update(dt)`.
----@return nil
-function height.flushBounces()
-    for actor in pairs(pendingBounces) do
-        if not actor:isRemoved() then
-            actor.vz = BOUNCE_JUMP_SPEED
-            actor.isAirborne = true
-            height.wake(actor)
-            if actor.onPropBounce then
-                actor:onPropBounce()
-            end
-        end
-    end
-    pendingBounces = {}
-end
-
----Return whether two non-sensor Box2D fixtures should collide given their vertical intervals.
----Barriers and non-block static walls are z-agnostic and always collide.
----@param fixtureA love.Fixture
----@param fixtureB love.Fixture
----@return boolean
-function height.shouldCollide(fixtureA, fixtureB)
-    local colA = fixtureA:getUserData()
-    local colB = fixtureB:getUserData()
-
-    if type(colA) == "table" and type(colB) == "table" and height.isPairIgnored(colA, colB) then
-        return false
+    if type(colB) ~= "table" then
+        colB = colB:getUserData()
     end
 
     local blockA = height.getBlockMeta(colA)
@@ -339,14 +287,13 @@ function height.shouldCollide(fixtureA, fixtureB)
     return true
 end
 
----Queue a rebound when airborne `actor` descends onto `prop`'s top this step, ignoring the pair so it clears.
+---Return true when airborne `actor` descends onto `prop`'s top this step, inside `propFixture`.
 ---@param actorCol collider
----@param propCol collider
 ---@param actor Vessel
 ---@param prop Vessel
 ---@param propFixture love.Fixture
----@return boolean bounced
-local function tryTopBounce(actorCol, propCol, actor, prop, propFixture)
+---@return boolean
+local function landsOnTop(actorCol, actor, prop, propFixture)
     local prevWorldZ = actor.prevWorldZ
     if not actor.isAirborne or prevWorldZ == nil or prop.bounceable ~= true or actor.bounceable then
         return false
@@ -362,38 +309,59 @@ local function tryTopBounce(actorCol, propCol, actor, prop, propFixture)
         return false
     end
     local ax, ay = actorCol.body:getPosition()
-    if not propFixture:testPoint(ax, ay) then
-        return false
-    end
-
-    height.addTemporaryIgnore(actorCol, propCol, DEFAULT_IGNORE_DURATION)
-    pendingBounces[actor] = true
-    return true
+    return propFixture:testPoint(ax, ay)
 end
 
----Box2D `preSolve` callback: disables solid contacts that do not overlap vertically,
----and turns an airborne actor descending onto a bounceable prop's top into a rebound.
+---Ignore the actor/prop pair so the rebound clears the prop, and queue the rebound after the step.
+---An actor landing on two adjacent bounceable props in one step ignores both but rebounds once.
+---@param physics physics
+---@param actorCol collider
+---@param propCol collider
+---@param actor Vessel
+---@return nil
+local function queueBounce(physics, actorCol, propCol, actor)
+    physics:addTemporaryIgnore(actorCol, propCol, DEFAULT_IGNORE_DURATION)
+    if bounceQueued[actor] then
+        return
+    end
+    bounceQueued[actor] = true
+    physics:defer(function()
+        bounceQueued[actor] = nil
+        if actor:isRemoved() then
+            return
+        end
+        actor.vz = BOUNCE_JUMP_SPEED
+        actor.isAirborne = true
+        height.wake(actor)
+        if actor.onPropBounce then
+            actor:onPropBounce()
+        end
+    end)
+end
+
+---`preSolve` hook: when an airborne actor descends onto a bounceable prop's top, ignore the pair and
+---queue a rebound through `physics:defer`. Checks both directions. Returns true when a bounce triggered.
+---@param physics physics
+---@param colA collider
+---@param colB collider
 ---@param fixtureA love.Fixture
 ---@param fixtureB love.Fixture
----@param contact love.Contact
----@return nil
-function height.preSolve(fixtureA, fixtureB, contact)
-    if not height.shouldCollide(fixtureA, fixtureB) then
-        contact:setEnabled(false)
-        return
-    end
-
-    local colA = fixtureA:getUserData()
-    local colB = fixtureB:getUserData()
-    local vesselA = type(colA) == "table" and colA.owner or nil
-    local vesselB = type(colB) == "table" and colB.owner or nil
+---@return boolean bounced
+function height.tryTopBounce(physics, colA, colB, fixtureA, fixtureB)
+    local vesselA = colA.owner
+    local vesselB = colB.owner
     if not vesselA or not vesselB then
-        return
+        return false
     end
-
-    if tryTopBounce(colA, colB, vesselA, vesselB, fixtureB) or tryTopBounce(colB, colA, vesselB, vesselA, fixtureA) then
-        contact:setEnabled(false)
+    if landsOnTop(colA, vesselA, vesselB, fixtureB) then
+        queueBounce(physics, colA, colB, vesselA)
+        return true
     end
+    if landsOnTop(colB, vesselB, vesselA, fixtureA) then
+        queueBounce(physics, colB, colA, vesselB)
+        return true
+    end
+    return false
 end
 
 ---Sample the highest reachable surface under `vessel`'s foot diamond up to `maxZ`.

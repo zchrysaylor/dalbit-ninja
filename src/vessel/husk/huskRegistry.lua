@@ -1,7 +1,8 @@
 local props = require("src.vessel.husk.scantlings.props")
 
 ---Map spawn ID -> Husk scantling (see `huskFactory.lua` for type definitions and anchor conventions).
----@type table<string, HuskScantling>
+---@class HuskRegistry : TagRegistry
+---@field [string] HuskScantling
 local registry = {
     pointChest = props.littleChest,
     pointPottedPlant = props.pottedPlant,
@@ -23,4 +24,4 @@ local registry = {
 }
 
 require("src.vessel.husk.scantlings.scenery").register(registry)
-return registry
+return Tag.attach(registry)

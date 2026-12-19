@@ -15,6 +15,7 @@
 ---Coordinate convention: Soul scantlings treat `(obj.x, obj.y)` as the ground-contact anchor
 ---(`y = obj.y - colliderHeight / 2`, so `getSortY() == obj.y` by default).
 ---@class SoulScantling
+---@field tags string[] Effective metadata tags (queryable via `SoulRegistry:getByTag` without spawning).
 ---@field spawn fun(ctx: SoulSpawnContext, obj: SoulMapObject): Soul
 
 ---@class SoulShadowSpec
@@ -47,7 +48,7 @@
 ---@field colliderOffsetY? number Vertical shift of body center from `obj.y - colliderHeight / 2`.
 ---@field shape? "rectangle"|"octagon" Collider shape. Defaults to `"octagon"`.
 ---@field density? number Fixture density. Defaults to 1.
----@field group? number Collision filter group. Defaults to `COLLISION_GROUP_PASS_THROUGH`, or 0 when tagged `"pushable"`.
+---@field group? number Optional Box2D collision filter group.
 ---@field sortOffsetY? number Base Y-sort offset relative to `obj.y`. Defaults to 0 (`getSortY() == obj.y`).
 ---@field speed number Movement speed in pixels/sec.
 ---@field direction? string Initial facing direction.
@@ -57,39 +58,30 @@
 ---@field ai? SoulAISpec Optional AI behavior template.
 ---@field hurtbox? HurtBoxConfig Optional damage receiver (`offsetY` relative to `obj.y`).
 ---@field hitbox? HitboxConfig Optional contact hitbox (`offsetY` relative to `obj.y`).
----@field tags? string[] Collider tags. Defaults to `{"soul", "interactable"}` with `onInteract`, else `{"soul"}`.
+---@field tags? string[] Metadata tags; `"npc"` is always merged in, plus `"interactive"` with `onInteract`.
+---@field colliderTags? ColliderTag[] Extra Box2D collider tags (e.g. `{"pushable"}`). `"soul"` is always merged in,
+---  `"interactable"` for interactive scantlings, and `"passThrough"` unless `"pushable"` is present.
 ---@field onInteract? fun(npc: Npc, interactor?: Vessel): nil Optional interaction callback attached as `npc.interact`.
 ---@field shadow? SoulShadowSpec Optional ground shadow specification.
 
 local soulFactory = {}
 
----@param tags string[]
----@param target string
----@return boolean
-local function hasTag(tags, target)
-    for i = 1, #tags do
-        if tags[i] == target then
-            return true
-        end
-    end
-    return false
-end
-
 ---Build a `SoulScantling` from a declarative NPC specification.
 ---@param spec SoulScantlingSpec
 ---@return SoulScantling
 function soulFactory.define(spec)
-    if spec.tags then
-        assert(hasTag(spec.tags, "soul"), "Soul scantling '" .. spec.spriteKey .. "' sets custom tags without \"soul\"")
-        if spec.onInteract then
-            assert(
-                hasTag(spec.tags, "interactable"),
-                "Soul scantling '" .. spec.spriteKey .. "' sets onInteract and custom tags without \"interactable\""
-            )
-        end
+    local metaTags = Tag.merge({ "npc" }, spec.tags, spec.onInteract and { "interactive" } or nil)
+    for i = 1, #metaTags do
+        Physics.assertMetadataTag(metaTags[i])
+    end
+    -- `Soul:init` always merges `"soul"` (and `"passThrough"` unless `"pushable"` is present).
+    local colliderTags = Tag.merge(spec.colliderTags, Tag.has(metaTags, "interactive") and { "interactable" } or nil)
+    for i = 1, #colliderTags do
+        Physics.assertColliderTag(colliderTags[i])
     end
 
     return {
+        tags = metaTags,
         ---Spawn an Npc anchored at ground-contact `(obj.x, obj.y)`.
         ---@param ctx SoulSpawnContext
         ---@param obj SoulMapObject
@@ -138,16 +130,6 @@ function soulFactory.define(spec)
                 ai.homeY = spawnY
             end
 
-            local tags = spec.tags
-            if not tags and spec.onInteract then
-                tags = { "soul", "interactable" }
-            end
-
-            local group = spec.group
-            if group == nil and not (tags and hasTag(tags, "pushable")) then
-                group = COLLISION_GROUP_PASS_THROUGH
-            end
-
             local npc = Npc.new({
                 x = obj.x,
                 y = spawnY,
@@ -157,7 +139,7 @@ function soulFactory.define(spec)
                 colliderHeight = spec.colliderHeight,
                 shape = spec.shape,
                 density = spec.density,
-                group = group,
+                group = spec.group,
                 originX = originX,
                 originY = originY,
                 sortOffsetY = (spec.sortOffsetY or 0) - bodyOffsetY,
@@ -175,7 +157,8 @@ function soulFactory.define(spec)
                 hurtbox = hurtbox,
                 hitbox = hitbox,
                 shadow = shadow,
-                tags = tags,
+                tags = metaTags,
+                colliderTags = colliderTags,
             })
 
             if ai and ai.type == "chase" and ctx.player then

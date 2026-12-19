@@ -106,6 +106,188 @@ for line in depsContent:gmatch("[^\n]+") do
     end
 end
 
+-- 3b. Parse canonical Box2D collider tags from src/engine/physicsIgnore.lua
+local physicsIgnoreContent = assert(readFile("src/engine/physicsIgnore.lua"))
+local colliderTags = {} -- tag -> true
+local colliderTagCount = 0
+local colliderTagsBlock = physicsIgnoreContent:match("physicsIgnore%.COLLIDER_TAGS%s*=%s*(%b{})")
+assert(colliderTagsBlock, "Failed to parse physicsIgnore.COLLIDER_TAGS from src/engine/physicsIgnore.lua")
+for tagName in colliderTagsBlock:gmatch("([%w_]+)%s*=%s*true") do
+    colliderTags[tagName] = true
+    colliderTagCount = colliderTagCount + 1
+end
+assert(colliderTagCount > 0, "physicsIgnore.COLLIDER_TAGS must not be empty")
+
+local COLLIDER_TAG_METHODS = {
+    addTags = true,
+    removeTags = true,
+    hasColliderTag = true,
+    isTouching = true,
+    getCollisions = true,
+    getBlockingCollisions = true,
+    addIgnoreRule = true,
+    removeIgnoreRule = true,
+}
+
+local METADATA_REGISTRY_METHODS = {
+    getByTag = true,
+    getByTags = true,
+    getByAnyTag = true,
+}
+
+---Count occurrences of `openCh` minus `closeCh` outside double-quoted strings.
+local function braceDelta(code, openCh, closeCh)
+    local delta = 0
+    local inStr, esc = false, false
+    for idx = 1, #code do
+        local c = code:sub(idx, idx)
+        if inStr then
+            if esc then
+                esc = false
+            elseif c == "\\" then
+                esc = true
+            elseif c == "\"" then
+                inStr = false
+            end
+        else
+            if c == "\"" then
+                inStr = true
+            elseif c == openCh then
+                delta = delta + 1
+            elseif c == closeCh then
+                delta = delta - 1
+            end
+        end
+    end
+    return delta
+end
+
+---Enforce separation between Box2D collider tags and metadata/catalog tags across `lines`.
+local function checkTagSeparation(path, lines)
+    if path == "src/engine/physicsIgnore.lua" then
+        return
+    end
+    local isPhysicsModule = path == "src/engine/physics.lua"
+    local colliderCallDepth = 0
+    local activeListKind = nil -- "metadata" | "collider" | nil
+    local activeListDepth = 0
+
+    local function checkListStrings(snippet, kind, lineNum)
+        for str in snippet:gmatch("\"([^\"]+)\"") do
+            if kind == "metadata" and colliderTags[str] then
+                fail(
+                    path,
+                    lineNum,
+                    string.format("Collider tag '%s' cannot be used in metadata tags; use colliderTags instead", str)
+                )
+            elseif kind == "collider" and not colliderTags[str] then
+                fail(
+                    path,
+                    lineNum,
+                    string.format(
+                        "Unknown collider tag '%s'; add it to physicsIgnore.COLLIDER_TAGS or use metadata tags",
+                        str
+                    )
+                )
+            end
+        end
+    end
+
+    for i, rawLine in ipairs(lines) do
+        local code = stripComment(rawLine)
+
+        -- Track whether we are inside a `physics:collider(...)` call so its `tags = { ... }` is treated as collider tags.
+        local startedColliderCall = false
+        if colliderCallDepth == 0 then
+            local colliderArgs = code:match(":collider%s*(%(.+)$")
+            if colliderArgs then
+                colliderCallDepth = braceDelta(colliderArgs, "(", ")")
+                startedColliderCall = true
+            end
+        end
+
+        -- Track multi-line `tags = { ... }`, `defaultTags = { ... }`, and `colliderTags = { ... }` table literals.
+        if activeListKind then
+            checkListStrings(code, activeListKind, i)
+            activeListDepth = activeListDepth + braceDelta(code, "{", "}")
+            if activeListDepth <= 0 then
+                activeListKind = nil
+                activeListDepth = 0
+            end
+        else
+            local function checkFieldList(pattern, kind)
+                local matchedAny = false
+                for tbl in code:gmatch(pattern .. "%s*=%s*(%b{})") do
+                    checkListStrings(tbl, kind, i)
+                    matchedAny = true
+                end
+                if not matchedAny then
+                    local openTail = code:match(pattern .. "%s*=%s*({.*)$")
+                    if openTail then
+                        checkListStrings(openTail, kind, i)
+                        local depth = braceDelta(openTail, "{", "}")
+                        if depth > 0 then
+                            activeListKind = kind
+                            activeListDepth = depth
+                        end
+                    end
+                end
+            end
+
+            checkFieldList("%f[%w_]colliderTags", "collider")
+            if not isPhysicsModule then
+                local tagsKind = (startedColliderCall or colliderCallDepth > 0) and "collider" or "metadata"
+                checkFieldList("%f[%w_]defaultTags", "metadata")
+                checkFieldList("%f[%w_]tags", tagsKind)
+            end
+        end
+
+        -- Single-string `colliderTag = "..."`
+        local singleColliderTag = code:match("%f[%w_]colliderTag%s*=%s*\"([^\"]+)\"")
+        if singleColliderTag and not colliderTags[singleColliderTag] then
+            fail(
+                path,
+                i,
+                string.format(
+                    "Unknown collider tag '%s'; add it to physicsIgnore.COLLIDER_TAGS or use metadata tags",
+                    singleColliderTag
+                )
+            )
+        end
+
+        -- Method calls: collider tag methods, registry metadata queries, and receiver-qualified `:hasTag(...)`
+        for receiver, method, args in code:gmatch("([%w_%.]+):([%w_]+)%s*(%b())") do
+            if COLLIDER_TAG_METHODS[method] then
+                checkListStrings(args, "collider", i)
+            elseif METADATA_REGISTRY_METHODS[method] then
+                checkListStrings(args, "metadata", i)
+            elseif method == "hasTag" then
+                local tailName = receiver:match("([%w_]+)$") or ""
+                if tailName:match("Registry$") then
+                    local secondArg = args:match(",%s*\"([^\"]+)\"")
+                    if secondArg and colliderTags[secondArg] then
+                        fail(
+                            path,
+                            i,
+                            string.format(
+                                "Collider tag '%s' cannot be queried on %s:hasTag(); use hasColliderTag() on a spawned Vessel",
+                                secondArg,
+                                tailName
+                            )
+                        )
+                    end
+                elseif tailName == "col" or tailName:lower():match("collider$") then
+                    checkListStrings(args, "collider", i)
+                end
+            end
+        end
+
+        if not startedColliderCall and colliderCallDepth > 0 then
+            colliderCallDepth = math.max(0, colliderCallDepth + braceDelta(code, "(", ")"))
+        end
+    end
+end
+
 -- Parent classes explicitly allowed to be locally required for subclass metatables
 local PARENT_REQUIRE_ALLOWLIST = {
     ["src.state.BaseState"] = true,
@@ -218,9 +400,9 @@ for _, path in ipairs(srcFiles) do
             fail(path, i, "Avoid pcall/xpcall in src/ runtime code")
         end
 
-        -- 4c. world:setCallbacks owned exclusively by src/combat/Combat.lua
-        if path ~= "src/combat/Combat.lua" and code:match(":setCallbacks%s*%(") then
-            fail(path, i, "Only src/combat/Combat.lua may call world:setCallbacks")
+        -- 4c. world:setCallbacks owned exclusively by src/engine/physics.lua
+        if path ~= "src/engine/physics.lua" and code:match(":setCallbacks%s*%(") then
+            fail(path, i, "Only src/engine/physics.lua may call world:setCallbacks")
         end
 
         -- 4d. love.mouse.getPosition only inside input.lua and lens.lua
@@ -342,9 +524,13 @@ for _, path in ipairs(srcFiles) do
             fail(path, nil, "Concrete state module must assign self.stateName in constructor")
         end
     end
+
+    -- 4j. Enforce collider tag vs metadata tag separation
+    checkTagSeparation(path, lines)
 end
 
--- 4b. Keep static require("...") calls at the top of dev/ modules too (before function definitions)
+-- 4b. Keep static require("...") calls at the top of dev/ modules too (before function definitions),
+-- and enforce tag separation in playtest scenarios.
 for _, path in ipairs(devFiles) do
     local content = assert(readFile(path))
     local lines = splitLines(content)
@@ -361,6 +547,9 @@ for _, path in ipairs(devFiles) do
         then
             seenFunction = true
         end
+    end
+    if path:match("^dev/scenarios/") then
+        checkTagSeparation(path, lines)
     end
 end
 

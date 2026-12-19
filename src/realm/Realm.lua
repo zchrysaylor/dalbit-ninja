@@ -5,7 +5,7 @@ local Hanok = require("src.game.hanok.Hanok")
 ---@field bgColor number[] Background color of empty tiles (from `mapData.properties.bgColor` or black default).
 ---@field world love.World Box2D physics world (zero gravity, top-down).
 ---@field physics physics Physics instance wrapping `self.world`.
----@field combat Combat Hitbox/hurtbox resolver; owns `self.world`'s contact callbacks.
+---@field combat Combat Hitbox/hurtbox resolver; `self.physics`'s begin/end contact listener.
 ---@field mapData MapData? Authoritative custom tilemap store.
 ---@field compiledMap CompiledMap? Latest output of `MapCompiler.compile(self.mapData)`.
 ---@field mapQuery MapQuery? Runtime spatial query facade combining `mapData`, `compiledMap`, and live platforms.
@@ -409,8 +409,6 @@ function Realm:update(dt)
 
     local mapQuery = self.mapQuery
 
-    Height.updateTemporaryIgnores(dt)
-
     self.player:update(dt)
     self.player:updateDamageTimers(dt)
     Height.updateVertical(self.player, dt, mapQuery)
@@ -432,9 +430,8 @@ function Realm:update(dt)
         projectile:update(dt)
     end
 
-    self.world:update(dt)
-    -- Apply top-bounce rebounds before footing so bounced actors stay airborne (vz is not zeroed).
-    Height.flushBounces()
+    -- Steps the world and applies deferred top-bounce rebounds before footing so bounced actors stay airborne.
+    self.physics:update(dt)
 
     self.player:syncPosition()
     Height.updateFooting(self.player, mapQuery)
@@ -521,7 +518,7 @@ end
 ---Destroy all map-scoped entities (walls, warps, souls, husks, projectiles) and reset map references.
 ---@return nil
 function Realm:destroyAll()
-    Height.clearTemporaryIgnores()
+    self.physics:clearTemporaryIgnores()
     self.weather = nil
     self.hanok:detach()
     WallSpawner.destroyAll(self.walls)
@@ -575,7 +572,7 @@ function Realm.new()
 
     self.world = love.physics.newWorld(0, 0)
     self.physics = Physics.new(self.world)
-    self.combat = Combat.new(self.world)
+    self.combat = Combat.new(self.physics)
 
     self.mapData = nil
     self.compiledMap = nil
@@ -619,7 +616,6 @@ function Realm.new()
         speed = 50,
         spriteSheet = GArt["sprite-player"],
         physics = self.physics,
-        group = COLLISION_GROUP_PASS_THROUGH,
         hurtbox = {
             radius = 5,
             offsetY = Player.CHEST_OFFSET_Y,

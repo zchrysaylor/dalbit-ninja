@@ -17,6 +17,7 @@ local SUITES = {
     "height_and_map",
     "runtime_invariants",
     "hanok",
+    "tagging",
 }
 
 local function formatVal(v)
