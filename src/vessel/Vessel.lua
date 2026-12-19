@@ -494,6 +494,10 @@ function Vessel:init(def)
     self.destroyed = false
 
     self.linearDamping = def.linearDamping
+    assert(
+        not (def.noCollider and def.colliderTags and #def.colliderTags > 0),
+        "Vessel with noCollider cannot specify colliderTags"
+    )
     if not def.inert and not def.noCollider then
         self.collider = def.physics:collider(def.x, def.y, {
             width = self.colliderWidth,

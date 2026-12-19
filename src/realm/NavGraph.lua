@@ -216,6 +216,7 @@ function NavGraph:build()
                 and not husk.platform
                 and husk.collider
                 and not husk.collider:isDestroyed()
+                and not Physics.colliderIgnores(husk.collider, "soul")
             then
                 local minZ = husk.elevation or 0
                 local maxZ = minZ + (husk.zHeight or husk.height or 16)

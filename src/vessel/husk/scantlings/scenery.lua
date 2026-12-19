@@ -9,12 +9,6 @@ local assets = {}
 ---@param registry table<string, HuskScantling>
 ---@return nil
 function scenery.register(registry)
-    ---@param o {tags?: string[], groundEffect?: boolean}
-    ---@return string[] Entry metadata tags, plus `"ground"` for ground effects.
-    local function entryTags(o)
-        return Tag.merge(o.tags, o.groundEffect and { "ground" } or nil)
-    end
-
     -- Entries are {name, width, depth, walkable, opts} in sprite sheet order; `opts` may set
     -- `extraColliders`, `zHeight`, `walkableTop`, `groundEffect`, `bounceable`, `noCollider` or `tags`.
     -- Start each strip at an explicit tile so changes stay local.
@@ -42,7 +36,7 @@ function scenery.register(registry)
                     animOpts = { frames = col .. "-" .. col, row = math.floor(tile / columns) + 1, interval = 1 },
                     shadow = not sensor and { spriteKey = "shadow-wide-" .. shadow, offsetY = -2 } or nil,
                     defaultTags = defaultTags,
-                    tags = entryTags(o),
+                    tags = o.tags,
                     hiddenInEditor = true,
                 })
             end
@@ -136,7 +130,7 @@ function scenery.register(registry)
                 bounceable = o.bounceable,
                 shadow = { spriteKey = w > 20 and "shadow-wide-large" or "shadow-medium", offsetY = -2 },
                 defaultTags = { "scenery" },
-                tags = entryTags(o),
+                tags = o.tags,
                 hiddenInEditor = true,
             })
         end

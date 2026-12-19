@@ -242,19 +242,6 @@ local function checkTagSeparation(path, lines)
             end
         end
 
-        -- Single-string `colliderTag = "..."`
-        local singleColliderTag = code:match("%f[%w_]colliderTag%s*=%s*\"([^\"]+)\"")
-        if singleColliderTag and not colliderTags[singleColliderTag] then
-            fail(
-                path,
-                i,
-                string.format(
-                    "Unknown collider tag '%s'; add it to physicsIgnore.COLLIDER_TAGS or use metadata tags",
-                    singleColliderTag
-                )
-            )
-        end
-
         -- Method calls: collider tag methods, registry metadata queries, and receiver-qualified `:hasTag(...)`
         for receiver, method, args in code:gmatch("([%w_%.]+):([%w_]+)%s*(%b())") do
             if COLLIDER_TAG_METHODS[method] then

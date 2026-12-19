@@ -12,7 +12,6 @@ local Vessel = require("src.vessel.Vessel")
 ---@field groundEffect? boolean Flat floor prop drawn above the ground under every actor, excluded from body occlusion.
 ---@field walkableTop? boolean Solid prop whose top (`elevation + zHeight`) can be jumped onto (no auto-climb).
 ---@field bounceable? boolean Whether actors bounce off this prop. Defaults to true for solid non-platform props.
----@field colliderTag? ColliderTag Primary Box2D collider tag. Defaults to `"solid"` unless `colliderTags` is given alone.
 
 ---Static or lightly animated world object (Challacade's "Prop").
 ---Concrete (`Husk.new`) and subclassable (`Projectile`).
@@ -84,24 +83,36 @@ function Husk:init(def)
     local vesselDef = Util.shallowCopy(def)
     vesselDef.shape = def.shape or "rectangle"
     vesselDef.bodyType = def.bodyType or "static"
-    -- An explicit `colliderTags` list alone replaces the `"solid"` default (e.g. projectiles).
-    if def.colliderTags and not def.colliderTag then
-        vesselDef.colliderTags = Tag.merge(def.colliderTags)
+    if def.noCollider then
+        assert(not (def.colliderTags and #def.colliderTags > 0), "noCollider Husk cannot specify colliderTags")
+        vesselDef.colliderTags = nil
     else
-        vesselDef.colliderTags = Tag.merge({ def.colliderTag or "solid" }, def.colliderTags)
+        -- Explicit `colliderTags` replaces the `"solid"` default (e.g. projectiles, effects).
+        vesselDef.colliderTags = def.colliderTags and Tag.merge(def.colliderTags) or { "solid" }
     end
     vesselDef.zHeight = def.zHeight or math.max(1, math.floor(def.height / 2))
     Vessel.init(self, vesselDef)
 
+    local soulIgnored = not def.noCollider and Physics.tagsIgnore("soul", vesselDef.colliderTags)
     self.animOpts = def.animOpts
     self.groundEffect = def.groundEffect == true
     self.walkableTop = def.walkableTop == true
-    assert(not (self.walkableTop and (def.noCollider or def.sensor)), "walkableTop Husk needs a solid collider")
+    assert(
+        not (self.walkableTop and (def.noCollider or def.sensor or soulIgnored)),
+        "walkableTop Husk needs a solid collider that blocks Souls"
+    )
+    assert(not (self.walkableTop and def.platform), "walkableTop Husk cannot also be a platform")
+    assert(not (self.walkableTop and def.bounceable == true), "walkableTop Husk cannot be bounceable")
+    assert(
+        not (def.bounceable == true and (def.noCollider or def.sensor or def.platform or soulIgnored)),
+        "bounceable Husk needs a solid collider that blocks Souls"
+    )
     self.bounceable = def.bounceable ~= false
         and not self.walkableTop
         and not def.sensor
         and def.platform == nil
         and not def.noCollider
+        and not soulIgnored
     if def.platform then
         self.platform = {
             width = def.platform.width,

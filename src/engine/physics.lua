@@ -32,11 +32,14 @@ local DEFAULT_TEMPORARY_IGNORE_DURATION = 0.25
 local physics = {}
 physics.__index = physics
 
----Canonical set of valid Box2D collider tags (re-exported from `physicsIgnore`).
+---Canonical set of valid Box2D collider tags and default ignore queries (re-exported from `physicsIgnore`).
 physics.COLLIDER_TAGS = physicsIgnore.COLLIDER_TAGS
 physics.isColliderTag = physicsIgnore.isColliderTag
 physics.assertColliderTag = physicsIgnore.assertColliderTag
 physics.assertMetadataTag = physicsIgnore.assertMetadataTag
+physics.defaultIgnores = physicsIgnore.defaultIgnores
+physics.tagsIgnore = physicsIgnore.tagsIgnore
+physics.colliderIgnores = physicsIgnore.colliderIgnores
 
 ---Thin wrapper around a Box2D body/shape/fixture triple with a tag system.
 ---@class collider
@@ -300,7 +303,6 @@ end
 ---@field restitution? number Fixture bounciness.
 ---@field group? number Collision filter group.
 ---@field sensor? boolean Whether the primary fixture is a sensor.
----@field tag? ColliderTag Initial collider tag.
 ---@field tags? ColliderTag[] Initial collider tags.
 
 ---Create a new collider in the physics world.
@@ -345,10 +347,6 @@ function physics:collider(x, y, opts)
         physics = self,
         tags = {},
     }, collider)
-    if opts.tag then
-        physicsIgnore.assertColliderTag(opts.tag)
-        physicsCollider.tags[opts.tag] = true
-    end
     if opts.tags then
         for i = 1, #opts.tags do
             local tag = opts.tags[i]

@@ -1,4 +1,5 @@
 local physicsIgnore = require("src.engine.physicsIgnore")
+local huskFactory = require("src.vessel.husk.huskFactory")
 
 ---@param t TestHarness
 return function(t)
@@ -136,7 +137,7 @@ return function(t)
         local pit = HuskRegistry.pointCampfirePit.spawn(ctx, { id = "pointCampfirePit", x = 40, y = 40 })
         t.eq(pit.collider, nil, "campfire pit has no collider")
         t.eq(pit:hasTag("camp"), true, "noCollider Husk keeps metadata tags")
-        t.eq(pit:hasTag("ground"), true)
+        t.eq(pit:hasTag("decal"), true, "groundEffect Husk auto-merges decal")
         t.eq(pit:hasColliderTag("solid"), false, "no collider -> no collider tags")
 
         local chest = HuskRegistry.pointChest.spawn(ctx, { id = "pointChest", x = 100, y = 40 })
@@ -415,6 +416,131 @@ return function(t)
 
         chest:destroy()
         pit:destroy()
+        world:destroy()
+    end)
+
+    t.test("Husk enforces noCollider/walkableTop/bounceable invariants with colliderTags and NavGraph", function()
+        local world, physics = makePhysics()
+
+        t.fails(function()
+            huskFactory.define({
+                spriteKey = "potted-plant",
+                collider = false,
+                colliderTags = { "solid" },
+            })
+        end, "needs a collider")
+
+        t.fails(function()
+            huskFactory.define({
+                spriteKey = "potted-plant",
+                collider = false,
+                tags = { "decal" },
+            })
+        end, "without groundEffect = true")
+
+        -- Every HuskRegistry entry keeps `groundEffect` and metadata tag `"decal"` strictly 1:1.
+        for id, scantling in pairs(HuskRegistry) do
+            local preview = scantling.spawn({ inert = true }, { id = id, x = 0, y = 0 })
+            t.eq(
+                HuskRegistry:hasTag(id, "decal"),
+                preview.groundEffect,
+                id .. " registry decal tag matches groundEffect"
+            )
+            t.eq(preview:hasTag("decal"), preview.groundEffect, id .. " instance decal tag matches groundEffect")
+        end
+
+        t.fails(function()
+            Husk.new({
+                x = 0,
+                y = 0,
+                width = 16,
+                height = 16,
+                spriteSheet = GArt["potted-plant"],
+                noCollider = true,
+                colliderTags = { "solid" },
+                physics = physics,
+            })
+        end, "noCollider Husk cannot specify colliderTags")
+
+        for _, tag in ipairs({ "effect", "ghost", "ignore", "warp" }) do
+            t.fails(function()
+                Husk.new({
+                    x = 0,
+                    y = 0,
+                    width = 16,
+                    height = 16,
+                    colliderWidth = 12,
+                    colliderHeight = 12,
+                    spriteSheet = GArt["potted-plant"],
+                    walkableTop = true,
+                    colliderTags = { tag },
+                    physics = physics,
+                })
+            end, "walkableTop Husk needs a solid collider")
+
+            t.fails(function()
+                Husk.new({
+                    x = 0,
+                    y = 0,
+                    width = 16,
+                    height = 16,
+                    colliderWidth = 12,
+                    colliderHeight = 12,
+                    spriteSheet = GArt["potted-plant"],
+                    bounceable = true,
+                    colliderTags = { tag },
+                    physics = physics,
+                })
+            end, "bounceable Husk needs a solid collider")
+
+            local nonBlocking = Husk.new({
+                x = 24,
+                y = 8,
+                width = 16,
+                height = 16,
+                colliderWidth = 14,
+                colliderHeight = 14,
+                spriteSheet = GArt["potted-plant"],
+                colliderTags = { tag },
+                physics = physics,
+            })
+            t.eq(nonBlocking.bounceable, false, tag .. " Husk defaults bounceable=false")
+            nonBlocking:destroy()
+        end
+
+        -- NavGraph blocks on solid Husks but walks straight through soul-ignored collider tags.
+        local map = MapData.new({ version = 1, width = 3, height = 1 })
+        local query = MapQuery.new(map, MapCompiler.compile(map), {})
+        local solidHusk = Husk.new({
+            x = 24,
+            y = 8,
+            width = 16,
+            height = 16,
+            colliderWidth = 14,
+            colliderHeight = 14,
+            spriteSheet = GArt["potted-plant"],
+            physics = physics,
+        })
+        local nav = NavGraph.new()
+        nav:bind(query, { solidHusk })
+        t.eq(nav:findPath(8, 8, 0, 40, 8, 0), nil, "solid Husk blocks NavGraph corridor")
+        solidHusk:destroy()
+
+        local effectHusk = Husk.new({
+            x = 24,
+            y = 8,
+            width = 16,
+            height = 16,
+            colliderWidth = 14,
+            colliderHeight = 14,
+            spriteSheet = GArt["potted-plant"],
+            colliderTags = { "effect" },
+            physics = physics,
+        })
+        nav:bind(query, { effectHusk })
+        t.ok(nav:findPath(8, 8, 0, 40, 8, 0) ~= nil, "effect Husk does not block NavGraph")
+        effectHusk:destroy()
+
         world:destroy()
     end)
 end

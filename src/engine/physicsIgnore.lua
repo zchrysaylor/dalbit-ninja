@@ -112,4 +112,58 @@ function physicsIgnore.apply(physics)
     end
 end
 
+---@type table<ColliderTag, table<ColliderTag, true>>
+local DEFAULT_IGNORE_SET = {}
+for tagA, others in pairs(physicsIgnore.DEFAULT_RULES) do
+    DEFAULT_IGNORE_SET[tagA] = DEFAULT_IGNORE_SET[tagA] or {}
+    for _, tagB in ipairs(others) do
+        DEFAULT_IGNORE_SET[tagB] = DEFAULT_IGNORE_SET[tagB] or {}
+        DEFAULT_IGNORE_SET[tagA][tagB] = true
+        DEFAULT_IGNORE_SET[tagB][tagA] = true
+    end
+end
+
+---Return true when `DEFAULT_RULES` symmetrically ignores collisions between `tagA` and `tagB`.
+---@param tagA ColliderTag
+---@param tagB ColliderTag
+---@return boolean
+function physicsIgnore.defaultIgnores(tagA, tagB)
+    local rules = DEFAULT_IGNORE_SET[tagA]
+    return rules ~= nil and rules[tagB] == true
+end
+
+---Return true when any tag in `tagList` ignores `tag` under `DEFAULT_RULES`.
+---@param tag ColliderTag
+---@param tagList? ColliderTag[]
+---@return boolean
+function physicsIgnore.tagsIgnore(tag, tagList)
+    local rules = DEFAULT_IGNORE_SET[tag]
+    if not rules or not tagList then
+        return false
+    end
+    for i = 1, #tagList do
+        if rules[tagList[i]] then
+            return true
+        end
+    end
+    return false
+end
+
+---Return true when any tag on `col` ignores `tag` under `DEFAULT_RULES`.
+---@param col collider
+---@param tag ColliderTag
+---@return boolean
+function physicsIgnore.colliderIgnores(col, tag)
+    local rules = DEFAULT_IGNORE_SET[tag]
+    if not rules or not col or not col.tags then
+        return false
+    end
+    for colTag in pairs(col.tags) do
+        if rules[colTag] then
+            return true
+        end
+    end
+    return false
+end
+
 return physicsIgnore

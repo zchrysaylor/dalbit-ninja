@@ -94,7 +94,7 @@ props.roastingSpit = huskFactory.define({
 
 props.campfirePit = huskFactory.define({
     spriteKey = "ninja-campfire-pit",
-    tags = { "camp", "ground" },
+    tags = { "camp" },
     groundEffect = true,
     zHeight = 4,
     shadow = {
@@ -198,7 +198,7 @@ props.supplySack = huskFactory.define({
 
 props.boots = huskFactory.define({
     spriteKey = "ninja-boots",
-    tags = { "camp", "ground" },
+    tags = { "camp" },
     groundEffect = true,
     zHeight = 4,
     shadow = {

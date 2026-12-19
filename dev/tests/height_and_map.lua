@@ -456,14 +456,14 @@ return function(t)
         world:destroy()
     end)
 
-    t.test("ignore/ghost/warp static colliders never obstruct line of sight or projectiles", function()
+    t.test("soul-ignored static colliders never obstruct line of sight or projectiles", function()
         local world = love.physics.newWorld(0, 0)
         local physics = Physics.new(world)
         local wall = physics:collider(80, 80, { width = 8, height = 40, bodyType = "static" })
         t.eq(Height.hasLineOfSight(world, 40, 80, 120, 80), false, "untagged static wall blocks sight")
         t.eq(Height.staticColliderBlocksAtZ(wall, 0), true, "untagged static wall blocks projectiles")
 
-        for _, tag in ipairs({ "ignore", "ghost", "warp" }) do
+        for _, tag in ipairs({ "effect", "ignore", "ghost", "warp" }) do
             wall:addTags(tag)
             t.eq(Height.hasLineOfSight(world, 40, 80, 120, 80), true, tag .. " wall clears sight")
             t.eq(Height.staticColliderBlocksAtZ(wall, 0), false, tag .. " wall clears projectiles")

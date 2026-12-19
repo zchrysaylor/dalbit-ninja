@@ -55,9 +55,8 @@
 ---@field sortOffsetY? number Base Y-sort offset relative to `obj.y`. Defaults to 0 (`getSortY() == obj.y`).
 ---@field animOpts? {frames: string, row: integer, interval: number, paused?: boolean} Optional animation config.
 ---@field defaultTags? string[] Group-level metadata tags merged ahead of `tags` (e.g. from a scenery sheet).
----@field tags? string[] Metadata tags; `"interactive"` is merged in with `onInteract`.
----@field colliderTag? ColliderTag Primary Box2D collider tag. Defaults to `"solid"`.
----@field colliderTags? ColliderTag[] Extra Box2D collider tags; `"interactable"` is merged in for interactive scantlings.
+---@field tags? string[] Metadata tags; `"interactive"` is merged in with `onInteract` and `"decal"` with `groundEffect`.
+---@field colliderTags? ColliderTag[] Box2D collider tags (defaults to `{"solid"}`; `"interactable"` is merged in for interactive scantlings).
 ---@field onInteract? fun(husk: Husk, interactor?: Vessel): nil Optional interaction callback attached as `husk.interact`.
 ---@field shadow? HuskShadowSpec Optional ground shadow specification.
 ---@field overhang? HuskOverhangSpec Optional foreground overhang specification.
@@ -78,23 +77,34 @@ local huskFactory = {}
 ---@param spec HuskScantlingSpec
 ---@return HuskScantling
 function huskFactory.define(spec)
-    local metaTags = Tag.merge(spec.defaultTags, spec.tags, spec.onInteract and { "interactive" } or nil)
+    assert(
+        spec.groundEffect or not (Tag.has(spec.tags, "decal") or Tag.has(spec.defaultTags, "decal")),
+        "Husk scantling '" .. spec.spriteKey .. "' cannot set metadata tag 'decal' without groundEffect = true"
+    )
+    local metaTags = Tag.merge(
+        spec.defaultTags,
+        spec.tags,
+        spec.onInteract and { "interactive" } or nil,
+        spec.groundEffect and { "decal" } or nil
+    )
     for i = 1, #metaTags do
         Physics.assertMetadataTag(metaTags[i])
     end
-    local colliderTags = Tag.merge(
-        { spec.colliderTag or "solid" },
-        spec.colliderTags,
-        Tag.has(metaTags, "interactive") and { "interactable" } or nil
-    )
-    for i = 1, #colliderTags do
-        Physics.assertColliderTag(colliderTags[i])
-    end
     local noCollider = spec.collider == false or not (spec.colliderWidth and spec.colliderHeight)
     assert(
-        not (noCollider and (spec.extraColliders or spec.platform or spec.onInteract)),
-        "Husk scantling '" .. spec.spriteKey .. "' needs a collider for extraColliders, platform or onInteract"
+        not (noCollider and (spec.extraColliders or spec.platform or spec.onInteract or spec.colliderTags)),
+        "Husk scantling '"
+            .. spec.spriteKey
+            .. "' needs a collider for extraColliders, platform, onInteract or colliderTags"
     )
+    local colliderTags = nil
+    if not noCollider then
+        colliderTags =
+            Tag.merge(spec.colliderTags or { "solid" }, Tag.has(metaTags, "interactive") and { "interactable" } or nil)
+        for i = 1, #colliderTags do
+            Physics.assertColliderTag(colliderTags[i])
+        end
+    end
     local linearDamping = spec.linearDamping
     if spec.bodyType == "dynamic" then
         linearDamping = linearDamping or 8

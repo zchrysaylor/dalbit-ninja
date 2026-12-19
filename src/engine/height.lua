@@ -35,8 +35,6 @@ local BOUNCE_JUMP_SPEED = 152
 local TOP_BOUNCE_TOLERANCE = 2
 -- Seconds an actor/prop pair stays non-colliding after a top-bounce so the rebound clears the prop.
 local DEFAULT_IGNORE_DURATION = 0.25
--- Tags whose colliders never obstruct projectiles or line of sight.
-local NON_OBSTRUCTING_TAGS = { "ignore", "ghost", "warp" }
 -- Actors with a rebound already deferred this step (weak keys; each entry clears when its rebound runs).
 ---@type table<Vessel, true>
 local bounceQueued = setmetatable({}, { __mode = "k" })
@@ -130,19 +128,11 @@ function height.getBlockMeta(fixtureOrCollider)
     return nil
 end
 
----Return true when `col` carries a tag that never obstructs projectiles or line of sight.
+---Return true when `col` carries a tag that ignores Souls (never obstructs projectiles or line of sight).
 ---@param col any
 ---@return boolean
 local function isNonObstructing(col)
-    if type(col) ~= "table" or not col.hasTag then
-        return false
-    end
-    for _, tag in ipairs(NON_OBSTRUCTING_TAGS) do
-        if col:hasTag(tag) then
-            return true
-        end
-    end
-    return false
+    return type(col) == "table" and col.tags ~= nil and Physics.colliderIgnores(col, "soul")
 end
 
 ---Return true if a z-ranged block `[base, top)` collides with `vessel`.
@@ -158,7 +148,8 @@ end
 
 ---Return true if a static collider blocks a point/projectile flying at `worldZ`.
 ---Block colliders stop only when `base <= worldZ < top`; vessel-owned colliders check vertical overlap;
----barriers and untagged static geometry block at every height; `"ignore"`, `"ghost"` and `"warp"` never block.
+---barriers and untagged static geometry block at every height; soul-ignored tags (`"effect"`, `"ghost"`,
+---`"ignore"`, `"warp"`) never block.
 ---@param collider collider
 ---@param worldZ number
 ---@param vessel? Vessel Optional flying Vessel for Vessel-vs-Vessel vertical overlap checks.
