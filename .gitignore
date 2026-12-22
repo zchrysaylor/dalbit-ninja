@@ -51,9 +51,8 @@ graphify-out/cost.json        # local only
 
 # Dev scenario output (screenshots)
 dev/out/
-
-# Dev scratch scenarios (probes and bug repros; not committed)
 dev/scenarios/scratch/
+dev/__pycache__
 
 research/
 complete-ui-essential-pack/

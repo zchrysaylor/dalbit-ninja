@@ -117,20 +117,20 @@ The [Technical Index](https://www.whoniverse.net/tardis) sometimes describes a d
 
 | Location | Hanok | Whoniverse room or feature |
 | --- | --- | --- |
-| Bridge | Main console | [Primary Control Room](https://www.whoniverse.net/tardis/controlrooms) |
+| Bridge - MAKE CENTERD | Main console | [Primary Control Room](https://www.whoniverse.net/tardis/controlrooms) |
 | Shaft | Sky pagoda | [Time Sceptre](https://www.whoniverse.net/tardis/time_sceptre) |
 | Walkways | Galleries and moon gates | [Service tunnels and dimensional junctures](https://www.whoniverse.net/tardis/infrastructure) |
 | **Deck 01 · A** | **Watchtower** | [Control Room Sphere](https://www.whoniverse.net/tardis/controlsphere) |
-| 01A | Sky lookout | [Interstitial Antenna](https://www.whoniverse.net/tardis/interstitialantenna) |
-| 02A | Messenger post | Communications equipment and emergency receiver |
-| 03A | Star map room | [Astral map from AIT](https://github.com/amblelabs/wiki/blob/main/content/docs/ait/tardis/astral-map.mdx) |
+| 01A - MOVE ABOVE CONTROL ROOM | Sky lookout | [Interstitial Antenna](https://www.whoniverse.net/tardis/interstitialantenna) |
+| 02A | Messenger post - RENAME POST OFFICE | Communications equipment and emergency receiver |
+| 03A | Star map room - STARGAZING TOWER | [Astral map from AIT](https://github.com/amblelabs/wiki/blob/main/content/docs/ait/tardis/astral-map.mdx) |
 | 04A | Spyglass room | [External Scanner](https://www.whoniverse.net/tardis/scanner) |
 | 05A | Moon gate hall | [Main Doors and atrium](https://www.whoniverse.net/tardis/maindoors) |
 | 06A | Crossroads | [Central Nexus Point](https://www.whoniverse.net/tardis/otherrooms) |
 | 07A | Quick bath | [Emergency Bathroom](https://www.whoniverse.net/tardis/bathroom) |
 | 08A | Builder's lodge | [Architectural Configuration Program](https://www.whoniverse.net/tardis/architecturalconfiguration) |
 | **Deck 02 · B** | **Engine halls** | [Core Service Module](https://www.whoniverse.net/tardis/csm) |
-| 01B | Switch hall | [Switch Room](https://www.whoniverse.net/tardis/switchroom) |
+| 01B - MOVE BELOW CONTROL ROOM, CENTERED | Switch hall | [Switch Room](https://www.whoniverse.net/tardis/switchroom) |
 | 02B | Ember vault | [Ancillary Power Station](https://www.whoniverse.net/tardis/ancillarypower) |
 | 03B | Power drums | [Power Stacks Room](https://www.whoniverse.net/tardis/power_stacks_room) |
 | 04B | Crystal forge | [Dynamorphic Power Station](https://www.whoniverse.net/tardis/dynomorphicpower) |
