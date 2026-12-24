@@ -76,6 +76,33 @@ function Projectile:touchesCover()
     return #hits > 0
 end
 
+---Return whether any solid static fixture's bounds meet the hit circle's sweep from start to end.
+---Ignores height, which changes along a descending step; `touchesCover` does the exact check.
+---@param startX number
+---@param startY number
+---@param endX number
+---@param endY number
+---@return boolean
+function Projectile:mayTouchCover(startX, startY, endX, endY)
+    if not self.hitStaticBodies then
+        return false
+    end
+
+    local r = self.hitRadius
+    local found = false
+    self.collider.body:getWorld():queryBoundingBox(
+        math.min(startX, endX) - r,
+        math.min(startY, endY) - r,
+        math.max(startX, endX) + r,
+        math.max(startY, endY) + r,
+        function(fixture)
+            found = not fixture:isSensor() and fixture:getBody():getType() == "static"
+            return not found
+        end
+    )
+    return found
+end
+
 ---Sync to the stepped physics body by sweeping the path flown this step, updating flight height along the way.
 ---Stops at the first cover or ground impact and rests the body there for one more step: Box2D reports sensor
 ---overlaps a step late, so targets touched at the impact point only reach `Combat` on the next step.
@@ -95,12 +122,17 @@ function Projectile:advance(mapQuery)
     local startX, startY = self.x, self.y
     local endX, endY = self.collider:getPosition()
     local dx, dy = endX - startX, endY - startY
-    local steps = math.max(1, math.ceil(math.sqrt(dx * dx + dy * dy) / SWEEP_STEP_PX))
+    local nearCover = self:mayTouchCover(startX, startY, endX, endY)
+    -- Flat flight in the open has nothing to hit along the way, so it only needs the end of the step.
+    local steps = 1
+    if nearCover or self.dropCoeff > 0 then
+        steps = math.max(1, math.ceil(math.sqrt(dx * dx + dy * dy) / SWEEP_STEP_PX))
+    end
     for i = 1, steps do
         self.x = startX + dx * i / steps
         self.y = startY + dy * i / steps
         ProjectileFlight.updateSurface(self, mapQuery)
-        if self.hitGround or self:touchesCover() then
+        if self.hitGround or (nearCover and self:touchesCover()) then
             self.stopped = true
             self.collider:setPosition(self.x, self.y)
             self:setLinearVelocity(0, 0)

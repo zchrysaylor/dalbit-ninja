@@ -24,7 +24,7 @@ function UnsavedMapState:buildMainPage()
     ---@type MenuPage
     local page
     page = {
-        title = self.title,
+        title = "Unsaved Map",
         width = 104,
         items = {
             { kind = "info", label = "Map", value = self.realm.mapData.name },
@@ -48,7 +48,7 @@ function UnsavedMapState:buildMainPage()
             },
             {
                 kind = "button",
-                label = self.closeLabel,
+                label = "Cancel",
                 onSelect = function(menu)
                     menu:close()
                 end,
@@ -66,8 +66,6 @@ function UnsavedMapState.new(realm, onLeave)
     local self = BaseState.new(UnsavedMapState)
     self.stateName = UnsavedMapState.STATE_NAME
     self.inputContext = Input.CONTEXT.UI
-    self.title = "Unsaved Map"
-    self.closeLabel = "Cancel"
     self.realm = realm
     self.onLeave = onLeave
     return self

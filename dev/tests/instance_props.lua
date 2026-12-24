@@ -39,6 +39,8 @@ return function(t)
         t.eq(map.spawns.husks[3].uid, "vault")
         t.eq(map.spawns.souls[1].uid, "cave_soul_1")
         t.eq(map.stickers[1].uid, "cave_sticker_1")
+        t.eq(map:withUid({ id = "pointChest", x = 16, y = 16, apex = 0 }).uid, "cave.pointChest.16.16")
+        t.eq(map:withUid({ id = "pointChest", x = 16, y = 16, apex = 4 }).uid, "cave.pointChest.16.16.4", "raised")
     end)
 
     t.test("uid and nested props round trip without aliasing the source", function()

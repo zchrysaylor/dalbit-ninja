@@ -1,9 +1,10 @@
 ---Lazily built height-aware navigation graph for custom tilemaps.
 ---Bound to a `MapQuery` and live `husks` array by `Realm`. Derives walkable surface nodes from
 ---the cell interval matrix plus runtime platform decks (bridges), checking vertical headroom
----under overhangs and blocking static barriers/solid husks. Links 8-way same-height walk edges
----(no diagonal corner cutting), 4-way step-up edges (`<= STEP_UP`), and 4-way drop-down edges,
----and solves paths with bounded A* plus direct walkable-line checks.
+---under overhangs and static barriers. Links 8-way same-height walk edges (no diagonal corner
+---cutting), 4-way step-up edges (`<= STEP_UP`), and 4-way drop-down edges, and solves paths with
+---bounded A* plus direct walkable-line checks.
+---Solid Husks never change the graph: queries refresh a `blocked` overlay of the nodes they cover.
 
 local grid = require("src.tilemap.grid")
 
@@ -31,19 +32,22 @@ local grid = require("src.tilemap.grid")
 ---@field radius? number Actor half-width kept clear when shortcutting waypoints.
 ---@field blockedNodes? table<integer, any> Node IDs to route around (the start and goal nodes are exempt).
 ---@field allowPartial? boolean Fall back to the reachable node closest to the goal when the goal is unreachable.
+---@field obstacleToken? any See `NavGraph:syncObstacles`.
 
----@class NavObstacle
+---@class NavCoverage
 ---@field x number Body X at capture.
 ---@field y number Body Y at capture.
----@field minZ number Bottom height in pixels.
----@field maxZ number Top height in pixels.
----@field boxes {left: number, top: number, right: number, bottom: number}[] Bounds of each solid fixture.
----@field cells string Key of the cell centers covered; the graph is stale only when this changes.
+---@field minZ number
+---@field maxZ number
+---@field nodes NavNode[] Nodes covered by the Husk's solid fixtures.
 
 ---@class NavGraph
 ---@field mapQuery? MapQuery Bound runtime map query facade.
----@field husks? Husk[] Bound live Husk array for static obstacle checks.
----@field obstacles table<Husk, NavObstacle> Last seen footprint of each solid Husk.
+---@field husks? Husk[] Bound live Husk array for the obstacle overlay.
+---@field blocked table<NavNode, true> Nodes covered by a solid Husk at the last `syncObstacles()`.
+---@field staticCoverage table<Husk, NavCoverage> Weak-keyed node coverage of static Husks.
+---@field frame integer Simulation tick, advanced by `Realm:update` (0 until the first tick).
+---@field obstacleFrame? any Token of the last `syncObstacles()`; nil forces the next one to refresh.
 ---@field dirty boolean True until built for the latest map/platform state.
 ---@field revision integer Bumped by every `invalidate()`, so holders of paths or node IDs can tell they are stale.
 ---@field buildCount integer Number of times `build()` has run (for diagnostics/scenarios).
@@ -62,6 +66,11 @@ local MAX_DROP_PX = 32
 local MAX_EXPANSIONS = 2000
 local STEP_COST_MULT = 1.15
 local DROP_COST_MULT = 1.35
+-- Overlap on both axes before a prop or barrier blocks a cell whose center it misses.
+local MIN_OVERLAP_PX = 4
+local WALK_SAMPLE_STEP = 4
+-- Dynamic Husks faster than this (px/s, squared) are in motion and do not block.
+local MOVING_SPEED_SQ = 4
 
 local ORTHO_DIRS = grid.cardinalOffsets
 
@@ -142,66 +151,33 @@ local function heapPop(heapIds, heapFs)
     return topId, topF
 end
 
----Return whether the segment `(x1, y1) -> (x2, y2)` (or a single point) touches an axis-aligned box.
----@param x1 number
----@param y1 number
----@param x2 number
----@param y2 number
+---Return whether an AABB is centered on cell `(col, row)` or overlaps it by `MIN_OVERLAP_PX` on both axes.
+---@param col integer
+---@param row integer
+---@param tileW integer
+---@param tileH integer
 ---@param left number
 ---@param top number
 ---@param right number
 ---@param bottom number
 ---@return boolean
-local function segmentHitsBox(x1, y1, x2, y2, left, top, right, bottom)
-    local dx, dy = x2 - x1, y2 - y1
-    local enter, exit = 0, 1
-    if dx == 0 then
-        if x1 < left or x1 > right then
-            return false
-        end
-    else
-        local a, b = (left - x1) / dx, (right - x1) / dx
-        enter, exit = math.max(enter, math.min(a, b)), math.min(exit, math.max(a, b))
+local function coversCell(col, row, tileW, tileH, left, top, right, bottom)
+    local cellX, cellY = (col - 1) * tileW, (row - 1) * tileH
+    local centerX, centerY = (left + right) / 2, (top + bottom) / 2
+    if centerX >= cellX and centerX < cellX + tileW and centerY >= cellY and centerY < cellY + tileH then
+        return true
     end
-    if dy == 0 then
-        if y1 < top or y1 > bottom then
-            return false
-        end
-    else
-        local a, b = (top - y1) / dy, (bottom - y1) / dy
-        enter, exit = math.max(enter, math.min(a, b)), math.min(exit, math.max(a, b))
-    end
-    return enter <= exit
+    return math.min(right, cellX + tileW) - math.max(left, cellX) >= MIN_OVERLAP_PX
+        and math.min(bottom, cellY + tileH) - math.max(top, cellY) >= MIN_OVERLAP_PX
 end
 
----Snapshot the solid fixtures of `husk` and the cell centers they cover.
----@param husk Husk
----@param x number
----@param y number
----@param minZ number
----@param maxZ number
----@param tileW integer
----@param tileH integer
----@return NavObstacle
-local function captureObstacle(husk, x, y, minZ, maxZ, tileW, tileH)
-    local body = husk.collider.body
-    local angle = body:getAngle()
-    local boxes = {}
-    local cells = {}
-    -- Every solid fixture counts, so `extraColliders` posts block too.
-    for _, fixture in ipairs(body:getFixtures()) do
-        if not fixture:isSensor() then
-            -- Unlike `Fixture:getBoundingBox`, this excludes the last step's sweep.
-            local left, top, right, bottom = fixture:getShape():computeAABB(x, y, angle, 1)
-            boxes[#boxes + 1] = { left = left, top = top, right = right, bottom = bottom }
-            local minCol, maxCol = math.ceil(left / tileW + 0.5), math.floor(right / tileW + 0.5)
-            local minRow, maxRow = math.ceil(top / tileH + 0.5), math.floor(bottom / tileH + 0.5)
-            if minCol <= maxCol and minRow <= maxRow then
-                cells[#cells + 1] = string.format("%d:%d:%d:%d:%g:%g", minCol, maxCol, minRow, maxRow, minZ, maxZ)
-            end
-        end
-    end
-    return { x = x, y = y, minZ = minZ, maxZ = maxZ, boxes = boxes, cells = table.concat(cells, ";") }
+---Drop overlay state that refers to the current nodes.
+---@param graph NavGraph
+---@return nil
+local function resetOverlay(graph)
+    graph.blocked = {}
+    graph.staticCoverage = setmetatable({}, { __mode = "k" })
+    graph.obstacleFrame = nil
 end
 
 ---Bind this graph to the active `MapQuery` and live `husks` array, marking it dirty for lazy rebuild.
@@ -211,77 +187,105 @@ end
 function NavGraph:bind(mapQuery, husks)
     self.mapQuery = mapQuery
     self.husks = husks
-    self.obstacles = {}
-    self:trackObstacles()
     self:invalidate()
 end
 
----Refresh the footprints of solid Husks that spawned, moved, toggled or were removed since the last call.
----Removed Husks must still be in `husks` for this call.
----@return boolean changed True when a different set of cell centers is now blocked.
-function NavGraph:trackObstacles()
-    local mapQuery = self.mapQuery
-    local husks = self.husks
-    if not mapQuery or not husks then
-        return false
-    end
-
-    local obstacles = self.obstacles
-    local changed = false
-    for i = 1, #husks do
-        local husk = husks[i]
-        local old = obstacles[husk]
-        if not husk.platform and husk:blocksSouls() then
-            local x, y = husk:getPosition()
-            local minZ = husk.elevation or 0
-            local maxZ = minZ + (husk.zHeight or husk.height or 16)
-            if not old or old.x ~= x or old.y ~= y or old.minZ ~= minZ or old.maxZ ~= maxZ then
-                local new = captureObstacle(husk, x, y, minZ, maxZ, mapQuery.tileWidth, mapQuery.tileHeight)
-                obstacles[husk] = new
-                changed = changed or new.cells ~= (old and old.cells or "")
-            end
-        elseif old then
-            obstacles[husk] = nil
-            changed = changed or old.cells ~= ""
-        end
-    end
-    return changed
-end
-
----Return whether a static barrier or solid Husk touches the segment `(x1, y1) -> (x2, y2)` for an actor
----whose feet stay within `[minElev, maxElev]`.
----@param x1 number
----@param y1 number
----@param x2 number
----@param y2 number
----@param minElev number
----@param maxElev number
----@return boolean
-function NavGraph:isObstructed(x1, y1, x2, y2, minElev, maxElev)
-    local spawns = self.mapQuery.mapData.spawns
-    for _, b in ipairs(spawns and spawns.barriers or {}) do
-        if segmentHitsBox(x1, y1, x2, y2, b.x, b.y, b.x + b.width, b.y + b.height) then
-            return true
-        end
-    end
-
-    for _, obstacle in pairs(self.obstacles) do
-        if minElev < obstacle.maxZ and obstacle.minZ < maxElev + MIN_HEADROOM_PX then
-            for _, box in ipairs(obstacle.boxes) do
-                if segmentHitsBox(x1, y1, x2, y2, box.left, box.top, box.right, box.bottom) then
-                    return true
+---Return the nodes covered by an AABB whose headroom overlaps `[minZ, maxZ)`.
+---@param left number
+---@param top number
+---@param right number
+---@param bottom number
+---@param minZ number
+---@param maxZ number
+---@return NavNode[]
+function NavGraph:coveredNodes(left, top, right, bottom, minZ, maxZ)
+    local covered = {}
+    local tileW, tileH = self.tileWidth, self.tileHeight
+    for row = math.floor(top / tileH) + 1, math.floor(bottom / tileH) + 1 do
+        local nodeRow = self.nodesByCell[row]
+        for col = math.floor(left / tileW) + 1, math.floor(right / tileW) + 1 do
+            local column = nodeRow and nodeRow[col]
+            if column and coversCell(col, row, tileW, tileH, left, top, right, bottom) then
+                for _, node in pairs(column) do
+                    if node.elevation < maxZ and minZ < node.elevation + MIN_HEADROOM_PX then
+                        covered[#covered + 1] = node
+                    end
                 end
             end
         end
     end
-    return false
+    return covered
 end
 
----Return whether the bound map has no height-0 ground floor (`groundBlock == "none"`).
----@return boolean
-function NavGraph:hasVoidGround()
-    local mapData = self.mapQuery and self.mapQuery.mapData
-    return mapData ~= nil and (mapData.groundBlock == nil or mapData.groundBlock == "none")
+---Return the nodes `husk` currently blocks, or nil when it is a deck, does not block Souls, or is in motion.
+---@param husk Husk
+---@return NavNode[]?
+function NavGraph:obstacleNodes(husk)
+    if husk.platform or not husk:blocksSouls() then
+        return nil
+    end
+
+    local body = husk.collider.body
+    local isDynamic = body:getType() == "dynamic"
+    if isDynamic then
+        local vx, vy = body:getLinearVelocity()
+        if (husk.z or 0) > 0 or vx * vx + vy * vy > MOVING_SPEED_SQ then
+            return nil
+        end
+    end
+
+    local x, y = body:getPosition()
+    local minZ = husk.elevation or 0
+    local maxZ = minZ + (husk.zHeight or husk.height or 16)
+    local cached = self.staticCoverage[husk]
+    if not isDynamic and cached and cached.x == x and cached.y == y and cached.minZ == minZ and cached.maxZ == maxZ then
+        return cached.nodes
+    end
+
+    local nodes = {}
+    local angle = body:getAngle()
+    -- Every solid fixture counts, so `extraColliders` posts block too.
+    for _, fixture in ipairs(body:getFixtures()) do
+        if not fixture:isSensor() then
+            -- Unlike `Fixture:getBoundingBox`, this excludes the last step's sweep.
+            local left, top, right, bottom = fixture:getShape():computeAABB(x, y, angle, 1)
+            for _, node in ipairs(self:coveredNodes(left, top, right, bottom, minZ, maxZ)) do
+                nodes[#nodes + 1] = node
+            end
+        end
+    end
+    if not isDynamic then
+        self.staticCoverage[husk] = { x = x, y = y, minZ = minZ, maxZ = maxZ, nodes = nodes }
+    end
+    return nodes
+end
+
+---Build the graph if needed and refresh `blocked` from the live Husks.
+---@param token? any Skips the refresh when it equals the previous call's token (e.g. `frame`); nil always refreshes.
+---@return boolean ready False when no map is bound.
+function NavGraph:syncObstacles(token)
+    if not self:ensureBuilt() then
+        return false
+    end
+    if token ~= nil and token == self.obstacleFrame then
+        return true
+    end
+
+    self.obstacleFrame = token
+    local blocked = {}
+    local husks = self.husks
+    if husks then
+        for i = 1, #husks do
+            local nodes = self:obstacleNodes(husks[i])
+            if nodes then
+                for j = 1, #nodes do
+                    blocked[nodes[j]] = true
+                end
+            end
+        end
+    end
+    self.blocked = blocked
+    return true
 end
 
 ---Convert a ground-plane pixel point to 1-based cell coordinates using the bound map, or `(0, 0)` when unbound.
@@ -303,9 +307,10 @@ function NavGraph:invalidate()
     self.revision = self.revision + 1
     self.nodes = {}
     self.nodesByCell = {}
+    resetOverlay(self)
 end
 
----Rebuild all walkable surface nodes and walk/step/drop edges from the bound `mapQuery` and `husks`.
+---Rebuild all walkable surface nodes and walk/step/drop edges from the bound `mapQuery`.
 ---@return nil
 function NavGraph:build()
     local mapQuery = self.mapQuery
@@ -318,7 +323,16 @@ function NavGraph:build()
     local height = mapData.height
     local tileW = mapData.tileWidth
     local tileH = mapData.tileHeight
-    self:trackObstacles()
+    local barriers = mapData.spawns and mapData.spawns.barriers or {}
+
+    local function hitsBarrier(col, row)
+        for _, b in ipairs(barriers) do
+            if coversCell(col, row, tileW, tileH, b.x, b.y, b.x + b.width, b.y + b.height) then
+                return true
+            end
+        end
+        return false
+    end
 
     local nodes = {}
     local nodesByCell = {}
@@ -328,14 +342,10 @@ function NavGraph:build()
         for c = 1, width do
             local x = (c - 0.5) * tileW
             -- Walk down through all supports, including decks and the floor beneath them.
-            local elev = mapQuery:surfaceAtPoint(x, y, math.huge)
+            local elev = not hitsBarrier(c, r) and mapQuery:surfaceAtPoint(x, y, math.huge)
             while elev do
                 local ceiling, inside = mapQuery:ceilingAt(x, y, elev)
-                if
-                    not inside
-                    and ceiling >= elev + MIN_HEADROOM_PX
-                    and not self:isObstructed(x, y, x, y, elev, elev)
-                then
+                if not inside and ceiling >= elev + MIN_HEADROOM_PX then
                     local apex = Height.fromPixels(elev)
                     local node = {
                         id = #nodes + 1,
@@ -359,7 +369,7 @@ function NavGraph:build()
         end
     end
 
-    -- Pick the same landing as the feet before checking obstacles. An
+    -- Pick the same landing as the feet before checking for a node. An
     -- occupied deck must not become a shortcut to the floor below it.
     local function landing(node, col, row)
         local column = nodesByCell[row] and nodesByCell[row][col]
@@ -423,6 +433,7 @@ function NavGraph:build()
     self.nodes = nodes
     self.nodesByCell = nodesByCell
     self.dirty = false
+    resetOverlay(self)
     self.buildCount = self.buildCount + 1
 end
 
@@ -483,30 +494,105 @@ function NavGraph:findNearestNode(worldX, worldY, elevation)
     return best
 end
 
----Return whether entering `to` from `from` touches a node in `blockedNodes`, including diagonal corner cuts.
+---Return whether a solid Husk or `blockedNodes` closes `node`. The start and goal nodes are always open.
+---@param node NavNode
+---@param startNode NavNode
+---@param goalNode? NavNode
+---@param blockedNodes? table<integer, any>
+---@return boolean
+function NavGraph:isNodeBlocked(node, startNode, goalNode, blockedNodes)
+    if node == startNode or node == goalNode then
+        return false
+    end
+    return self.blocked[node] ~= nil or (blockedNodes ~= nil and blockedNodes[node.id] ~= nil)
+end
+
+---Return whether the edge `from -> to` enters a blocked node or diagonally cuts the corner of one.
 ---@param from NavNode
 ---@param to NavNode
----@param blockedNodes table<integer, any>
----@param startNode NavNode Exempt from `blockedNodes`.
----@param goalNode? NavNode Exempt from `blockedNodes`.
+---@param startNode NavNode
+---@param goalNode? NavNode
+---@param blockedNodes? table<integer, any>
 ---@return boolean
-function NavGraph:isStepBlocked(from, to, blockedNodes, startNode, goalNode)
-    local function blocked(node)
-        return node ~= nil and node ~= startNode and node ~= goalNode and blockedNodes[node.id] ~= nil
-    end
-    if blocked(to) then
+function NavGraph:isEdgeBlocked(from, to, startNode, goalNode, blockedNodes)
+    if self:isNodeBlocked(to, startNode, goalNode, blockedNodes) then
         return true
     end
     if from.col == to.col or from.row == to.row then
         return false
     end
-    return blocked(self.nodesByCell[from.row][to.col][from.apex])
-        or blocked(self.nodesByCell[to.row][from.col][from.apex])
+    -- Diagonal edges are only linked when both side nodes exist at the same height.
+    local sideX = self.nodesByCell[from.row][to.col][from.apex]
+    local sideY = self.nodesByCell[to.row][from.col][from.apex]
+    return self:isNodeBlocked(sideX, startNode, goalNode, blockedNodes)
+        or self:isNodeBlocked(sideY, startNode, goalNode, blockedNodes)
+end
+
+---`isWalkableLine` against the current graph and overlay, without refreshing either.
+---@param startX number
+---@param startY number
+---@param startElev number
+---@param endX number
+---@param endY number
+---@param endElev number
+---@param radius? number
+---@param blockedNodes? table<integer, any>
+---@param maxStep? number
+---@return boolean
+function NavGraph:isLineClear(startX, startY, startElev, endX, endY, endElev, radius, blockedNodes, maxStep)
+    local startNode = self:findNearestNode(startX, startY, startElev)
+    local goalNode = self:findNearestNode(endX, endY, endElev)
+    if not startNode or not goalNode or math.abs(startNode.elevation - goalNode.elevation) > (maxStep or STEP_UP) then
+        return false
+    end
+
+    local startApex, goalApex = startNode.apex, goalNode.apex
+    local dx, dy = endX - startX, endY - startY
+    local dist = math.sqrt(dx * dx + dy * dy)
+    local steps = math.max(1, math.ceil(dist / WALK_SAMPLE_STEP))
+
+    local function isRayClear(offsetX, offsetY)
+        local current
+        for i = 0, steps do
+            local t = i / steps
+            local col, row = self:worldToCell(startX + offsetX + dx * t, startY + offsetY + dy * t)
+            local column = self.nodesByCell[row] and self.nodesByCell[row][col]
+            if not column then
+                return false
+            end
+            local node = column[current and current.apex or startApex]
+            if not node then
+                -- The line may change height once, along a real edge so jump-only tops stay out of reach.
+                node = column[goalApex]
+                local linked = node ~= nil and current == nil
+                for _, edge in ipairs(node and current and current.edges or {}) do
+                    linked = linked or edge.to == node
+                end
+                if not linked then
+                    return false
+                end
+            end
+            if self:isNodeBlocked(node, startNode, goalNode, blockedNodes) then
+                return false
+            end
+            current = node
+        end
+        return current.apex == goalApex
+    end
+
+    if not isRayClear(0, 0) then
+        return false
+    end
+    if not radius or radius <= 0 or dist == 0 then
+        return true
+    end
+    local sideX, sideY = -dy / dist * radius, dx / dist * radius
+    return isRayClear(sideX, sideY) and isRayClear(-sideX, -sideY)
 end
 
 ---Return true when a straight ground-plane line from `(startX, startY, startElev)` to `(endX, endY, endElev)`
----stays continuously over walkable nav nodes without stepping off a cliff drop-off, hitting a gap or touching
----a solid prop. With `radius`, both edges of an actor that wide must be clear as well.
+---stays over open nav nodes: no cliff, gap, barrier or solid Husk, and at most one height change of `maxStep`.
+---With `radius`, both edges of an actor that wide must be clear as well.
 ---@param startX number
 ---@param startY number
 ---@param startElev number
@@ -515,75 +601,25 @@ end
 ---@param endElev number
 ---@param radius? number Actor half-width in pixels (defaults to a single center ray).
 ---@param blockedNodes? table<integer, any> Node IDs to treat as unwalkable (see `NavPathOpts`).
----@param maxStep? number Maximum per-cell elevation delta in pixels (defaults to `STEP_UP`).
+---@param maxStep? number Maximum elevation difference in pixels (defaults to `STEP_UP`).
+---@param obstacleToken? any See `syncObstacles`.
 ---@return boolean walkable
-function NavGraph:isWalkableLine(startX, startY, startElev, endX, endY, endElev, radius, blockedNodes, maxStep)
-    if not self:ensureBuilt() then
+function NavGraph:isWalkableLine(
+    startX,
+    startY,
+    startElev,
+    endX,
+    endY,
+    endElev,
+    radius,
+    blockedNodes,
+    maxStep,
+    obstacleToken
+)
+    if not self:syncObstacles(obstacleToken) then
         return true
     end
-
-    local startNode = self:findNearestNode(startX, startY, startElev)
-    local goalNode = self:findNearestNode(endX, endY, endElev)
-    if not startNode or not goalNode then
-        return false
-    end
-
-    local stepLimit = maxStep or STEP_UP
-    local dx = endX - startX
-    local dy = endY - startY
-    local dist = math.sqrt(dx * dx + dy * dy)
-    if dist == 0 then
-        return math.abs(startNode.elevation - goalNode.elevation) <= stepLimit
-    end
-
-    local minElev, maxElev = math.min(startElev, endElev), math.max(startElev, endElev)
-    local stepSize = math.min(self.tileWidth, self.tileHeight) * 0.5
-    local steps = math.max(1, math.ceil(dist / stepSize))
-
-    local function isRayWalkable(offsetX, offsetY)
-        local fromX, fromY = startX + offsetX, startY + offsetY
-        local toX, toY = endX + offsetX, endY + offsetY
-        local current = self:findNearestNode(fromX, fromY, startElev)
-        local last = self:findNearestNode(toX, toY, endElev)
-        if not current or not last or self:isObstructed(fromX, fromY, toX, toY, minElev, maxElev) then
-            return false
-        end
-        for i = 1, steps do
-            local t = i / steps
-            local col, row = self:worldToCell(fromX + dx * t, fromY + dy * t)
-            if col ~= current.col or row ~= current.row then
-                local nextNode
-                for _, edge in ipairs(current.edges) do
-                    local node = edge.to
-                    if
-                        node.col == col
-                        and node.row == row
-                        and math.abs(node.elevation - current.elevation) <= stepLimit
-                    then
-                        nextNode = node
-                        break
-                    end
-                end
-                if
-                    not nextNode
-                    or (blockedNodes and self:isStepBlocked(current, nextNode, blockedNodes, startNode, goalNode))
-                then
-                    return false
-                end
-                current = nextNode
-            end
-        end
-        return current == last
-    end
-
-    if not isRayWalkable(0, 0) then
-        return false
-    end
-    if not radius or radius <= 0 then
-        return true
-    end
-    local sideX, sideY = -dy / dist * radius, dx / dist * radius
-    return isRayWalkable(sideX, sideY) and isRayWalkable(-sideX, -sideY)
+    return self:isLineClear(startX, startY, startElev, endX, endY, endElev, radius, blockedNodes, maxStep)
 end
 
 ---Drop waypoints that a straight flat walk at the same height can skip.
@@ -603,7 +639,7 @@ function NavGraph:pullString(path, startX, startY, startElev, opts)
         local skippable = following
             and wp.elevation == elev
             and following.elevation == elev
-            and self:isWalkableLine(x, y, elev, following.x, following.y, elev, radius, blockedNodes, 0)
+            and self:isLineClear(x, y, elev, following.x, following.y, elev, radius, blockedNodes, 0)
         if not skippable then
             pulled[#pulled + 1] = wp
             x, y, elev = wp.x, wp.y, wp.elevation
@@ -627,7 +663,7 @@ end
 ---@return number? totalCost
 ---@return boolean? isPartial True when the path stops short of the goal.
 function NavGraph:findPath(startX, startY, startElev, goalX, goalY, goalElev, opts)
-    if not self:ensureBuilt() then
+    if not self:syncObstacles(opts and opts.obstacleToken) then
         return nil, nil
     end
     self.searchCount = self.searchCount + 1
@@ -712,10 +748,7 @@ function NavGraph:findPath(startX, startY, startElev, goalX, goalY, goalElev, op
                 local edge = edges[i]
                 local neighbor = edge.to
                 local nid = neighbor.id
-                if
-                    not closed[nid]
-                    and not (blockedNodes and self:isStepBlocked(current, neighbor, blockedNodes, startNode, goalNode))
-                then
+                if not closed[nid] and not self:isEdgeBlocked(current, neighbor, startNode, goalNode, blockedNodes) then
                     local tentativeG = currentG + edge.cost
                     if tentativeG <= maxCost and (not gScores[nid] or tentativeG < gScores[nid]) then
                         cameFrom[nid] = currentId
@@ -765,7 +798,8 @@ function NavGraph.new()
     local self = setmetatable({}, NavGraph)
     self.mapQuery = nil
     self.husks = nil
-    self.obstacles = {}
+    self.frame = 0
+    resetOverlay(self)
     self.dirty = true
     self.revision = 0
     self.buildCount = 0

@@ -68,6 +68,18 @@ local function stripComment(line)
     return line
 end
 
+---Nothing ticks Flux's default group, so tweens must pick a clock.
+local function checkDefaultFlux(path, lineNum, code)
+    local method = code:match("%f[%w_]Flux[%.:](%w+)%s*%(")
+    if method == "to" or method == "update" or method == "remove" then
+        fail(
+            path,
+            lineNum,
+            "Use GWorldFlux (gameplay) or GUiFlux (menus, transitions) instead of Flux." .. method .. "()"
+        )
+    end
+end
+
 -- 1. Collect target Lua files
 local srcFiles = listLuaFiles("find src -type f -name '*.lua'")
 local devFiles = listLuaFiles("find dev -type f -name '*.lua' -not -path 'dev/scenarios/scratch/*'")
@@ -435,15 +447,8 @@ for _, path in ipairs(srcFiles) do
             fail(path, i, "Define props via huskFactory.define() instead of calling Husk.new() directly")
         end
 
-        -- 4e1c. Nothing ticks Flux's default group, so tweens must pick a clock
-        local fluxMethod = code:match("%f[%w_]Flux[%.:](%w+)%s*%(")
-        if fluxMethod == "to" or fluxMethod == "update" or fluxMethod == "remove" then
-            fail(
-                path,
-                i,
-                "Use GWorldFlux (gameplay) or GUiFlux (menus, transitions) instead of Flux." .. fluxMethod .. "()"
-            )
-        end
+        -- 4e1c. Tweens must not use Flux's default group
+        checkDefaultFlux(path, i, code)
 
         -- 4e2. UI modules must use GTheme.colors rather than hardcoded non-white RGB tuples (and must not alias love.graphics)
         if path:match("^src/ui/") then
@@ -553,14 +558,7 @@ end
 
 -- Check main.lua against dead default Flux usage too.
 for i, rawLine in ipairs(splitLines(assert(readFile("main.lua")))) do
-    local fluxMethod = stripComment(rawLine):match("%f[%w_]Flux[%.:](%w+)%s*%(")
-    if fluxMethod == "to" or fluxMethod == "update" or fluxMethod == "remove" then
-        fail(
-            "main.lua",
-            i,
-            "Use GWorldFlux (gameplay) or GUiFlux (menus, transitions) instead of Flux." .. fluxMethod .. "()"
-        )
-    end
+    checkDefaultFlux("main.lua", i, stripComment(rawLine))
 end
 
 -- 4b. Keep static require("...") calls at the top of dev/ modules too (before function definitions),

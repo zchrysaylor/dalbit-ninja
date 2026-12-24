@@ -2,8 +2,8 @@
 ---Tests surface-only wooden bridge decks (actor underneath + actor on deck simultaneously, ceiling clamp,
 ---seamless cliff-to-bridge crossing & shadows), GPU overhang drop-shadow projection onto lower surfaces
 ---with zero leak underneath the bridge, lazy NavGraph building + NPC chasing up 8px stairs and across a
----bridge then returning home down the stairs, unreachable-cliff give-up, rounding a
----jam mid-chase, and pairwise occlusion `coverTile` veto.
+---bridge then returning home down the stairs, unreachable-cliff give-up, routing
+---around a breakable crate, stuck recovery, and pairwise occlusion `coverTile` veto.
 
 local function findEntryIndex(entries, count, pred)
     for i = 1, count do
@@ -390,27 +390,64 @@ return function(s)
     stranded:markForRemoval()
     s.wait(2)
 
-    -- 7c. A heavy dynamic crate is invisible to the straight-line check, so only stuck recovery gets around it.
+    -- 7c. Runtime obstacles: a crate that spawns mid-game closes the direct line without a graph rebuild,
+    -- the chaser walks around it, and breaking it reopens the line.
+    local builds = realm.navGraph.buildCount
     local crate = s.spawnHusk("pointChest", { x = 200, y = 221 })
     crate.collider.body:setType("dynamic")
     crate.collider.body:setMass(10000)
-    local chaserBehindCrate = s.spawn("pointCamoRed", { x = 180, y = 216, ai = true })
-    s.place(chaserBehindCrate, 180, 216, 0)
+    local crateChaser = s.spawn("pointCamoRed", { x = 180, y = 216, ai = true })
+    s.place(crateChaser, 180, 216, 0)
     s.place(player, 218, 216, 0)
     Lens.panTo(200, 216, mapData)
-    local roundedJam = s.waitUntil(function()
-        return chaserBehindCrate.x > 206
+    s.wait(1)
+    local function hasDirectPath()
+        return crateChaser:hasDirectGroundPathTo(player.x, player.y, player.collider.body, 0)
+    end
+    s.expect(not hasDirectPath(), "crate closes the direct path")
+    local roundedCrate = s.waitUntil(function()
+        return crateChaser.x > 206
     end, 240)
     s.expect(
-        roundedJam,
-        string.format("stuck chaser replans around a crate (x=%.1f, y=%.1f)", chaserBehindCrate.x, chaserBehindCrate.y)
+        roundedCrate,
+        string.format("chaser walks around the crate (x=%.1f, y=%.1f)", crateChaser.x, crateChaser.y)
     )
     s.screenshot("npc-rounds-crate")
-    local revision = realm.navGraph.revision
+
+    s.place(crateChaser, 180, 216, 0)
+    s.wait(1)
+    s.expect(not hasDirectPath(), "crate still closes the direct path")
     crate:markForRemoval()
-    chaserBehindCrate:markForRemoval()
+    s.wait(1)
+    s.expect(hasDirectPath(), "breaking the crate reopens the direct path")
+    s.expect(
+        realm.navGraph.buildCount == builds,
+        string.format("crate never rebuilt the NavGraph (builds=%d -> %d)", builds, realm.navGraph.buildCount)
+    )
+
+    -- 7d. Stuck recovery: another Soul is not a nav obstacle, so only pushing without progress gets around it.
+    local blocker = s.spawn("pointNinjaMageBlack", { x = 200, y = 216, ai = false })
+    s.place(blocker, 200, 216, 0)
+    blocker.collider.body:setMass(10000)
+    s.place(crateChaser, 180, 216, 0)
+    s.expect(hasDirectPath(), "nav does not see the blocker")
+    local sawJam = false
+    local roundedJam = s.waitUntil(function()
+        sawJam = sawJam or crateChaser:getBlockedNavNodes() ~= nil
+        return crateChaser.x > 206
+    end, 300)
+    s.expect(
+        sawJam and roundedJam,
+        string.format(
+            "stuck chaser replans around a jam (jam=%s, x=%.1f, y=%.1f)",
+            tostring(sawJam),
+            crateChaser.x,
+            crateChaser.y
+        )
+    )
+    blocker:markForRemoval()
+    crateChaser:markForRemoval()
     s.wait(2)
-    s.expect(realm.navGraph.revision > revision, "breaking the crate invalidates the NavGraph")
 
     -- 8. Pairwise dynamic occlusion with `coverTile` veto beside west edge of left plateau (x=32, col 3)
     local behindCliffNpc = s.spawn("pointNinjaMageBlack", { x = 30, y = 96, ai = false })

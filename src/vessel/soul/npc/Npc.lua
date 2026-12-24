@@ -23,7 +23,8 @@ local Vessel = require("src.vessel.Vessel")
 ---@field navIndex? integer Active 1-based waypoint index into `navPath`.
 ---@field navPartial? boolean Whether `navPath` stops short of its goal.
 ---@field navRevision? integer `NavGraph.revision` the cached nav fields belong to.
----@field navBlocked? table<integer, number> Seconds left to route around each `NavNode` ID this Npc got stuck on.
+---@field navClock? number Seconds of AI time, used to expire `navBlocked`.
+---@field navBlocked? table<integer, number> `navClock` until which to route around each `NavNode` ID this Npc got stuck on.
 ---@field navTimer? number Seconds until next NavGraph repath.
 ---@field reachTimer? number Seconds until next reachability NavGraph query.
 ---@field lastReachable? boolean Cached reachability result from the most recent NavGraph query.
@@ -52,6 +53,13 @@ local NAV_REPATH_INTERVAL = 0.2
 local NAV_WAYPOINT_REACH_RADIUS = 6
 -- Lets an actor walk flush along a wall without its side rays counting as blocked.
 local NAV_RADIUS_SLOP = 0.5
+
+---Share one obstacle refresh between all Npcs in a tick; before the first tick, always refresh.
+---@param navGraph NavGraph
+---@return integer?
+local function getObstacleToken(navGraph)
+    return navGraph.frame > 0 and navGraph.frame or nil
+end
 
 ---Build the state machine.
 ---Overrides Vessel:createStateMachine() to wire NPC AI states.
@@ -88,14 +96,7 @@ function Npc:update(dt)
         if ai.navTimer and ai.navTimer > 0 then
             ai.navTimer = math.max(0, ai.navTimer - dt)
         end
-        if ai.navBlocked then
-            for id, remaining in pairs(ai.navBlocked) do
-                ai.navBlocked[id] = remaining > dt and remaining - dt or nil
-            end
-            if not next(ai.navBlocked) then
-                ai.navBlocked = nil
-            end
-        end
+        ai.navClock = (ai.navClock or 0) + dt
     end
     Soul.update(self, dt)
 end
@@ -285,8 +286,9 @@ function Npc:setChaseTarget(target)
     self.ai.chaseTarget = target
 end
 
----Return whether a straight path from this Npc to `(toX, toY)` is free of static obstacles/cliffs
----at our height and (when elevated, over void ground or routing around a jam) stays continuously over walkable nav surfaces.
+---Return whether a straight path from this Npc to `(toX, toY)` is free of static colliders at our height
+---and wide enough for us over open nav nodes. The ray cast catches walls that are not aligned to cells;
+---the nav line adds our width, cliffs, voids and dynamic props.
 ---@param toX number
 ---@param toY number
 ---@param ignoreBody? love.Body
@@ -308,18 +310,42 @@ function Npc:hasDirectGroundPathTo(toX, toY, ignoreBody, toElev)
         return false
     end
 
+    local navGraph = self.navGraph
+    if not navGraph then
+        return true
+    end
+    self:syncNavRevision()
     local fromElev = self.elevation or 0
-    local targetElev = toElev ~= nil and toElev or fromElev
-    if self.navGraph then
-        self:syncNavRevision()
-        local blockedNodes = self.ai and self.ai.navBlocked
-        if fromElev > 0 or targetElev > 0 or blockedNodes or self.navGraph:hasVoidGround() then
-            local radius = self:getNavRadius()
-            return self.navGraph:isWalkableLine(fromX, fromY, fromElev, toX, toY, targetElev, radius, blockedNodes)
+    return navGraph:isWalkableLine(
+        fromX,
+        fromY,
+        fromElev,
+        toX,
+        toY,
+        toElev or fromElev,
+        self:getNavRadius(),
+        self:getBlockedNavNodes(),
+        nil,
+        getObstacleToken(navGraph)
+    )
+end
+
+---Return the nodes this Npc is still routing around after getting stuck, or nil when there are none.
+---@return table<integer, number>?
+function Npc:getBlockedNavNodes()
+    local ai = self.ai
+    if not ai or not ai.navBlocked then
+        return nil
+    end
+    for id, expiresAt in pairs(ai.navBlocked) do
+        if expiresAt <= (ai.navClock or 0) then
+            ai.navBlocked[id] = nil
         end
     end
-
-    return true
+    if not next(ai.navBlocked) then
+        ai.navBlocked = nil
+    end
+    return ai.navBlocked
 end
 
 ---Return the half-width kept clear of cliffs and props when walking in a straight line.
@@ -354,7 +380,8 @@ function Npc:findNavPath(goalX, goalY, goalElev, opts)
         maxCost = opts and opts.maxCost,
         allowPartial = opts and opts.allowPartial,
         radius = self:getNavRadius(),
-        blockedNodes = self.ai and self.ai.navBlocked,
+        blockedNodes = self:getBlockedNavNodes(),
+        obstacleToken = getObstacleToken(self.navGraph),
     })
 end
 
@@ -380,13 +407,16 @@ function Npc:avoidNavNodeAhead(duration)
     self:syncNavRevision()
 
     local x, y = self:getPosition()
-    local reach = math.max(navGraph.tileWidth, navGraph.tileHeight)
-    -- Next to a cliff this can resolve to our own node. That one never blocks a search, but any entry
-    -- makes `hasDirectGroundPathTo` check our full width, which is what frees us from a corner.
-    local node = navGraph:findNearestNode(x + ai.moveDirX * reach, y + ai.moveDirY * reach, self.elevation or 0)
-    if node then
-        ai.navBlocked = ai.navBlocked or {}
-        ai.navBlocked[node.id] = duration
+    local elevation = self.elevation or 0
+    local startNode = navGraph:findNearestNode(x, y, elevation)
+    local radius = self:getNavRadius()
+    for _, reach in ipairs({ navGraph.tileWidth * 0.5 + radius, navGraph.tileWidth + radius }) do
+        local node = navGraph:findNearestNode(x + ai.moveDirX * reach, y + ai.moveDirY * reach, elevation)
+        if node and node ~= startNode then
+            ai.navBlocked = ai.navBlocked or {}
+            ai.navBlocked[node.id] = (ai.navClock or 0) + duration
+            break
+        end
     end
     self:clearNavPath()
 end
@@ -479,7 +509,7 @@ function Npc:canDetectChaseTarget(isChasing)
         return false
     end
 
-    return self:canReachTargetElevation(target, isChasing and self.ai.navBlocked ~= nil)
+    return self:canReachTargetElevation(target, isChasing and self:getBlockedNavNodes() ~= nil)
 end
 
 ---Follow a cached `NavGraph` waypoint array toward `(goalX, goalY, goalElev)`, refreshing only when timer expires.
@@ -553,7 +583,7 @@ function Npc:aimAtChaseTarget()
         and self:hasDirectGroundPathTo(targetX, targetY, target.collider and target.collider.body or nil, targetElev)
 
     if not directClear and self.navGraph then
-        local opts = { maxCost = self:getMaxChasePathCost(), allowPartial = self.ai.navBlocked ~= nil }
+        local opts = { maxCost = self:getMaxChasePathCost(), allowPartial = self:getBlockedNavNodes() ~= nil }
         if self:steerAlongNavPath(targetX, targetY, targetElev, opts) then
             return true
         end

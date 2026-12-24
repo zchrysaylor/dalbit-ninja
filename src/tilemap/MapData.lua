@@ -212,8 +212,11 @@ end
 ---@param defaults? table<string, any>
 ---@return table<string, any>?
 local function copyProps(props, defaults)
+    if not props then
+        return nil
+    end
     local out = nil
-    for k, v in pairs(props or {}) do
+    for k, v in pairs(props) do
         local default = defaults and defaults[k]
         if default == nil or serialize.lua(v) ~= serialize.lua(default) then
             out = out or {}
@@ -614,7 +617,7 @@ function MapData:canPlaceBlock(col, row, bottom, top, allowFloating)
 end
 
 ---Return an unused `<map>_<kind>_<counter>` instance ID, counting up from the highest one in the map.
----@param kind "husk"|"soul"|"sticker"
+---@param kind "husk"|"soul"|"sticker"|"warp"
 ---@return string
 function MapData:nextUid(kind)
     local prefix = self.name .. "_" .. kind .. "_"
@@ -631,7 +634,8 @@ function MapData:nextUid(kind)
     return prefix .. (highest + 1)
 end
 
----Return `record` with a `uid`, falling back to a deterministic `<map>.<id>.<x>.<y>` on a copy.
+---Return `record` with a `uid`, falling back to a deterministic `<map>.<id>.<x>.<y>` on a copy,
+---with `.<apex>` appended for raised records so vertically stacked ones stay distinct.
 ---The fallback is never written back, so it changes if the record is moved.
 ---@generic T : SpawnPointSpec|WarpSpawnSpec
 ---@param record T
@@ -642,6 +646,10 @@ function MapData:withUid(record)
     end
     local copy = Util.shallowCopy(record)
     copy.uid = table.concat({ self.name, record.id, record.x, record.y }, ".")
+    local apex = record.apex or 0
+    if apex ~= 0 then
+        copy.uid = copy.uid .. "." .. apex
+    end
     return copy
 end
 

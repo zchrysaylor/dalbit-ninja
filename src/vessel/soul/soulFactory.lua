@@ -135,7 +135,7 @@ function soulFactory.define(spec)
 
             local npc = Npc.new({
                 uid = obj.uid,
-                instanceProps = Util.deepCopy(Util.merge(spec.props, obj.props)),
+                instanceProps = (spec.props or obj.props) and Util.deepCopy(Util.merge(spec.props, obj.props)) or nil,
                 x = obj.x,
                 y = spawnY,
                 width = width,

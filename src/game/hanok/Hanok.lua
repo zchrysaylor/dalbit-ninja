@@ -99,8 +99,7 @@ function Hanok:disguise(realm, index)
     local pads = self.area.pads
     flight.skin = index
     if pads and not flight.shells[index] then
-        add(realm, fittings.model(index), pads[index])
-        realm.navGraph:bind(realm.mapQuery, realm.husks)
+        realm:addHusk(fittings.model(index).spawn({ physics = realm.physics }, pads[index]))
     end
     flight.shells[index] = true
 end

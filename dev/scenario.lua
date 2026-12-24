@@ -506,7 +506,7 @@ function scenario.spawnHusk(name, opts)
     local obj = { id = name, x = opts.x, y = opts.y }
     local husk = HuskSpawner.spawn(realm.physics, obj)
     assert(husk, "Unknown husk scantling: " .. name)
-    table.insert(realm.husks, husk)
+    realm:addHusk(husk)
     return husk
 end
 

@@ -177,7 +177,7 @@ function huskFactory.define(spec)
 
             local husk = Husk.new({
                 uid = obj.uid,
-                instanceProps = Util.deepCopy(Util.merge(spec.props, obj.props)),
+                instanceProps = (spec.props or obj.props) and Util.deepCopy(Util.merge(spec.props, obj.props)) or nil,
                 x = obj.x,
                 y = obj.y + bodyOffsetY,
                 width = width,

@@ -74,87 +74,79 @@ return function(t)
         end)
     end)
 
-    t.test("Player:resetForMap clears transient input and combat state", function()
+    t.test("Player:resetForMap leaves the player idle, still, and able to act", function()
         withPlayState(function(realm)
             local player = realm.player
             player:hurt({ x = 0, y = 0, damage = 0, knockbackSpeed = 10, stunDuration = 1, hitstopDuration = 0 })
             player:requestAction(PlayerMeleeState.STATE_NAME, "unarmed")
             player:pressWeaponSlot(Input.ACTION.SECONDARY_ATTACK)
-            player:setImpulse(5, 6)
-            player.comboCount = 3
-            player.damagedFlashTimer = 0.05
-            player.damagedFlashVisible = false
-            t.ok(
-                player.bufferedAction and player.aim and player.stunTimer > 0 and player.flashTimer > 0,
-                "transient state is set up"
-            )
+            player:setImpulse(50, 60)
+            player:setLinearVelocity(50, 60)
+            t.ok(player.bufferedAction and player.aim and not player:canAct(), "stunned with attacks pending")
 
-            player:resetForMap(88, 100, 0)
-            t.eq(player.bufferedAction, nil, "bufferedAction")
-            t.eq(player.aim, nil, "aim")
-            t.eq(player.damagedFlashVisible, true, "damagedFlashVisible")
-            for _, field in ipairs({
-                "impulseX",
-                "impulseY",
-                "comboCount",
-                "stunTimer",
-                "flashTimer",
-                "damagedTimer",
-                "damagedFlashTimer",
-            }) do
-                t.eq(player[field], 0, field)
-            end
+            player:resetForMap(152, 136, 0)
             t.ok(player:canAct(), "player can act on arrival")
+            t.ok(player:canTakeDamage() and player.stunTimer == 0 and player.flashTimer == 0, "damage timers cleared")
+            player:releaseWeaponSlot(Input.ACTION.SECONDARY_ATTACK)
+            for _ = 1, 5 do
+                realm:update(1 / 60)
+                t.eq(player.stateMachine.currentState.stateName, PlayerIdleState.STATE_NAME)
+                t.eq(#realm.projectiles, 0, "projectiles")
+            end
+            t.near(player.x, 152, 1e-3, "x")
+            t.near(player.y, 136, 1e-3, "y")
         end)
     end)
+
+    local function isPrompting()
+        return GStateStack:isTop(UnsavedMapState.STATE_NAME)
+    end
 
     t.test("cancelling the unsaved-map prompt stays put until the player re-enters the warp", function()
         withPlayState(function(realm)
             realm.mapDirty = true
             standOnWarp(realm)
             realm:checkWarps()
-            t.ok(GStateStack:isTop(UnsavedMapState.STATE_NAME), "dirty warp prompts")
+            t.ok(isPrompting(), "dirty warp prompts")
 
             select("Cancel")
             realm:checkWarps()
-            t.ok(GStateStack:isTop(PlayState.STATE_NAME), "standing on the warp does not prompt again")
+            t.ok(not isPrompting(), "standing on the warp does not prompt again")
             t.ok(realm.mapData.name == "map-start" and realm:isMapDirty(), "edits are kept")
 
             movePlayer(realm, 88, 100)
             realm:checkWarps()
             standOnWarp(realm)
             realm:checkWarps()
-            t.ok(GStateStack:isTop(UnsavedMapState.STATE_NAME), "re-entering prompts again")
+            t.ok(isPrompting(), "re-entering prompts again")
         end)
     end)
 
-    t.test("the unsaved-map prompt saves or discards before leaving, and a failed save stays", function()
+    t.test("the unsaved-map prompt leaves on Save or Discard, and a failed save stays", function()
         withPlayState(function(realm)
             local saveResult, saves = false, 0
             realm.saveMap = function()
                 saves = saves + 1
                 return saveResult, "stubbed"
             end
-            local function warp()
-                Herald.decree(Events.REALM_WARP_TRIGGERED, START_WARP)
+            local function choose(label)
+                if not isPrompting() then
+                    realm:loadMap("map-start")
+                    realm.mapDirty = true
+                    Herald.decree(Events.REALM_WARP_TRIGGERED, START_WARP)
+                end
+                select(label)
+                return realm.mapData.name
             end
 
-            realm.mapDirty = true
-            warp()
-            select("Save")
-            t.ok(GStateStack:isTop(UnsavedMapState.STATE_NAME), "failed save keeps the prompt open")
-            t.eq(realm.mapData.name, "map-start")
+            t.eq(choose("Save"), "map-start", "failed save")
+            t.ok(isPrompting(), "failed save keeps the prompt open")
             saveResult = true
-            select("Save")
-            t.eq(realm.mapData.name, "map-tent", "saved, then left")
-
-            realm:loadMap("map-start")
-            realm.mapDirty = true
-            warp()
-            select("Discard")
-            t.eq(realm.mapData.name, "map-tent", "discarded, then left")
+            t.eq(choose("Save"), "map-tent", "saved, then left")
+            t.ok(not isPrompting(), "save closes the prompt")
+            t.eq(choose("Discard"), "map-tent", "discarded, then left")
+            t.ok(not isPrompting(), "discard closes the prompt")
             t.eq(saves, 2, "discard does not save")
-            t.ok(GStateStack:isTop(PlayState.STATE_NAME), "prompt closed")
         end)
     end)
 

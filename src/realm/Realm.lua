@@ -168,55 +168,6 @@ function Realm:collectPlatforms()
     return platforms
 end
 
----Return whether live platform/walkableTop Husks differ from `platforms` (zero-allocation per-tick check).
----@param platforms PlatformRecord[]
----@return boolean
-function Realm:platformsChanged(platforms)
-    local index = 0
-    for i = 1, #self.husks do
-        local husk = self.husks[i]
-        local isTangible = husk:blocksSouls()
-        if isTangible and husk.platform then
-            index = index + 1
-            local p = platforms[index]
-            local def = husk.platform
-            local hx, hy = husk:getPosition()
-            local elev = husk.elevation or 0
-            if
-                not p
-                or p.owner ~= husk
-                or p.left ~= hx - def.width / 2
-                or p.right ~= hx + def.width / 2
-                or p.top ~= hy - def.height / 2
-                or p.bottom ~= hy + def.height / 2
-                or p.elevation ~= elev
-                or p.underside ~= elev - def.thickness
-            then
-                return true
-            end
-        elseif isTangible and husk.walkableTop and husk.colliderWidth > 0 and husk.colliderHeight > 0 then
-            index = index + 1
-            local p = platforms[index]
-            local hx, hy = husk:getPosition()
-            local baseElev = husk.elevation or 0
-            local zHeight = husk.zHeight or 0
-            if
-                not p
-                or p.owner ~= husk
-                or p.left ~= hx - husk.colliderWidth / 2
-                or p.right ~= hx + husk.colliderWidth / 2
-                or p.top ~= hy - husk.colliderHeight / 2
-                or p.bottom ~= hy + husk.colliderHeight / 2
-                or p.elevation ~= baseElev + zHeight
-                or p.underside ~= baseElev
-            then
-                return true
-            end
-        end
-    end
-    return index ~= #platforms
-end
-
 ---Return true when `husk` has a live dynamic (pushable) Box2D body.
 ---@param husk Husk
 ---@return boolean
@@ -275,24 +226,36 @@ local function refreshFooting(realm)
     end
 end
 
----Bring decks and navigation up to date with Husks that spawned, moved, toggled or broke during play,
----then drop removed Husks. Cheap when nothing changed, so it runs every tick.
+---Refresh decks, the shadow mask, footing and navigation after a platform or walkableTop Husk changed.
 ---@return nil
-function Realm:refreshHuskGeometry()
-    if self.mapQuery then
-        local navChanged = self.navGraph:trackObstacles()
-        if self:platformsChanged(self.mapQuery:getPlatforms()) then
-            local decks = self:collectPlatforms()
-            self.mapQuery:setPlatforms(decks)
-            self.tileRenderer:rebuildSurfaceMask(decks)
-            refreshFooting(self)
-            navChanged = true
-        end
-        if navChanged then
-            self.navGraph:invalidate()
-        end
+function Realm:syncPlatforms()
+    if not self.mapQuery then
+        return
     end
-    self:flushRemovedHusks()
+    local decks = self:collectPlatforms()
+    self.mapQuery:setPlatforms(decks)
+    self.tileRenderer:rebuildSurfaceMask(decks)
+    refreshFooting(self)
+    self.navGraph:invalidate()
+end
+
+---Return whether `husk` contributes a walkable deck to `collectPlatforms()`.
+---@param husk Husk
+---@return boolean
+local function isDeckHusk(husk)
+    return husk.platform ~= nil or husk.walkableTop
+end
+
+---Register a Husk spawned during play.
+---@param husk Husk
+---@return nil
+function Realm:addHusk(husk)
+    table.insert(self.husks, husk)
+    self:refreshVesselSupport(husk)
+    if isDeckHusk(husk) then
+        self:syncPlatforms()
+    end
+    self.navGraph.obstacleFrame = nil
 end
 
 ---Apply the same invalidation rules to an editor stroke, its undo, and its redo.
@@ -323,12 +286,7 @@ function Realm:refreshEdit(tool)
             self:refreshVesselSupport(husk)
         end
         self.navGraph:bind(self.mapQuery, self.husks)
-        local decks = self:collectPlatforms()
-        if #decks > 0 or #self.mapQuery:getPlatforms() > 0 then
-            self.mapQuery:setPlatforms(decks)
-            self.tileRenderer:rebuildSurfaceMask(decks)
-            refreshFooting(self)
-        end
+        self:syncPlatforms()
     end
     self:refreshMapDirty()
 end
@@ -404,18 +362,23 @@ function Realm:flushRemovedSouls()
     end
 end
 
----Destroy and remove husks marked pending removal.
+---Destroy and remove husks marked pending removal, freeing the decks and nav nodes they held.
 ---@return nil
 function Realm:flushRemovedHusks()
+    local removed, removedDeck = false, false
     for i = #self.husks, 1, -1 do
         local husk = self.husks[i]
         if husk.pendingRemoval then
-            if self.navGraph and self.navGraph.obstacles then
-                self.navGraph.obstacles[husk] = nil
-            end
+            removed = true
+            removedDeck = removedDeck or isDeckHusk(husk)
             husk:destroy()
             table.remove(self.husks, i)
         end
+    end
+    if removedDeck then
+        self:syncPlatforms()
+    elseif removed then
+        self.navGraph.obstacleFrame = nil
     end
 end
 
@@ -499,6 +462,7 @@ function Realm:update(dt)
     GWorldFlux:update(dt) -- before caching mapQuery: a tween callback may load another map
 
     local mapQuery = self.mapQuery
+    self.navGraph.frame = self.navGraph.frame + 1
 
     self.player:update(dt)
     self.player:updateDamageTimers(dt)
@@ -535,8 +499,8 @@ function Realm:update(dt)
     end
 
     for _, husk in pairs(self.husks) do
-        husk:syncPosition()
         if isDynamicHusk(husk) then
+            husk:syncPosition()
             Height.updateFooting(husk, mapQuery)
         end
     end
@@ -563,8 +527,8 @@ function Realm:update(dt)
     end
     self.hanok:update(self, dt)
 
-    self:refreshHuskGeometry()
     self:flushRemovedSouls()
+    self:flushRemovedHusks()
     self:flushRemovedProjectiles()
 end
 

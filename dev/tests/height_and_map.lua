@@ -124,38 +124,61 @@ return function(t)
         t.ok(nav:isWalkableLine(120, 168, 0, 136, 168, 0), "tent floor is connected")
     end)
 
-    t.test("Realm invalidates navigation only when a Husk blocks different cells", function()
+    t.test("Runtime Husks block and free nav nodes without rebuilding the graph", function()
         local realm = Realm.new()
         realm:replaceMapData(MapData.new({ version = 1, width = 6, height = 1, groundBlock = "sod" }, "nav-runtime"))
         local nav = realm.navGraph
-        local function changed()
-            local before = nav.revision
-            realm:refreshHuskGeometry()
-            return nav.revision > before
+        local function reachable(goalX)
+            local path = nav:findPath(8, 8, 0, goalX, 8, 0)
+            t.eq(nav:isWalkableLine(8, 8, 0, goalX, 8, 0), path ~= nil, "line and path agree")
+            return path ~= nil
         end
-        local function reachable()
-            return nav:findPath(8, 8, 0, 88, 8, 0) ~= nil
-        end
-        t.ok(reachable() and not changed(), "idle realm keeps its graph")
+        t.ok(reachable(88), "open corridor")
+        local builds = nav.buildCount
 
         local crate = HuskSpawner.spawn(realm.physics, { id = "pointChest", x = 40, y = 13 })
-        table.insert(realm.husks, crate)
-        t.ok(changed() and not reachable(), "spawned crate closes the corridor")
+        realm:addHusk(crate)
+        t.eq(reachable(88), false, "spawned crate closes the corridor")
+        t.eq(reachable(56), false, "crate covers its own cell")
 
-        crate:setPosition(41, 8)
-        t.ok(not changed(), "a nudge within the same cell keeps the graph")
         crate:setPosition(56, 8)
-        t.ok(changed() and nav:findPath(8, 8, 0, 40, 8, 0) ~= nil, "crate moved one cell over")
+        t.ok(reachable(40) and not reachable(88), "crate moved one cell over")
 
         crate.collider:ignore()
-        t.ok(changed() and reachable(), "toggled off")
+        t.ok(reachable(88), "toggled off")
         crate.collider:unignore()
-        t.ok(changed() and not reachable(), "toggled on")
+        t.eq(reachable(88), false, "toggled on")
 
+        local body = crate.collider.body
+        body:setType("dynamic")
+        t.eq(reachable(88), false, "resting dynamic crate blocks")
+        body:setLinearVelocity(30, 0)
+        t.ok(reachable(88), "sliding crate does not")
+        body:setLinearVelocity(0, 0)
+
+        t.eq(nav:isWalkableLine(8, 8, 0, 88, 8, 0, nil, nil, nil, 1), false, "refreshed for token 1")
         crate:markForRemoval()
-        t.ok(changed() and reachable(), "broken crate reopens the corridor")
+        realm:flushRemovedHusks()
+        t.ok(nav:isWalkableLine(8, 8, 0, 88, 8, 0, nil, nil, nil, 1), "removal frees nodes within the same tick")
+        t.ok(reachable(88), "broken crate reopens the corridor")
         t.eq(#realm.husks, 0, "broken crate is dropped")
         t.eq(crate.destroyed, true, "broken crate body is destroyed")
+        t.eq(nav.buildCount, builds, "graph was never rebuilt")
+        realm:destroy()
+    end)
+
+    t.test("Every solid fixture of a Husk blocks, and the gap between them stays open", function()
+        local realm = Realm.new()
+        realm:replaceMapData(MapData.new({ version = 1, width = 7, height = 5, groundBlock = "sod" }, "nav-tent"))
+        realm:addHusk(HuskSpawner.spawn(realm.physics, { id = "pointTent", x = 56, y = 64 }))
+        local nav = realm.navGraph
+        nav:syncObstacles()
+        local function blocked(col, row)
+            return nav.blocked[nav.nodesByCell[row][col][0]] == true
+        end
+        t.ok(blocked(3, 3) and blocked(4, 3) and blocked(5, 3), "back wall")
+        t.ok(blocked(3, 4) and blocked(5, 4), "doorway posts")
+        t.eq(blocked(4, 4), false, "doorway")
         realm:destroy()
     end)
 
@@ -175,41 +198,29 @@ return function(t)
         t.eq(nav:findPath(8, 8, 32, 72, 8, 32), nil, "gap without a bridge")
 
         local bridge = HuskSpawner.spawn(realm.physics, { id = "pointWoodBridgeH", x = 40, y = 32, apex = 4 })
-        table.insert(realm.husks, bridge)
-        realm:refreshHuskGeometry()
+        realm:addHusk(bridge)
+        t.eq(#realm.mapQuery:getPlatforms(), 1, "deck is registered")
         t.ok(nav:findPath(8, 8, 32, 72, 8, 32) ~= nil, "bridge spans the gap")
 
         bridge:markForRemoval()
-        realm:refreshHuskGeometry()
+        realm:flushRemovedHusks()
         t.eq(#realm.mapQuery:getPlatforms(), 0, "deck is gone")
         t.eq(nav:findPath(8, 8, 32, 72, 8, 32), nil, "gap reopened")
         realm:destroy()
     end)
 
-    t.test("A chaser waits out a jam but gives up on an unreachable target", function()
-        local realm = Realm.new()
-        realm:replaceMapData(MapData.new({
-            version = 1,
-            width = 5,
-            height = 1,
-            blocks = { { type = "clay", x = 5, y = 1, zSpan = 4 } },
-        }, "nav-jam"))
-        local npc = SoulSpawner.spawn(realm:getSoulSpawnContext(), { id = "pointCamoRed", x = 8, y = 12 })
-        ---@cast npc Npc
-        table.insert(realm.souls, npc)
-        realm.player:setPosition(56, 8)
-        npc:setMoveVector(1, 0)
-        t.ok(npc:canDetectChaseTarget(true), "clear corridor")
+    t.test("isWalkableLine climbs one stair but not a jump-only top", function()
+        local stairs = navigation(
+            MapData.new({ version = 1, width = 3, height = 1, blocks = { { type = "clay", x = 3, y = 1, zSpan = 1 } } })
+        )
+        t.ok(stairs:isWalkableLine(8, 8, 0, 40, 8, 8, 4), "up")
+        t.ok(stairs:isWalkableLine(40, 8, 8, 8, 8, 0, 4), "down")
+        t.eq(stairs:isWalkableLine(8, 8, 0, 40, 8, 8, 4, nil, 0), false, "maxStep 0 keeps the line flat")
 
-        npc:avoidNavNodeAhead(1)
-        t.ok(npc:canDetectChaseTarget(true), "jam keeps the chase")
-        t.eq(npc.ai.navPartial, true, "with a partial path")
-        npc.ai.navBlocked = nil
-
-        realm.player:setPosition(72, 8)
-        realm.player.elevation = 32
-        t.eq(npc:canDetectChaseTarget(true), false, "ledge ends the chase")
-        realm:destroy()
+        local top = { left = 32, right = 48, top = 0, bottom = 16, elevation = 8, underside = 0, thickness = 8 }
+        top.noStepUp, top.isSolidTop = true, true
+        local ledge = navigation(MapData.new({ version = 1, width = 3, height = 1 }), { top })
+        t.eq(ledge:isWalkableLine(8, 8, 0, 40, 8, 8), false, "must be jumped onto")
     end)
 
     -- 5x5 floor with a cliff on the middle cell.
