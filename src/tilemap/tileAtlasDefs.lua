@@ -249,6 +249,7 @@ return {
         { id = "tiles.landings", artKey = "hanok-landings" },
         { id = "tiles.giwaCourtyard", artKey = "giwa-courtyard" },
         { id = "tiles.giwaExteriors", artKey = "giwa-exteriors" },
+        { id = "tiles.giwaExteriorsSoft", artKey = "giwa-exteriors-soft" },
         { id = "tiles.giwaInteriors", artKey = "giwa-interiors" },
         { id = "tiles.giwaInteriorKit", artKey = "giwa-interior-kit" },
     },

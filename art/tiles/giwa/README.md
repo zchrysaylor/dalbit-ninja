@@ -19,6 +19,23 @@ Use the **one-based** upper-left cell of each rectangle. `c5r1` means column 5, 
 - [Interiors](interiors.png) use `tiles.giwaInteriors`. Each room is **9 × 7** with its entrance in column 5 on the south wall. Local pixel (72, 91) is a clear spot just inside the entrance. For an empty room, hide all layers above **Architecture** in [Aseprite](interiors.aseprite).
 - The atlas supplies artwork. Set barriers, room transitions and draw order on the destination map. The doors are two static poses.
 
+## Soft exteriors
+
+[exteriors-soft.png](exteriors-soft.png) (`tiles.giwaExteriorsSoft`, [source](exteriors-soft.aseprite)) redraws the village in the proportions of the Ninja Adventure houses: a tall roof seen from above, straight eaves, a wall one tile high, lit side faces, rounded feet and no black line at the ground. See the [comparison](../../reference/giwa/studies/soft-lineup.png).
+
+The first five buildings keep the footprints, cells and door columns in the table above, so a map can swap `tiles.giwaExteriors` for `tiles.giwaExteriorsSoft`. The one difference is the Anchae door, which now ends at the bottom of the building’s third row instead of partway into the fourth. Check its warp and barriers after a swap.
+
+| New building | Size | Closed | Open | Door column |
+| --- | --- | --- | --- | --- |
+| Choga 초가 · thatched cottage | 4 × 3 | `c1r15` | `c1r22` | 2 |
+| Jumak 주막 · tavern | 5 × 3 | `c5r15` | `c5r22` | 3 |
+| Yakbang 약방 · herbalist | 5 × 3 | `c10r15` | `c10r22` | 2 |
+| Wolgung 월궁 · moon palace | 7 × 4 | `c1r18` | `c1r25` | 4 |
+| Jeongja 정자 · pavilion | 4 × 4 | `c8r18` | `c8r25` | None. Blinds down or up; the steps span columns 2–3 |
+| Mullebang-gan 물레방앗간 · watermill | 3 × 4 | `c12r18` | `c12r25` | 2 |
+
+Add seven to the source row to open a door, as on the original sheet. Hide **Household** to remove signs, animals, pots, awnings, the kitchen chimney and the mill wheel.
+
 ## Build a courtyard
 
 Use [courtyard.png](courtyard.png) with `tiles.giwaCourtyard`. Select whole named slices in [courtyard.aseprite](courtyard.aseprite).

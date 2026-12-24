@@ -141,6 +141,7 @@ GArt = {
     ["tiles-floor-detail"] = love.graphics.newImage("art/tiles/floor-detail.png"),
     ["giwa-courtyard"] = love.graphics.newImage("art/tiles/giwa/courtyard.png"),
     ["giwa-exteriors"] = love.graphics.newImage("art/tiles/giwa/exteriors.png"),
+    ["giwa-exteriors-soft"] = love.graphics.newImage("art/tiles/giwa/exteriors-soft.png"),
     ["giwa-interiors"] = love.graphics.newImage("art/tiles/giwa/interiors.png"),
     ["giwa-interior-kit"] = love.graphics.newImage("art/tiles/giwa/interior-kit.png"),
 }
