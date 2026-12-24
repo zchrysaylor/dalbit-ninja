@@ -161,16 +161,16 @@ local function slice(name, left, right, top, bottom)
     return NineSlice.new(GArt[name], left, right, top, bottom)
 end
 
--- UI colors come from the Apollo palette (art/apollo.gpl), like the theme art
+-- UI colors come from the Joseon-Apollo palette (art/apollo-joseon-64.gpl), like the theme art
 ---@type ThemeColors
 theme.colors = {
     -- shared dark-surface colors
-    text = rgb(231, 213, 179), -- #e7d5b3
+    text = rgb(236, 218, 187), -- #ecdabb
     textFocused = rgb(235, 237, 233), -- #ebede9
     textShadow = rgb(21, 29, 40), -- #151d28
     backdrop = rgb(21, 29, 40, 0.6), -- #151d28
-    meleeSwing = rgb(232, 193, 112), -- #e8c170
-    editorAccent = rgb(232, 193, 112), -- #e8c170
+    meleeSwing = rgb(238, 219, 154), -- #eedb9a
+    editorAccent = rgb(238, 219, 154), -- #eedb9a
     -- paper menus: dark ink on warm parchment
     paperText = rgb(77, 43, 50), -- #4d2b32
     paperTextFocused = rgb(52, 28, 39), -- #341c27
@@ -180,17 +180,17 @@ theme.colors = {
     paperButtonText = rgb(52, 28, 39), -- #341c27
     paperButtonTextDisabled = rgb(57, 74, 80), -- #394a50
     paperSliderFillDisabled = rgb(129, 151, 150), -- #819796
-    paperFocusGlow = rgb(232, 193, 112, 0.35), -- #e8c170
-    paperFocusRule = rgb(173, 119, 87), -- #ad7757
+    paperFocusGlow = rgb(238, 219, 154, 0.35), -- #eedb9a
+    paperFocusRule = rgb(160, 101, 73), -- #a06549
     -- hologram Hanok UI: luminous ice, cyan and gold on deep navy
     hologramText = rgb(164, 221, 219), -- #a4dddb
     hologramTextFocused = rgb(235, 237, 233), -- #ebede9
-    hologramTextMuted = rgb(115, 190, 211), -- #73bed3
+    hologramTextMuted = rgb(108, 192, 205), -- #6cc0cd
     hologramInk = rgb(16, 20, 31), -- #10141f
-    hologramEdge = rgb(79, 143, 186), -- #4f8fba
-    hologramGold = rgb(232, 193, 112), -- #e8c170
-    hologramOn = rgb(168, 202, 88), -- #a8ca58
-    hologramWarning = rgb(218, 134, 62), -- #da863e
+    hologramEdge = rgb(51, 154, 184), -- #339ab8
+    hologramGold = rgb(238, 219, 154), -- #eedb9a
+    hologramOn = rgb(159, 197, 111), -- #9fc56f
+    hologramWarning = rgb(255, 163, 75), -- #ffa34b
     hologramBackdrop = rgb(16, 20, 31, 0.22), -- #10141f
 }
 

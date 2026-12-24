@@ -5,7 +5,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
 echo "==> 1/5 Formatting (stylua)"
-stylua --check src dev/*.lua dev/tests dev/scenarios/*.lua main.lua conf.lua
+stylua --check src dev/*.lua dev/viz dev/tests dev/scenarios/*.lua main.lua conf.lua
 
 echo "==> 2/5 Static repo lints + syntax (dev/lint.lua)"
 lua dev/lint.lua

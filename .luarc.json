@@ -10,6 +10,7 @@
         ".venv",
         "dev/out",
         "dev/scenarios/scratch",
+        "dev/viz",
         "java-codebase-viz",
         "research"
     ],

@@ -4,8 +4,8 @@
 Checks:
 1. All PNGs under art/sprites/, art/tiles/, art/ui/ use lowercase kebab-case names.
 2. Every non-legacy PNG has a paired .aseprite source beside it.
-3. Every non-legacy PNG uses only the 46 colors in art/apollo.gpl (0 out-of-palette pixels).
-4. Every GTheme.colors entry in src/ui/theme.lua uses an exact Apollo color with a matching hex comment.
+3. Every non-legacy PNG uses only the 64 colors in art/apollo-joseon-64.gpl (0 out-of-palette pixels).
+4. Every GTheme.colors entry in src/ui/theme.lua uses an exact Joseon-Apollo color with a matching hex comment.
 """
 
 from __future__ import annotations
@@ -15,15 +15,12 @@ import re
 import sys
 from PIL import Image
 
-PALETTE_PATH = "art/apollo.gpl"
+PALETTE_PATH = "art/apollo-joseon-64.gpl"
 THEME_PATH = "src/ui/theme.lua"
 ART_ROOTS = ("art/sprites", "art/tiles", "art/ui")
 
 # Untouched third-party PNG-only assets; on first edit they must gain a paired .aseprite and move to Apollo.
 LEGACY_PNG_ONLY_ALLOWLIST = {
-    "art/sprites/frog.png",
-    "art/sprites/monkey.png",
-    "art/sprites/player-diag.png",
     "art/sprites/player.png",
     "art/sprites/shuriken.png",
     "art/tiles/bed.png",
@@ -143,7 +140,8 @@ def main() -> int:
         return 1
 
     print(
-        f"dev/check_art.py: OK ({art_count} PNGs, {theme_count} GTheme colors verified against {len(palette)}-color Apollo palette)"
+        f"dev/check_art.py: OK ({art_count} PNGs, {theme_count} GTheme colors verified against "
+        f"{len(palette)}-color Apollo + Joseon palette)"
     )
     return 0
 

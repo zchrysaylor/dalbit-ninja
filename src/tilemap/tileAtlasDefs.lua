@@ -247,5 +247,9 @@ return {
         { id = "tiles.hanokLibrary", artKey = "hanok-library" },
         { id = "tiles.hanokLofts", artKey = "hanok-lofts" },
         { id = "tiles.landings", artKey = "hanok-landings" },
+        { id = "tiles.giwaCourtyard", artKey = "giwa-courtyard" },
+        { id = "tiles.giwaExteriors", artKey = "giwa-exteriors" },
+        { id = "tiles.giwaInteriors", artKey = "giwa-interiors" },
+        { id = "tiles.giwaInteriorKit", artKey = "giwa-interior-kit" },
     },
 }

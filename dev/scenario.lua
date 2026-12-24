@@ -179,7 +179,19 @@ local function installLogging()
     local changeState = Vessel.changeState
     Vessel.changeState = function(self, state, opts)
         local previous = self.stateMachine.currentState.stateName or "none"
-        log("state", string.format("%s %s -> %s", labelOf(self), previous, state))
+        local sites = {}
+        for level = 2, 4 do
+            local info = debug.getinfo(level, "Sl")
+            if not info then
+                break
+            end
+            if info.currentline and info.currentline > 0 and info.short_src and info.short_src ~= "[C]" then
+                local src = info.short_src:gsub("^%./", "")
+                table.insert(sites, src .. ":" .. info.currentline)
+            end
+        end
+        local suffix = #sites > 0 and (" @ " .. table.concat(sites, " < ")) or ""
+        log("state", string.format("%s %s -> %s%s", labelOf(self), previous, state, suffix))
         return changeState(self, state, opts)
     end
 
