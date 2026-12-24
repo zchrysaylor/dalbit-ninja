@@ -56,6 +56,18 @@ end
 ---@return nil
 function Husk:interact(interactor) end
 
+---Return whether this Husk currently has a live collider that Souls collide with.
+---False once removed, deactivated (`body:setActive(false)`) or retagged to something Souls ignore.
+---@return boolean
+function Husk:blocksSouls()
+    local collider = self.collider
+    return not self:isRemoved()
+        and collider ~= nil
+        and not collider:isDestroyed()
+        and collider.body:isActive()
+        and not Physics.colliderIgnores(collider, "soul")
+end
+
 ---Draw this Husk and any optional layered `overlayQuad` in the same sort slot.
 ---@return nil
 function Husk:draw()

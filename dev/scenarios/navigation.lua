@@ -2,7 +2,8 @@
 ---Tests surface-only wooden bridge decks (actor underneath + actor on deck simultaneously, ceiling clamp,
 ---seamless cliff-to-bridge crossing & shadows), GPU overhang drop-shadow projection onto lower surfaces
 ---with zero leak underneath the bridge, lazy NavGraph building + NPC chasing up 8px stairs and across a
----bridge then returning home down the stairs, unreachable-cliff give-up, and pairwise occlusion `coverTile` veto.
+---bridge then returning home down the stairs, unreachable-cliff give-up, rounding a
+---jam mid-chase, and pairwise occlusion `coverTile` veto.
 
 local function findEntryIndex(entries, count, pred)
     for i = 1, count do
@@ -388,6 +389,28 @@ return function(s)
     )
     stranded:markForRemoval()
     s.wait(2)
+
+    -- 7c. A heavy dynamic crate is invisible to the straight-line check, so only stuck recovery gets around it.
+    local crate = s.spawnHusk("pointChest", { x = 200, y = 221 })
+    crate.collider.body:setType("dynamic")
+    crate.collider.body:setMass(10000)
+    local chaserBehindCrate = s.spawn("pointCamoRed", { x = 180, y = 216, ai = true })
+    s.place(chaserBehindCrate, 180, 216, 0)
+    s.place(player, 218, 216, 0)
+    Lens.panTo(200, 216, mapData)
+    local roundedJam = s.waitUntil(function()
+        return chaserBehindCrate.x > 206
+    end, 240)
+    s.expect(
+        roundedJam,
+        string.format("stuck chaser replans around a crate (x=%.1f, y=%.1f)", chaserBehindCrate.x, chaserBehindCrate.y)
+    )
+    s.screenshot("npc-rounds-crate")
+    local revision = realm.navGraph.revision
+    crate:markForRemoval()
+    chaserBehindCrate:markForRemoval()
+    s.wait(2)
+    s.expect(realm.navGraph.revision > revision, "breaking the crate invalidates the NavGraph")
 
     -- 8. Pairwise dynamic occlusion with `coverTile` veto beside west edge of left plateau (x=32, col 3)
     local behindCliffNpc = s.spawn("pointNinjaMageBlack", { x = 30, y = 96, ai = false })

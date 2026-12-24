@@ -21,6 +21,9 @@ local Vessel = require("src.vessel.Vessel")
 ---@field maxChasePathLength? number Optional max NavGraph chase detour cost in pixels.
 ---@field navPath? NavWaypoint[] Cached height-aware navigation path.
 ---@field navIndex? integer Active 1-based waypoint index into `navPath`.
+---@field navPartial? boolean Whether `navPath` stops short of its goal.
+---@field navRevision? integer `NavGraph.revision` the cached nav fields belong to.
+---@field navBlocked? table<integer, number> Seconds left to route around each `NavNode` ID this Npc got stuck on.
 ---@field navTimer? number Seconds until next NavGraph repath.
 ---@field reachTimer? number Seconds until next reachability NavGraph query.
 ---@field lastReachable? boolean Cached reachability result from the most recent NavGraph query.
@@ -47,6 +50,8 @@ local NUDGE_MIN_DURATION = 0.16
 local NUDGE_HOP_HEIGHT = 3
 local NAV_REPATH_INTERVAL = 0.2
 local NAV_WAYPOINT_REACH_RADIUS = 6
+-- Lets an actor walk flush along a wall without its side rays counting as blocked.
+local NAV_RADIUS_SLOP = 0.5
 
 ---Build the state machine.
 ---Overrides Vessel:createStateMachine() to wire NPC AI states.
@@ -82,6 +87,14 @@ function Npc:update(dt)
         end
         if ai.navTimer and ai.navTimer > 0 then
             ai.navTimer = math.max(0, ai.navTimer - dt)
+        end
+        if ai.navBlocked then
+            for id, remaining in pairs(ai.navBlocked) do
+                ai.navBlocked[id] = remaining > dt and remaining - dt or nil
+            end
+            if not next(ai.navBlocked) then
+                ai.navBlocked = nil
+            end
         end
     end
     Soul.update(self, dt)
@@ -273,7 +286,7 @@ function Npc:setChaseTarget(target)
 end
 
 ---Return whether a straight path from this Npc to `(toX, toY)` is free of static obstacles/cliffs
----at our height and (when elevated or over void ground) stays continuously over walkable nav surfaces.
+---at our height and (when elevated, over void ground or routing around a jam) stays continuously over walkable nav surfaces.
 ---@param toX number
 ---@param toY number
 ---@param ignoreBody? love.Body
@@ -297,34 +310,84 @@ function Npc:hasDirectGroundPathTo(toX, toY, ignoreBody, toElev)
 
     local fromElev = self.elevation or 0
     local targetElev = toElev ~= nil and toElev or fromElev
-    if self.navGraph and (fromElev > 0 or targetElev > 0 or self.navGraph:hasVoidGround()) then
-        return self.navGraph:isWalkableLine(fromX, fromY, fromElev, toX, toY, targetElev)
+    if self.navGraph then
+        self:syncNavRevision()
+        local blockedNodes = self.ai and self.ai.navBlocked
+        if fromElev > 0 or targetElev > 0 or blockedNodes or self.navGraph:hasVoidGround() then
+            local radius = self:getNavRadius()
+            return self.navGraph:isWalkableLine(fromX, fromY, fromElev, toX, toY, targetElev, radius, blockedNodes)
+        end
     end
 
     return true
 end
 
----Query the bound lazy `NavGraph` for a height-aware path to `(goalX, goalY, goalElev)`.
+---Return the half-width kept clear of cliffs and props when walking in a straight line.
+---@return number
+function Npc:getNavRadius()
+    return math.max(self.colliderWidth, self.colliderHeight) / 2 - NAV_RADIUS_SLOP
+end
+
+---Return the longest `NavGraph` detour in pixels this Npc accepts while chasing.
+---@return number
+function Npc:getMaxChasePathCost()
+    local detectionRadius = self.ai.detectionRadius or self.ai.wanderRadius or 40
+    return self.ai.maxChasePathLength or math.max(detectionRadius * 3, 96)
+end
+
+---Query the bound lazy `NavGraph` for a height-aware path to `(goalX, goalY, goalElev)`,
+---sized to this Npc and avoiding the nodes it recently got stuck on.
 ---@param goalX number
 ---@param goalY number
 ---@param goalElev number
----@param maxCost? number
+---@param opts? {maxCost?: number, allowPartial?: boolean}
 ---@return NavWaypoint[]? path
 ---@return number? totalCost
-function Npc:findNavPath(goalX, goalY, goalElev, maxCost)
+---@return boolean? isPartial
+function Npc:findNavPath(goalX, goalY, goalElev, opts)
     if not self.navGraph then
         return nil, nil
     end
     local x, y = self:getPosition()
-    return self.navGraph:findPath(
-        x,
-        y,
-        self.elevation or 0,
-        goalX,
-        goalY,
-        goalElev or 0,
-        maxCost and { maxCost = maxCost } or nil
-    )
+    return self.navGraph:findPath(x, y, self.elevation or 0, goalX, goalY, goalElev or 0, {
+        maxCost = opts and opts.maxCost,
+        allowPartial = opts and opts.allowPartial,
+        radius = self:getNavRadius(),
+        blockedNodes = self.ai and self.ai.navBlocked,
+    })
+end
+
+---Drop the cached path, reachability and stuck nodes when the `NavGraph` changed since they were computed.
+---@return nil
+function Npc:syncNavRevision()
+    local ai = self.ai
+    if ai and self.navGraph and ai.navRevision ~= self.navGraph.revision then
+        self:clearNavPath()
+        ai.navBlocked = nil
+        ai.navRevision = self.navGraph.revision
+    end
+end
+
+---Route around the node this Npc is pushing into for `duration` seconds.
+---@param duration number
+---@return nil
+function Npc:avoidNavNodeAhead(duration)
+    local navGraph, ai = self.navGraph, self.ai
+    if not navGraph or not navGraph:ensureBuilt() then
+        return
+    end
+    self:syncNavRevision()
+
+    local x, y = self:getPosition()
+    local reach = math.max(navGraph.tileWidth, navGraph.tileHeight)
+    -- Next to a cliff this can resolve to our own node. That one never blocks a search, but any entry
+    -- makes `hasDirectGroundPathTo` check our full width, which is what frees us from a corner.
+    local node = navGraph:findNearestNode(x + ai.moveDirX * reach, y + ai.moveDirY * reach, self.elevation or 0)
+    if node then
+        ai.navBlocked = ai.navBlocked or {}
+        ai.navBlocked[node.id] = duration
+    end
+    self:clearNavPath()
 end
 
 ---Clear any cached `NavGraph` path and reachability cache on this Npc.
@@ -332,6 +395,7 @@ end
 function Npc:clearNavPath()
     if self.ai then
         self.ai.navPath = nil
+        self.ai.navPartial = nil
         self.ai.navIndex = 1
         self.ai.navTimer = 0
         self.ai.reachTimer = 0
@@ -344,8 +408,9 @@ end
 ---Caches the `NavGraph` reachability result for `NAV_REPATH_INTERVAL` (invalidated earlier if the target moves cell/height)
 ---so chasing/wandering NPCs never run A* every frame.
 ---@param target Vessel
+---@param allowPartial? boolean Also accept a route that only gets closer to `target` (see `findPath`).
 ---@return boolean
-function Npc:canReachTargetElevation(target)
+function Npc:canReachTargetElevation(target, allowPartial)
     local targetX, targetY = target:getPosition()
     local targetElev = target.elevation or 0
     local sameHeight = math.abs(targetElev - (self.elevation or 0)) <= STEP_UP
@@ -358,21 +423,24 @@ function Npc:canReachTargetElevation(target)
 
     if self.navGraph then
         local ai = self.ai
+        self:syncNavRevision()
         local tCol, tRow = self.navGraph:worldToCell(targetX, targetY)
         local tApex = Height.fromPixels(targetElev)
-        local cacheKey = string.format("%d:%d:%d", tCol, tRow, tApex)
+        local cacheKey = string.format("%d:%d:%d:%s", tCol, tRow, tApex, tostring(allowPartial == true))
         if ai.reachTimer and ai.reachTimer > 0 and ai.reachCacheKey == cacheKey and ai.lastReachable ~= nil then
             return ai.lastReachable
         end
 
-        local detectionRadius = ai.detectionRadius or ai.wanderRadius or 40
-        local maxPathCost = ai.maxChasePathLength or math.max(detectionRadius * 3, 96)
-        local path = self:findNavPath(targetX, targetY, targetElev, maxPathCost)
+        local path, _, isPartial = self:findNavPath(targetX, targetY, targetElev, {
+            maxCost = self:getMaxChasePathCost(),
+            allowPartial = allowPartial,
+        })
         ai.reachCacheKey = cacheKey
         ai.reachTimer = NAV_REPATH_INTERVAL
-        if path and #path > 0 then
+        if path then
             ai.lastReachable = true
             ai.navPath = path
+            ai.navPartial = isPartial
             ai.navIndex = 1
             ai.navTimer = NAV_REPATH_INTERVAL
             return true
@@ -389,7 +457,8 @@ function Npc:canReachTargetElevation(target)
 end
 
 ---Return whether this Npc can currently detect (or maintain chase on) its chase target.
----@param isChasing? boolean When true, uses the wider `chaseRadius` leash so stair/cliff detours don't drop aggro.
+---@param isChasing? boolean When true, uses the wider `chaseRadius` leash so stair/cliff detours don't drop aggro,
+---and waits out a jam (`navBlocked`) instead of treating the target as unreachable.
 ---@return boolean
 function Npc:canDetectChaseTarget(isChasing)
     assert(self:hasAI(), "canDetectChaseTarget called for non-AI npc")
@@ -408,24 +477,27 @@ function Npc:canDetectChaseTarget(isChasing)
         return false
     end
 
-    return self:canReachTargetElevation(target)
+    return self:canReachTargetElevation(target, isChasing and self.ai.navBlocked ~= nil)
 end
 
 ---Follow a cached `NavGraph` waypoint array toward `(goalX, goalY, goalElev)`, refreshing only when timer expires.
+---Waits in place at the end of a partial path.
 ---@param goalX number
 ---@param goalY number
 ---@param goalElev number
----@param maxCost? number
+---@param opts? {maxCost?: number, allowPartial?: boolean}
 ---@return boolean steered
-function Npc:steerAlongNavPath(goalX, goalY, goalElev, maxCost)
+function Npc:steerAlongNavPath(goalX, goalY, goalElev, opts)
     local ai = self.ai
-    if not ai.navPath or ai.navIndex > #ai.navPath or (ai.navTimer or 0) <= 0 then
-        local path = self:findNavPath(goalX, goalY, goalElev, maxCost)
-        if not path or #path == 0 then
+    self:syncNavRevision()
+    if not ai.navPath or (ai.navTimer or 0) <= 0 then
+        local path, _, isPartial = self:findNavPath(goalX, goalY, goalElev, opts)
+        if not path then
             self:clearNavPath()
             return false
         end
         ai.navPath = path
+        ai.navPartial = isPartial
         ai.navIndex = 1
         ai.navTimer = NAV_REPATH_INTERVAL
     end
@@ -443,6 +515,10 @@ function Npc:steerAlongNavPath(goalX, goalY, goalElev, maxCost)
     end
 
     local wp = ai.navPath[ai.navIndex]
+    if ai.navPartial and (not wp or Util.distanceSquared(npcX, npcY, wp.x, wp.y) <= reachSq) then
+        self:setMoveVector(0, 0)
+        return true
+    end
     if not wp then
         return false
     end
@@ -475,9 +551,8 @@ function Npc:aimAtChaseTarget()
         and self:hasDirectGroundPathTo(targetX, targetY, target.collider and target.collider.body or nil, targetElev)
 
     if not directClear and self.navGraph then
-        local detectionRadius = self.ai.detectionRadius or self.ai.wanderRadius or 40
-        local maxPathCost = self.ai.maxChasePathLength or math.max(detectionRadius * 3, 96)
-        if self:steerAlongNavPath(targetX, targetY, targetElev, maxPathCost) then
+        local opts = { maxCost = self:getMaxChasePathCost(), allowPartial = self.ai.navBlocked ~= nil }
+        if self:steerAlongNavPath(targetX, targetY, targetElev, opts) then
             return true
         end
     else

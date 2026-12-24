@@ -124,6 +124,161 @@ return function(t)
         t.ok(nav:isWalkableLine(120, 168, 0, 136, 168, 0), "tent floor is connected")
     end)
 
+    t.test("Realm invalidates navigation only when a Husk blocks different cells", function()
+        local realm = Realm.new()
+        realm:replaceMapData(MapData.new({ version = 1, width = 6, height = 1, groundBlock = "sod" }, "nav-runtime"))
+        local nav = realm.navGraph
+        local function changed()
+            local before = nav.revision
+            realm:refreshHuskGeometry()
+            return nav.revision > before
+        end
+        local function reachable()
+            return nav:findPath(8, 8, 0, 88, 8, 0) ~= nil
+        end
+        t.ok(reachable() and not changed(), "idle realm keeps its graph")
+
+        local crate = HuskSpawner.spawn(realm.physics, { id = "pointChest", x = 40, y = 13 })
+        table.insert(realm.husks, crate)
+        t.ok(changed() and not reachable(), "spawned crate closes the corridor")
+
+        crate:setPosition(41, 8)
+        t.ok(not changed(), "a nudge within the same cell keeps the graph")
+        crate:setPosition(56, 8)
+        t.ok(changed() and nav:findPath(8, 8, 0, 40, 8, 0) ~= nil, "crate moved one cell over")
+
+        crate.collider:ignore()
+        t.ok(changed() and reachable(), "toggled off")
+        crate.collider:unignore()
+        t.ok(changed() and not reachable(), "toggled on")
+
+        crate:markForRemoval()
+        t.ok(changed() and reachable(), "broken crate reopens the corridor")
+        t.eq(#realm.husks, 0, "broken crate is dropped")
+        t.eq(crate.destroyed, true, "broken crate body is destroyed")
+        realm:destroy()
+    end)
+
+    t.test("Realm refreshes decks and navigation when a bridge appears or breaks", function()
+        local realm = Realm.new()
+        realm:replaceMapData(MapData.new({
+            version = 1,
+            width = 5,
+            height = 2,
+            groundBlock = "sod",
+            blocks = {
+                { type = "clay", x = 1, y = 1, ySpan = 2, zSpan = 4 },
+                { type = "clay", x = 5, y = 1, ySpan = 2, zSpan = 4 },
+            },
+        }, "nav-bridge"))
+        local nav = realm.navGraph
+        t.eq(nav:findPath(8, 8, 32, 72, 8, 32), nil, "gap without a bridge")
+
+        local bridge = HuskSpawner.spawn(realm.physics, { id = "pointWoodBridgeH", x = 40, y = 32, apex = 4 })
+        table.insert(realm.husks, bridge)
+        realm:refreshHuskGeometry()
+        t.ok(nav:findPath(8, 8, 32, 72, 8, 32) ~= nil, "bridge spans the gap")
+
+        bridge:markForRemoval()
+        realm:refreshHuskGeometry()
+        t.eq(#realm.mapQuery:getPlatforms(), 0, "deck is gone")
+        t.eq(nav:findPath(8, 8, 32, 72, 8, 32), nil, "gap reopened")
+        realm:destroy()
+    end)
+
+    t.test("A chaser waits out a jam but gives up on an unreachable target", function()
+        local realm = Realm.new()
+        realm:replaceMapData(MapData.new({
+            version = 1,
+            width = 5,
+            height = 1,
+            blocks = { { type = "clay", x = 5, y = 1, zSpan = 4 } },
+        }, "nav-jam"))
+        local npc = SoulSpawner.spawn(realm:getSoulSpawnContext(), { id = "pointCamoRed", x = 8, y = 12 })
+        ---@cast npc Npc
+        table.insert(realm.souls, npc)
+        realm.player:setPosition(56, 8)
+        npc:setMoveVector(1, 0)
+        t.ok(npc:canDetectChaseTarget(true), "clear corridor")
+
+        npc:avoidNavNodeAhead(1)
+        t.ok(npc:canDetectChaseTarget(true), "jam keeps the chase")
+        t.eq(npc.ai.navPartial, true, "with a partial path")
+        npc.ai.navBlocked = nil
+
+        realm.player:setPosition(72, 8)
+        realm.player.elevation = 32
+        t.eq(npc:canDetectChaseTarget(true), false, "ledge ends the chase")
+        realm:destroy()
+    end)
+
+    -- 5x5 floor with a cliff on the middle cell.
+    local function pillarMap()
+        return navigation(MapData.new({
+            version = 1,
+            width = 5,
+            height = 5,
+            blocks = { { type = "clay", x = 3, y = 3, zSpan = 4 } },
+        }))
+    end
+
+    t.test("isWalkableLine keeps an actor's full width off corners", function()
+        local nav = pillarMap()
+        -- The center ray passes 2px above the pillar's top edge (y = 32).
+        t.ok(nav:isWalkableLine(8, 30, 0, 72, 30, 0), "center ray clears the pillar")
+        t.eq(nav:isWalkableLine(8, 30, 0, 72, 30, 0, 5), false, "side ray hits the pillar")
+        t.ok(nav:isWalkableLine(8, 24, 0, 72, 24, 0, 5), "clear with room to spare")
+    end)
+
+    t.test("findPath pulls same-height waypoints tight but keeps stairs", function()
+        local open = navigation(MapData.new({ version = 1, width = 8, height = 8 }))
+        local path = assert(open:findPath(8, 8, 0, 120, 56, 0, { radius = 5 }))
+        t.eq(#path, 1, "open floor needs no intermediate waypoints")
+        t.ok(path[1].x == 120 and path[1].y == 56, "ends on the exact goal")
+
+        local detour = assert(pillarMap():findPath(8, 40, 0, 72, 40, 0, { radius = 5 }))
+        t.ok(#detour >= 2 and #detour < 4, "detour keeps only its corners")
+
+        local stairs = navigation(MapData.new({
+            version = 1,
+            width = 3,
+            height = 1,
+            blocks = { { type = "clay", x = 2, y = 1, zSpan = 1 }, { type = "clay", x = 3, y = 1, zSpan = 2 } },
+        }))
+        t.eq(#assert(stairs:findPath(8, 8, 0, 40, 8, 16)), 2, "each step keeps its waypoint")
+    end)
+
+    t.test("allowPartial leads to the closest reachable node", function()
+        local nav = pillarMap()
+        t.eq(nav:findPath(8, 40, 0, 40, 40, 32), nil, "ledge is unreachable by default")
+
+        local path, _, isPartial = nav:findPath(8, 40, 0, 40, 40, 32, { allowPartial = true })
+        t.eq(isPartial, true)
+        local last = assert(path)[#path]
+        t.near(math.abs(last.x - 40) + math.abs(last.y - 40), 16, 0.01, "stops beside the ledge")
+
+        local waiting = nav:findPath(last.x, last.y, 0, 40, 40, 32, { allowPartial = true })
+        t.eq(#assert(waiting), 0, "nothing left to walk once there")
+
+        local _, _, reached = nav:findPath(8, 40, 0, 72, 40, 0, { allowPartial = true })
+        t.eq(reached, false, "reachable goals are never partial")
+    end)
+
+    t.test("blockedNodes reroutes around stuck nodes but never the start or goal", function()
+        local nav = navigation(MapData.new({ version = 1, width = 3, height = 3 }))
+        nav:ensureBuilt()
+        local function id(col, row)
+            return nav.nodesByCell[row][col][0].id
+        end
+        local blocked = { [id(1, 2)] = true, [id(2, 2)] = true, [id(3, 2)] = true }
+        t.eq(nav:isWalkableLine(8, 24, 0, 40, 24, 0, nil, blocked), false, "line crosses the stuck node")
+        local path = assert(nav:findPath(8, 24, 0, 40, 24, 0, { blockedNodes = blocked }))
+        t.ok(#path >= 2, "detours")
+        for i = 1, #path - 1 do
+            t.ok(path[i].row ~= 2, "stays off the stuck row")
+        end
+    end)
+
     t.test("Height.blockCollidesVessel enforces z-range separation and STEP_UP clearance", function()
         local block = { base = 0, top = 16 }
         local lowStepBlock = { base = 0, top = STEP_UP }

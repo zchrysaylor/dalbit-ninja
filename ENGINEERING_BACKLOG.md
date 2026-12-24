@@ -36,7 +36,7 @@ A living checklist of engine, application, and authoring-tool work to complete b
 - **Why it matters:** Any world/combat/cutscene tween running through global `Flux` keeps advancing while the game is paused, causing desynced timers or animations when resuming.
 - **Initial approach:** Split tweens into two `Flux.group()` instances: `GWorldFlux` (ticked only inside `PlayState:update(dt)` and frozen during hitstop/pause) and `GUiFlux` (ticked in `main.lua` for menu/transition animations).
 
-### [ ] 1.5 Runtime `NavGraph` Invalidation & NPC Navigation Polish
+### [x] 1.5 Runtime `NavGraph` Invalidation & NPC Navigation Polish
 - **What it is:** [NavGraph.lua](src/realm/NavGraph.lua) is bound on map load/edit, but `NavGraph:invalidate()` has zero runtime call sites—so destroyed crates, opened doors, or toggled bridges leave stale paths. Additionally, `isWalkableLine` casts a single centerline ray (no collider-radius sweep), paths follow raw cell centers (no string-pulling), `NpcChaseState` has no stuck recovery, and unreachable goals return `nil` instead of a closest partial path.
 - **Why it matters:** Once destructible props, switches/doors, and multi-elevation encounters exist, NPCs will walk into closed doors, stall around broken crates, or drop aggro awkwardly at ledges.
 - **Initial approach:** Track a `revision` counter on `NavGraph` so NPCs detect rebuilds without pub/sub boilerplate; call `invalidate()` (or update resting-obstacle occupancy) when solid husks spawn/move/break/toggle; upgrade `isWalkableLine` to 3 parallel rays (`center ± radius`) + greedy string-pulling on same-height walk segments; return best-effort closest node when unreachable; and add a short expiring stuck-node blacklist in `NpcChaseState`.

@@ -129,7 +129,8 @@ function Realm:collectPlatforms()
     local platforms = {}
     for i = 1, #self.husks do
         local husk = self.husks[i]
-        if husk and not husk:isRemoved() and husk.platform then
+        local isTangible = husk:blocksSouls()
+        if isTangible and husk.platform then
             local p = husk.platform
             local elev = husk.elevation or 0
             platforms[#platforms + 1] = {
@@ -144,13 +145,7 @@ function Realm:collectPlatforms()
                 isSolidTop = false,
                 owner = husk,
             }
-        elseif
-            husk
-            and not husk:isRemoved()
-            and husk.walkableTop
-            and husk.colliderWidth > 0
-            and husk.colliderHeight > 0
-        then
+        elseif isTangible and husk.walkableTop and husk.colliderWidth > 0 and husk.colliderHeight > 0 then
             local baseElev = husk.elevation or 0
             local zHeight = husk.zHeight or 0
             platforms[#platforms + 1] = {
@@ -169,6 +164,31 @@ function Realm:collectPlatforms()
         end
     end
     return platforms
+end
+
+---Return whether two platform lists describe the same decks in the same places.
+---@param a PlatformRecord[]
+---@param b PlatformRecord[]
+---@return boolean
+local function samePlatforms(a, b)
+    if #a ~= #b then
+        return false
+    end
+    for i = 1, #a do
+        local p, q = a[i], b[i]
+        if
+            p.owner ~= q.owner
+            or p.left ~= q.left
+            or p.right ~= q.right
+            or p.top ~= q.top
+            or p.bottom ~= q.bottom
+            or p.elevation ~= q.elevation
+            or p.underside ~= q.underside
+        then
+            return false
+        end
+    end
+    return true
 end
 
 ---Return true when `husk` has a live dynamic (pushable) Box2D body.
@@ -227,6 +247,26 @@ local function refreshFooting(realm)
     for _, projectile in ipairs(realm.projectiles) do
         ProjectileFlight.updateSurface(projectile, realm.mapQuery)
     end
+end
+
+---Bring decks and navigation up to date with Husks that spawned, moved, toggled or broke during play,
+---then drop removed Husks. Cheap when nothing changed, so it runs every tick.
+---@return nil
+function Realm:refreshHuskGeometry()
+    if self.mapQuery then
+        local navChanged = self.navGraph:trackObstacles()
+        local decks = self:collectPlatforms()
+        if not samePlatforms(decks, self.mapQuery:getPlatforms()) then
+            self.mapQuery:setPlatforms(decks)
+            self.tileRenderer:rebuildSurfaceMask(decks)
+            refreshFooting(self)
+            navChanged = true
+        end
+        if navChanged then
+            self.navGraph:invalidate()
+        end
+    end
+    self:flushRemovedHusks()
 end
 
 ---Apply the same invalidation rules to an editor stroke, its undo, and its redo.
@@ -334,6 +374,18 @@ function Realm:flushRemovedSouls()
         if soul.pendingRemoval then
             soul:destroy()
             table.remove(self.souls, i)
+        end
+    end
+end
+
+---Destroy and remove husks marked pending removal.
+---@return nil
+function Realm:flushRemovedHusks()
+    for i = #self.husks, 1, -1 do
+        local husk = self.husks[i]
+        if husk.pendingRemoval then
+            husk:destroy()
+            table.remove(self.husks, i)
         end
     end
 end
@@ -454,8 +506,8 @@ function Realm:update(dt)
     end
 
     for _, husk in pairs(self.husks) do
+        husk:syncPosition()
         if isDynamicHusk(husk) then
-            husk:syncPosition()
             Height.updateFooting(husk, mapQuery)
         end
     end
@@ -482,6 +534,7 @@ function Realm:update(dt)
     end
     self.hanok:update(self, dt)
 
+    self:refreshHuskGeometry()
     self:flushRemovedSouls()
     self:flushRemovedProjectiles()
 end
