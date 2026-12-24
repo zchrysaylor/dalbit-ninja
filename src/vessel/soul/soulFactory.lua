@@ -3,7 +3,7 @@
 ---in `SoulScantlingSpec` (`sortOffsetY`, `shadow.offsetY`, `hurtbox.offsetY`, `hitbox.offsetY`)
 ---are measured relative to `(obj.x, obj.y)`, and `getSortY() == obj.y` unless `sortOffsetY` overrides it.
 
----@alias SoulMapObject {id: string, x: number, y: number, apex?: integer, elevation?: number}
+---@alias SoulMapObject {id: string, x: number, y: number, apex?: integer, elevation?: number, uid?: string, props?: table<string, any>}
 
 ---@class SoulSpawnContext
 ---@field physics? physics Physics instance used to create Soul colliders (omitted when `inert = true`).
@@ -17,6 +17,7 @@
 ---@class SoulScantling
 ---@field tags string[] Effective metadata tags (queryable via `SoulRegistry:getByTag` without spawning).
 ---@field spawn fun(ctx: SoulSpawnContext, obj: SoulMapObject): Soul
+---@field props? table<string, any> Default instance props; matching map values are omitted on save.
 
 ---@class SoulShadowSpec
 ---@field spriteKey string Key in `GArt` for the shadow image.
@@ -39,6 +40,7 @@
 ---@field chaseForce? number Chase movement force (used when `type == "chase"`).
 
 ---@class SoulScantlingSpec
+---@field props? table<string, any> Default instance props, overridden per key by map `props`.
 ---@field spriteKey string Key in `GArt` for the 4-directional sprite sheet (rows: down, left, right, up).
 ---@field width? integer Frame width in pixels. Defaults to `imageWidth / 4`.
 ---@field height? integer Frame height in pixels. Defaults to `imageHeight / 4`.
@@ -82,6 +84,7 @@ function soulFactory.define(spec)
 
     return {
         tags = metaTags,
+        props = spec.props,
         ---Spawn an Npc anchored at ground-contact `(obj.x, obj.y)`.
         ---@param ctx SoulSpawnContext
         ---@param obj SoulMapObject
@@ -131,6 +134,8 @@ function soulFactory.define(spec)
             end
 
             local npc = Npc.new({
+                uid = obj.uid,
+                instanceProps = Util.deepCopy(Util.merge(spec.props, obj.props)),
                 x = obj.x,
                 y = spawnY,
                 width = width,

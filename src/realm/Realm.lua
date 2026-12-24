@@ -178,10 +178,11 @@ local function isDynamicHusk(husk)
     return collider ~= nil and not collider:isDestroyed() and collider.body:getType() == "dynamic"
 end
 
-local function spawnAll(spawner, context, records)
+---Spawn every record, resolving a stable `uid` when `map` is given (barriers have no identity).
+local function spawnAll(spawner, context, records, map)
     local list = {}
     for _, record in ipairs(records) do
-        local vessel = spawner.spawn(context, record)
+        local vessel = spawner.spawn(context, map and map:withUid(record) or record)
         if vessel then
             list[#list + 1] = vessel
         end
@@ -199,9 +200,9 @@ function Realm:replaceMapData(map, opts)
     self.bgColor = map.properties.bgColor or DEFAULT_BG_COLOR
     local spawns = map.spawns
     self.walls = spawnAll(WallSpawner, self.physics, spawns.barriers)
-    self.warps = spawnAll(WarpSpawner, self.physics, spawns.warps)
-    self.souls = spawnAll(SoulSpawner, self:getSoulSpawnContext(), spawns.souls)
-    self.husks = spawnAll(HuskSpawner, self.physics, spawns.husks)
+    self.warps = spawnAll(WarpSpawner, self.physics, spawns.warps, map)
+    self.souls = spawnAll(SoulSpawner, self:getSoulSpawnContext(), spawns.souls, map)
+    self.husks = spawnAll(HuskSpawner, self.physics, spawns.husks, map)
     self.weather = map.properties.weather
         and {
             kind = map.properties.weather,
@@ -243,13 +244,13 @@ function Realm:refreshEdit(tool)
         self.tileRenderer:refreshOverlay(tool)
     elseif tool == "soul" then
         SoulSpawner.destroyAll(self.souls)
-        self.souls = spawnAll(SoulSpawner, self:getSoulSpawnContext(), map.spawns.souls)
+        self.souls = spawnAll(SoulSpawner, self:getSoulSpawnContext(), map.spawns.souls, map)
         for _, soul in ipairs(self.souls) do
             Height.updateFooting(soul, self.mapQuery)
         end
     elseif tool == "husk" then
         HuskSpawner.destroyAll(self.husks)
-        self.husks = spawnAll(HuskSpawner, self.physics, map.spawns.husks)
+        self.husks = spawnAll(HuskSpawner, self.physics, map.spawns.husks, map)
         self.hanok:populate(self)
         for _, husk in ipairs(self.husks) do
             self:refreshVesselSupport(husk)

@@ -40,6 +40,33 @@ function util.shallowCopy(source)
     return copy
 end
 
+---Return a fresh table with the keys of `defaults` overridden by those of `overrides`.
+---@param defaults? table
+---@param overrides? table
+---@return table
+function util.merge(defaults, overrides)
+    local merged = util.shallowCopy(defaults or {})
+    for key, value in pairs(overrides or {}) do
+        merged[key] = value
+    end
+    return merged
+end
+
+---Recursively copy a plain data value (tables and scalars, no cycles or metatables).
+---@generic T
+---@param value T
+---@return T copy
+function util.deepCopy(value)
+    if type(value) ~= "table" then
+        return value
+    end
+    local copy = {}
+    for k, v in pairs(value) do
+        copy[k] = util.deepCopy(v)
+    end
+    return copy
+end
+
 ---Return the keys of `tbl` sorted in ascending order.
 ---@generic K
 ---@param tbl table<K, any>

@@ -2,7 +2,7 @@
 ---@class WarpSpawner
 local WarpSpawner = {}
 
----Create a static rectangle collider tagged `"warp"` for a warp zone and attach its destination metadata.
+---Create a static rectangle collider tagged `"warp"` for a warp zone and attach its destination and instance metadata.
 ---@param physics physics Physics instance
 ---@param obj WarpSpawnSpec Map warp object with `id`, `x`, `y`, `width`, and `height` fields
 ---@return collider warp The resulting static collider tagged as a warp
@@ -18,7 +18,9 @@ function WarpSpawner.spawn(physics, obj)
     warp:addTags("warp")
     warp:setUserData({
         id = obj.id,
+        uid = obj.uid,
         apex = obj.apex or 0,
+        props = Util.deepCopy(obj.props),
     })
 
     return warp

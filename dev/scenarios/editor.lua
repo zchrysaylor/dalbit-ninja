@@ -242,6 +242,11 @@ return function(s)
         #realm.husks == huskCountBefore + 1 and #realm.mapData.spawns.husks == huskSpawnCountBefore + 1,
         "husk tool commits authored spawn record and spawns live Husk"
     )
+    local authoredHusk = realm.mapData.spawns.husks[#realm.mapData.spawns.husks]
+    s.expect(
+        authoredHusk.uid ~= nil and realm.husks[#realm.husks].uid == authoredHusk.uid,
+        "placed husk shares its generated uid with the live Husk: " .. tostring(authoredHusk.uid)
+    )
 
     -- Soul tool: moving a live Soul does not mutate its authored spawn record
     s.aim(56, 176)

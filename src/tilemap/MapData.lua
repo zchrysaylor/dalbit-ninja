@@ -39,6 +39,8 @@ local serialize = require("src.engine.serialize")
 ---@field x number Ground-plane X position in pixels.
 ---@field y number Ground-plane Y position in pixels.
 ---@field apex? integer Supporting surface height in `TILE_Z` steps. Defaults to 0.
+---@field uid? string Stable instance ID, unique within the map.
+---@field props? table<string, any> Plain per-instance data.
 
 ---@class TerrainSpec
 ---@field vx integer 1-based start vertex column (`1 .. width + 1`).
@@ -54,6 +56,8 @@ local serialize = require("src.engine.serialize")
 ---@field x number Ground-plane X anchor in pixels.
 ---@field y number Ground-plane Y anchor in pixels.
 ---@field apex? integer Supporting surface height in `TILE_Z` steps. Defaults to 0.
+---@field uid? string Stable instance ID, unique within the map.
+---@field props? table<string, any> Plain per-instance data overriding the scantling's default `props`.
 
 ---@class WarpSpawnSpec
 ---@field id string Warp destination key in `MapTransitions`.
@@ -62,6 +66,8 @@ local serialize = require("src.engine.serialize")
 ---@field width number Trigger width in pixels.
 ---@field height number Trigger height in pixels.
 ---@field apex? integer Supporting surface height in `TILE_Z` steps. Defaults to 0.
+---@field uid? string Stable instance ID, unique within the map.
+---@field props? table<string, any> Plain per-instance data.
 
 ---@class BarrierSpawnSpec
 ---@field x number Top-left X in pixels.
@@ -145,31 +151,33 @@ local PREFERRED_KEY_ORDER = {
     stickers = 12,
     spawns = 13,
     id = 14,
-    sprite = 15,
-    type = 16,
-    variant = 17,
-    layer = 18,
-    tileset = 19,
-    tile = 20,
-    col = 21,
-    row = 22,
-    vx = 23,
-    vy = 24,
-    vxSpan = 25,
-    vySpan = 26,
-    x = 27,
-    y = 28,
-    xSpan = 29,
-    ySpan = 30,
-    z = 31,
-    zSpan = 32,
-    apex = 33,
-    ground = 34,
-    overhead = 35,
-    husks = 36,
-    souls = 37,
-    warps = 38,
-    barriers = 39,
+    uid = 15,
+    sprite = 16,
+    type = 17,
+    variant = 18,
+    layer = 19,
+    tileset = 20,
+    tile = 21,
+    col = 22,
+    row = 23,
+    vx = 24,
+    vy = 25,
+    vxSpan = 26,
+    vySpan = 27,
+    x = 28,
+    y = 29,
+    xSpan = 30,
+    ySpan = 31,
+    z = 32,
+    zSpan = 33,
+    apex = 34,
+    props = 35,
+    ground = 36,
+    overhead = 37,
+    husks = 38,
+    souls = 39,
+    warps = 40,
+    barriers = 41,
 }
 
 ---Return whether two half-open height intervals `[b1, t1)` and `[b2, t2)` overlap.
@@ -180,20 +188,6 @@ local PREFERRED_KEY_ORDER = {
 ---@return boolean
 local function intervalsOverlap(b1, t1, b2, t2)
     return b1 < t2 and t1 > b2
-end
-
----Recursively copy a plain data value (tables and scalars) for map metadata isolation.
----@param value any
----@return any
-local function deepCopyPlain(value)
-    if type(value) ~= "table" then
-        return value
-    end
-    local copy = {}
-    for k, v in pairs(value) do
-        copy[k] = deepCopyPlain(v)
-    end
-    return copy
 end
 
 ---Copy an array of flat record tables using `copyFn` (defaults to `Util.shallowCopy`).
@@ -213,15 +207,33 @@ local function copyRecordList(list, copyFn)
     return out
 end
 
+---Copy instance `props`, dropping values equal to `defaults`. Returns nil when nothing remains.
+---@param props? table<string, any>
+---@param defaults? table<string, any>
+---@return table<string, any>?
+local function copyProps(props, defaults)
+    local out = nil
+    for k, v in pairs(props or {}) do
+        local default = defaults and defaults[k]
+        if default == nil or serialize.lua(v) ~= serialize.lua(default) then
+            out = out or {}
+            out[k] = Util.deepCopy(v)
+        end
+    end
+    return out
+end
+
 ---Normalize and copy a single `StickerSpec` record.
 ---@param s StickerSpec
 ---@return StickerSpec
 local function copyStickerRecord(s)
     return {
+        uid = s.uid,
         sprite = s.sprite,
         x = s.x,
         y = s.y,
         apex = s.apex or 0,
+        props = copyProps(s.props),
     }
 end
 
@@ -236,15 +248,29 @@ local function copyLayersSection(layers)
     }
 end
 
+---Copy spawn records, omitting `props` that match the scantling defaults in `registry`.
+---@generic T : table
+---@param list? T[]
+---@param registry? table<string, HuskScantling|SoulScantling>
+---@return T[]
+local function copySpawnRecords(list, registry)
+    return copyRecordList(list, function(record)
+        local copy = Util.shallowCopy(record)
+        local scantling = registry and registry[record.id]
+        copy.props = copyProps(record.props, scantling and scantling.props)
+        return copy
+    end)
+end
+
 ---Copy a `spawns` section (`husks`, `souls`, `warps`, `barriers`) into fresh tables.
 ---@param spawns? MapSpawnsDef
 ---@return MapSpawns
 local function copySpawnsSection(spawns)
     local src = spawns or {}
     return {
-        husks = copyRecordList(src.husks),
-        souls = copyRecordList(src.souls),
-        warps = copyRecordList(src.warps),
+        husks = copySpawnRecords(src.husks, HuskRegistry),
+        souls = copySpawnRecords(src.souls, SoulRegistry),
+        warps = copySpawnRecords(src.warps),
         barriers = copyRecordList(src.barriers),
     }
 end
@@ -551,7 +577,7 @@ function MapData:toTable()
     }
 
     if next(self.properties) ~= nil then
-        out.properties = deepCopyPlain(self.properties)
+        out.properties = Util.deepCopy(self.properties)
     end
 
     return out
@@ -587,11 +613,45 @@ function MapData:canPlaceBlock(col, row, bottom, top, allowFloating)
     return hasSupport
 end
 
----Append an authored sticker record to `self.stickers`.
+---Return an unused `<map>_<kind>_<counter>` instance ID, counting up from the highest one in the map.
+---@param kind "husk"|"soul"|"sticker"
+---@return string
+function MapData:nextUid(kind)
+    local prefix = self.name .. "_" .. kind .. "_"
+    local highest = 0
+    for _, list in ipairs({ self.stickers, self.spawns.husks, self.spawns.souls, self.spawns.warps }) do
+        for _, record in ipairs(list) do
+            local uid = record.uid
+            if uid and uid:sub(1, #prefix) == prefix then
+                local counter = uid:sub(#prefix + 1):match("^%d+$")
+                highest = math.max(highest, tonumber(counter) or 0)
+            end
+        end
+    end
+    return prefix .. (highest + 1)
+end
+
+---Return `record` with a `uid`, falling back to a deterministic `<map>.<id>.<x>.<y>` on a copy.
+---The fallback is never written back, so it changes if the record is moved.
+---@generic T : SpawnPointSpec|WarpSpawnSpec
+---@param record T
+---@return T
+function MapData:withUid(record)
+    if record.uid then
+        return record
+    end
+    local copy = Util.shallowCopy(record)
+    copy.uid = table.concat({ self.name, record.id, record.x, record.y }, ".")
+    return copy
+end
+
+---Append an authored sticker record to `self.stickers`, generating a `uid` when omitted.
 ---@param spec StickerSpec
 ---@return nil
 function MapData:addSticker(spec)
-    self.stickers[#self.stickers + 1] = copyStickerRecord(spec)
+    local record = copyStickerRecord(spec)
+    record.uid = record.uid or self:nextUid("sticker")
+    self.stickers[#self.stickers + 1] = record
 end
 
 local function removeNearest(list, x, y, apex, radius)
@@ -624,13 +684,20 @@ function MapData:removeStickerNear(x, y, apex, radius)
     return removeNearest(self.stickers, x, y, apex, radius)
 end
 
----Append an authored spawn record (`"husks"` or `"souls"`) to `self.spawns`.
+---Append an authored spawn record (`"husks"` or `"souls"`) to `self.spawns`, generating a `uid` when omitted.
 ---@param kind "husks"|"souls"
 ---@param spec SpawnPointSpec
 ---@return nil
 function MapData:addSpawn(kind, spec)
     local list = self.spawns[kind]
-    list[#list + 1] = { id = spec.id, x = spec.x, y = spec.y, apex = spec.apex or 0 }
+    list[#list + 1] = {
+        id = spec.id,
+        uid = spec.uid or self:nextUid(kind == "husks" and "husk" or "soul"),
+        x = spec.x,
+        y = spec.y,
+        apex = spec.apex or 0,
+        props = Util.deepCopy(spec.props),
+    }
 end
 
 ---Remove the closest authored spawn record of `kind` at `apex` within `radius` pixels of `(x, y)`.
@@ -740,7 +807,7 @@ function MapData.new(def, name)
     self.tileWidth = def.tileWidth or DEFAULT_TILE_SIZE
     self.tileHeight = def.tileHeight or DEFAULT_TILE_SIZE
     self.groundBlock = def.groundBlock or "sod"
-    self.properties = def.properties and deepCopyPlain(def.properties) or {}
+    self.properties = def.properties and Util.deepCopy(def.properties) or {}
     self.maxApex = 0
 
     local defaultSpawn = def.defaultSpawn

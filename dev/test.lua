@@ -18,6 +18,7 @@ local SUITES = {
     "runtime_invariants",
     "hanok",
     "tagging",
+    "instance_props",
 }
 
 local function formatVal(v)

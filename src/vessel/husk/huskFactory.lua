@@ -3,7 +3,7 @@
 ---in `HuskScantlingSpec` (`sortOffsetY`, `shadow.offsetY`, `overhang.sortOffsetY`, `extraColliders`)
 ---are measured relative to `(obj.x, obj.y)`, and `getSortY() == obj.y` unless `sortOffsetY` overrides it.
 
----@alias HuskMapObject {id: string, x: number, y: number, apex?: integer, elevation?: number}
+---@alias HuskMapObject {id: string, x: number, y: number, apex?: integer, elevation?: number, uid?: string, props?: table<string, any>}
 
 ---@class HuskSpawnContext
 ---@field physics? physics Physics instance used to create Husk colliders (omitted when `inert = true`).
@@ -17,6 +17,7 @@
 ---@field tags string[] Effective metadata tags (queryable via `HuskRegistry:getByTag` without spawning).
 ---@field spawn fun(ctx: HuskSpawnContext, obj: HuskMapObject): Husk
 ---@field hiddenInEditor? boolean When true, omitted from the flat map editor Husk picker.
+---@field props? table<string, any> Default instance props; matching map values are omitted on save.
 
 ---@class HuskShadowSpec
 ---@field spriteKey string Key in `GArt` for the shadow image.
@@ -37,6 +38,7 @@
 ---@field sensor? boolean Optional sensor override (defaults to `HuskScantlingSpec.sensor`).
 
 ---@class HuskScantlingSpec
+---@field props? table<string, any> Default instance props, overridden per key by map `props`.
 ---@field spriteKey string Key in `GArt` for the prop sprite or sprite sheet.
 ---@field width? integer Frame width in pixels. Defaults to the image width.
 ---@field height? integer Frame height in pixels. Defaults to the image height.
@@ -116,6 +118,7 @@ function huskFactory.define(spec)
 
     return {
         tags = metaTags,
+        props = spec.props,
         hiddenInEditor = spec.hiddenInEditor,
         ---Spawn a Husk anchored at ground-contact `(obj.x, obj.y)`.
         ---@param ctx HuskSpawnContext
@@ -173,6 +176,8 @@ function huskFactory.define(spec)
             end
 
             local husk = Husk.new({
+                uid = obj.uid,
+                instanceProps = Util.deepCopy(Util.merge(spec.props, obj.props)),
                 x = obj.x,
                 y = obj.y + bodyOffsetY,
                 width = width,

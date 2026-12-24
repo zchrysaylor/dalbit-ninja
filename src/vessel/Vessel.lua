@@ -47,6 +47,8 @@
 
 ---Shared construction options for every Vessel subclass.
 ---@class VesselDef
+---@field uid? string Stable map instance ID.
+---@field instanceProps? table<string, any> Per-instance data, owned by the Vessel. Defaults to `{}`.
 ---@field x number Spawn X position.
 ---@field y number Spawn Y position.
 ---@field width number Sprite frame width.
@@ -88,6 +90,8 @@
 ---fully initialized object.
 ---@class Vessel
 ---@field INITIAL_STATE string Class field: state entered once construction finishes. Concrete classes set it.
+---@field uid? string Stable map instance ID, or nil when not spawned from a map record.
+---@field instanceProps table<string, any> Per-instance data: scantling defaults overlaid with map `props`.
 ---@field x number Current X position, synced from the physics body.
 ---@field y number Current Y position, synced from the physics body.
 ---@field width number Sprite frame width.
@@ -430,6 +434,8 @@ function Vessel:init(def)
     assert(def.inert or def.physics, "Vessel must have a physics instance unless inert")
     assert(def.spriteSheet, "Vessel must have a spriteSheet")
 
+    self.uid = def.uid
+    self.instanceProps = def.instanceProps or {}
     self.x = def.x
     self.y = def.y
     self.width = def.width
