@@ -396,7 +396,7 @@ function Realm:onHitLanded(hit)
     Lens.shake(IMPACT_SHAKE_DURATION, IMPACT_SHAKE_INTENSITY, IMPACT_SHAKE_SPEED)
 end
 
----Advance camera follow, entities, physics, and warp handling.
+---Advance world tweens, camera follow, entities, physics, and warp handling.
 ---During hitstop only the camera shake advances, so the frame of impact holds on screen.
 ---@param dt number Delta time in seconds
 ---@return nil
@@ -406,6 +406,8 @@ function Realm:update(dt)
         Lens.update(dt)
         return
     end
+
+    GWorldFlux:update(dt) -- before caching mapQuery: a tween callback may load another map
 
     local mapQuery = self.mapQuery
 
@@ -515,9 +517,12 @@ function Realm:draw()
     Lens.detach()
 end
 
----Destroy all map-scoped entities (walls, warps, souls, husks, projectiles) and reset map references.
+---Destroy all map-scoped entities (walls, warps, souls, husks, projectiles), drop world tweens, and reset
+---map references.
 ---@return nil
 function Realm:destroyAll()
+    -- swap rather than drain: a tween callback may load a map while the old group is still iterating
+    GWorldFlux = Flux.group()
     self.physics:clearTemporaryIgnores()
     self.weather = nil
     self.hanok:detach()

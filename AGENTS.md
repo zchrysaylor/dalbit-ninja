@@ -18,6 +18,7 @@ See [AGENT_TESTING.md](AGENT_TESTING.md) for a runnable stdin probe, screenshot 
 - `GStateStack` draws all stacked states bottom-to-top while only the top updates (`PlayState:draw()` still runs underneath `MenuState` and `EditorState`).
 - Prefer adding a declarative scantling (`scantlings/`) over subclassing a `Vessel`.
 - Reserve `Herald` (`src/engine/events.lua`) for decoupled cross-system broadcasts; use direct callbacks for owned UI (`MenuView`).
+- Tween gameplay with `GWorldFlux:to` (frozen by pause, transitions, and hitstop; dropped on map load) and UI with `GUiFlux:to`.
 - Extend `GTheme.colors` with semantic Apollo-palette keys rather than reusing unrelated theme entries (like slider colors for HUDs).
 - For runtime or game-loaded asset changes, run the matching `love . --scenario <name>` and inspect screenshots in `dev/out/<scenario>/`; skip launching LÖVE for drafts or unloaded files.
 - Author art through the Aseprite MCP using `art/apollo.gpl` (OKLab perceptual mapping when recoloring).

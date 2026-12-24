@@ -435,6 +435,11 @@ for _, path in ipairs(srcFiles) do
             fail(path, i, "Define props via huskFactory.define() instead of calling Husk.new() directly")
         end
 
+        -- 4e1c. Nothing ticks Flux's default group, so tweens must pick a clock
+        if code:match("%f[%w_]Flux[%.:]to%s*%(") then
+            fail(path, i, "Use GWorldFlux:to() (gameplay) or GUiFlux:to() (menus, transitions) instead of Flux.to()")
+        end
+
         -- 4e2. UI modules must use GTheme.colors rather than hardcoded non-white RGB tuples (and must not alias love.graphics)
         if path:match("^src/ui/") then
             if code:match("=%s*love%.graphics%s*$") then

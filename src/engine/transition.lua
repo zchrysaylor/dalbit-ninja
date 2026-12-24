@@ -18,10 +18,10 @@ function transition.fade(duration, onMidpointFn, onCompleteFn)
     end
     transition.isActive = true
 
-    Flux.to(transition, duration, { alpha = 1 }):ease("quadin"):oncomplete(function()
+    GUiFlux:to(transition, duration, { alpha = 1 }):ease("quadin"):oncomplete(function()
         onMidpointFn()
 
-        Flux.to(transition, duration, { alpha = 0 }):ease("quadout"):oncomplete(function()
+        GUiFlux:to(transition, duration, { alpha = 0 }):ease("quadout"):oncomplete(function()
             transition.isActive = false
             if onCompleteFn then
                 onCompleteFn()

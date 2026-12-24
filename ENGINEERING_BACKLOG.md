@@ -31,7 +31,7 @@ A living checklist of engine, application, and authoring-tool work to complete b
 - **Why it matters:** Multi-elevation rooms and frequent editor↔playtest iteration will constantly trip over these until fixed.
 - **Initial approach:** Check `Height.vesselsOverlapZ` (or `apex` tolerance) in `WarpSpawner.check()`, plumb `destApex` through `mapTransitions.lua` / `PlayState` / `Realm:loadMap`, clear all transient input/combat fields inside `Player:resetForMap()`, and add a dirty-map guard before `loadMap` in dev/editor sessions (prompting Save / Discard / Cancel).
 
-### [ ] 1.4 Pause Clock Separation (`Flux` Tweens)
+### [x] 1.4 Pause Clock Separation (`Flux` Tweens)
 - **What it is:** `Flux.update(dt)` runs unconditionally at the top of `love.update(dt)` in [main.lua](main.lua), even while `MenuState` or `EditorState` is pushed on top of `PlayState`.
 - **Why it matters:** Any world/combat/cutscene tween running through global `Flux` keeps advancing while the game is paused, causing desynced timers or animations when resuming.
 - **Initial approach:** Split tweens into two `Flux.group()` instances: `GWorldFlux` (ticked only inside `PlayState:update(dt)` and frozen during hitstop/pause) and `GUiFlux` (ticked in `main.lua` for menu/transition animations).

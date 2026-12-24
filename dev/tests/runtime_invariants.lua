@@ -64,6 +64,39 @@ return function(t)
         t.eq(table.concat(log, ","), "enter:bottom,enter:top,update:top,draw:bottom,draw:top,exit:top")
     end)
 
+    t.test("GWorldFlux freezes with gameplay while GUiFlux keeps advancing", function()
+        local origStack = GStateStack
+        GStateStack = StateStack.new()
+        local play = PlayState.new()
+        GStateStack:push(play)
+
+        local world, ui = { x = 0 }, { x = 0 }
+        GWorldFlux:to(world, 1, { x = 1 }):ease("linear")
+        local uiTween = GUiFlux:to(ui, 1, { x = 1 }):ease("linear")
+        local function step(label, worldX, uiX)
+            love.update(0.1)
+            t.near(world.x, worldX, 1e-4, label .. ": world tween")
+            t.near(ui.x, uiX, 1e-4, label .. ": UI tween")
+        end
+
+        step("gameplay", 0.1, 0.1)
+        play.realm.hitstopTimer = 0.1
+        step("hitstop", 0.1, 0.2)
+        GStateStack:push(MenuState.new())
+        step("menu", 0.1, 0.3)
+        GStateStack:pop()
+        Transition.isActive = true
+        step("transition", 0.1, 0.4)
+        Transition.isActive = false
+        step("resumed", 0.2, 0.5)
+        play.realm:loadMap("map-start")
+        step("map load drops world tweens", 0.2, 0.6)
+
+        uiTween:stop()
+        GStateStack:pop()
+        GStateStack = origStack
+    end)
+
     t.test("virtual input seams are inactive during normal startup", function()
         t.eq(Input.isActionDown(Input.ACTION.INTERACT, Input.CONTEXT.GAMEPLAY), false)
         t.eq(Input.isActionDown(Input.ACTION.PRIMARY_ATTACK, Input.CONTEXT.GAMEPLAY), false)

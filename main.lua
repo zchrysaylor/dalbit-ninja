@@ -104,11 +104,11 @@ function love.textinput(text)
     Input:textInput(text)
 end
 
----Advance active tweens and the top game state.
+---Advance UI tweens and the top game state.
 ---@param dt number
 ---@return nil
 function love.update(dt)
-    Flux.update(dt)
+    GUiFlux:update(dt)
     GStateStack:update(dt)
 end
 

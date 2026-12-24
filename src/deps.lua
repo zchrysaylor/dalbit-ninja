@@ -9,6 +9,10 @@ Anim8 = require("lib.anim8.anim8")
 -- tween library
 -- https://github.com/rxi/flux
 Flux = require("lib.flux.flux")
+-- gameplay tweens: ticked by Realm:update, frozen by menus, the editor, transitions, and hitstop
+GWorldFlux = Flux.group()
+-- menu and transition tweens: ticked every frame in love.update
+GUiFlux = Flux.group()
 
 require("src.constants")
 Util = require("src.util")
