@@ -48,7 +48,7 @@ end
 ---@return boolean
 function NpcChaseState:isTouchingTarget()
     local npc, target = self.npc, self.npc.ai.chaseTarget
-    if not target then
+    if not target or math.abs((npc.elevation or 0) - (target.elevation or 0)) > STEP_UP then
         return false
     end
     local contact = (npc.colliderWidth + target.colliderWidth) / 2 + TARGET_CONTACT_GAP

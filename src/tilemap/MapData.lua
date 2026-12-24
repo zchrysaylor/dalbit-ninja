@@ -256,7 +256,7 @@ end
 local function copySpawnRecords(list, registry)
     return copyRecordList(list, function(record)
         local copy = Util.shallowCopy(record)
-        local scantling = registry and registry[record.id]
+        local scantling = registry and rawget(registry, record.id)
         copy.props = copyProps(record.props, scantling and scantling.props)
         return copy
     end)
@@ -690,13 +690,15 @@ end
 ---@return nil
 function MapData:addSpawn(kind, spec)
     local list = self.spawns[kind]
+    local registry = kind == "husks" and HuskRegistry or SoulRegistry
+    local scantling = registry and rawget(registry, spec.id)
     list[#list + 1] = {
         id = spec.id,
         uid = spec.uid or self:nextUid(kind == "husks" and "husk" or "soul"),
         x = spec.x,
         y = spec.y,
         apex = spec.apex or 0,
-        props = Util.deepCopy(spec.props),
+        props = copyProps(spec.props, scantling and scantling.props),
     }
 end
 

@@ -39,9 +39,11 @@ function WarpSpawner.check(player, warps)
     for _, warp in ipairs(warps) do
         if warp:hasTag("warp") and Collision.isColliding(player.collider, warp) then
             local data = warp:getUserData()
-            local warpZ = Height.toPixels(data.apex)
-            if Height.rangesOverlap(minZ, maxZ, warpZ, warpZ + WARP_Z_HEIGHT) then
-                return MapTransitions[data.id]
+            if data and data.id then
+                local warpZ = Height.toPixels(data.apex)
+                if Height.rangesOverlap(minZ, maxZ, warpZ, warpZ + WARP_Z_HEIGHT) then
+                    return MapTransitions[data.id]
+                end
             end
         end
     end

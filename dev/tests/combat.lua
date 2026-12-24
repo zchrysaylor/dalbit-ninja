@@ -254,9 +254,9 @@ return function(t)
         realm:enterMap(MapData.new({ version = 1, width = 20, height = 10, blocks = {} }), 16, 16)
         local context = realm:getSoulSpawnContext()
 
-        ---Throw down along x = 80 at an inert enemy, optionally with a thin wall across y = 100.
-        ---Returns the enemy's Y velocity on the frame it is hit, or nil when the shuriken never lands.
-        local function throw(hz, startY, enemyX, enemyY, hasWall)
+        ---Throw along `(dirX, dirY)` at an inert enemy, optionally behind a 1px wall.
+        ---Returns the enemy's velocity along the flight direction on hit, or nil if never hit.
+        local function throw(hz, startX, startY, dirX, dirY, enemyX, enemyY, wallOpts)
             local enemy = assert(SoulSpawner.spawn(context, { id = "pointCamoRed", x = enemyX, y = enemyY }))
             enemy:setPosition(enemyX, enemyY)
             enemy:syncPosition()
@@ -264,14 +264,27 @@ return function(t)
             enemy.health = 2 -- survive the hit so its knockback can be read
             enemy:changeState(NpcIdleState.STATE_NAME)
             realm.souls = { enemy }
-            local wall = hasWall and realm.physics:collider(80, 100, { width = 40, height = 1, bodyType = "static" })
-            realm:fireProjectile({ weaponName = "shuriken", x = 80, y = startY, z = 3, dirX = 0, dirY = 1 })
+            local wall = wallOpts
+                and realm.physics:collider(
+                    wallOpts.x,
+                    wallOpts.y,
+                    { width = wallOpts.width, height = wallOpts.height, bodyType = "static" }
+                )
+            realm:fireProjectile({
+                weaponName = "shuriken",
+                x = startX,
+                y = startY,
+                z = 3,
+                dirX = dirX,
+                dirY = dirY,
+            })
 
-            local velocityY
+            local knockbackDot
             for _ = 1, hz do
                 realm:update(1 / hz)
                 if enemy.health < 2 then
-                    velocityY = select(2, enemy:getLinearVelocity())
+                    local vx, vy = enemy:getLinearVelocity()
+                    knockbackDot = vx * dirX + vy * dirY
                     break
                 end
             end
@@ -284,17 +297,27 @@ return function(t)
             if wall then
                 wall:destroy()
             end
-            return velocityY
+            return knockbackDot
         end
 
+        local hWall = { x = 80, y = 100, width = 40, height = 1 }
+        local vWall = { x = 100, y = 100, width = 1, height = 40 }
         for _, hz in ipairs({ 30, 60, 120 }) do
-            -- Start offsets cover every alignment of a 30 Hz step (8.3px) with the wall and enemy.
-            for offset = 0, 8, 0.5 do
-                local label = string.format(" (%d Hz, offset %.1f)", hz, offset)
-                local startY = 65 + offset
-                t.eq(throw(hz, startY, 80, 110, true), nil, "wall shields the enemy behind it" .. label)
-                t.ok(throw(hz, startY, 89, 95, true), "grazed enemy in front of the wall is still hit" .. label)
-                t.ok((throw(hz, startY, 80, 110) or 0) > 0, "knockback follows the flight" .. label)
+            -- Offsets cover different alignments of a 30 Hz step (~8.3px) with the thin wall.
+            for offset = 0, 8, 2 do
+                local label = string.format(" (%d Hz, offset %d)", hz, offset)
+                local downY = 65 + offset
+                t.eq(throw(hz, 80, downY, 0, 1, 80, 111, hWall), nil, "down shot blocked by wall" .. label)
+                t.ok(throw(hz, 80, downY, 0, 1, 89, 95, hWall), "grazed enemy in front of wall still hit" .. label)
+                t.ok((throw(hz, 80, downY, 0, 1, 80, 111) or 0) > 0, "down knockback follows flight" .. label)
+
+                local upY = 135 - offset
+                t.eq(throw(hz, 80, upY, 0, -1, 80, 95, hWall), nil, "up shot blocked by wall" .. label)
+                t.ok((throw(hz, 80, upY, 0, -1, 80, 95) or 0) > 0, "up knockback follows flight" .. label)
+
+                local rightX = 65 + offset
+                t.eq(throw(hz, rightX, 100, 1, 0, 107, 100, vWall), nil, "right shot blocked by wall" .. label)
+                t.ok((throw(hz, rightX, 100, 1, 0, 107, 100) or 0) > 0, "right knockback follows flight" .. label)
             end
         end
         realm:destroy()

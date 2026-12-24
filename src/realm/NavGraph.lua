@@ -515,8 +515,9 @@ end
 ---@param endElev number
 ---@param radius? number Actor half-width in pixels (defaults to a single center ray).
 ---@param blockedNodes? table<integer, any> Node IDs to treat as unwalkable (see `NavPathOpts`).
+---@param maxStep? number Maximum per-cell elevation delta in pixels (defaults to `STEP_UP`).
 ---@return boolean walkable
-function NavGraph:isWalkableLine(startX, startY, startElev, endX, endY, endElev, radius, blockedNodes)
+function NavGraph:isWalkableLine(startX, startY, startElev, endX, endY, endElev, radius, blockedNodes, maxStep)
     if not self:ensureBuilt() then
         return true
     end
@@ -527,11 +528,12 @@ function NavGraph:isWalkableLine(startX, startY, startElev, endX, endY, endElev,
         return false
     end
 
+    local stepLimit = maxStep or STEP_UP
     local dx = endX - startX
     local dy = endY - startY
     local dist = math.sqrt(dx * dx + dy * dy)
     if dist == 0 then
-        return math.abs(startNode.elevation - goalNode.elevation) <= STEP_UP
+        return math.abs(startNode.elevation - goalNode.elevation) <= stepLimit
     end
 
     local minElev, maxElev = math.min(startElev, endElev), math.max(startElev, endElev)
@@ -556,7 +558,7 @@ function NavGraph:isWalkableLine(startX, startY, startElev, endX, endY, endElev,
                     if
                         node.col == col
                         and node.row == row
-                        and math.abs(node.elevation - current.elevation) <= STEP_UP
+                        and math.abs(node.elevation - current.elevation) <= stepLimit
                     then
                         nextNode = node
                         break
@@ -584,7 +586,7 @@ function NavGraph:isWalkableLine(startX, startY, startElev, endX, endY, endElev,
     return isRayWalkable(sideX, sideY) and isRayWalkable(-sideX, -sideY)
 end
 
----Drop waypoints that a straight walk at the same height can skip.
+---Drop waypoints that a straight flat walk at the same height can skip.
 ---@param path NavWaypoint[]
 ---@param startX number
 ---@param startY number
@@ -601,7 +603,7 @@ function NavGraph:pullString(path, startX, startY, startElev, opts)
         local skippable = following
             and wp.elevation == elev
             and following.elevation == elev
-            and self:isWalkableLine(x, y, elev, following.x, following.y, elev, radius, blockedNodes)
+            and self:isWalkableLine(x, y, elev, following.x, following.y, elev, radius, blockedNodes, 0)
         if not skippable then
             pulled[#pulled + 1] = wp
             x, y, elev = wp.x, wp.y, wp.elevation

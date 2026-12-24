@@ -10,7 +10,7 @@ A living checklist of engine, application, and authoring-tool work to complete b
 
 *Lock these down first so authored maps never need painful retrofits.*
 
-### [ ] 1.1 Stable Entity Instance IDs (`uid`) & Per-Instance Props
+### [x] 1.1 Stable Entity Instance IDs (`uid`) & Per-Instance Props
 - **What it is:** Preserving a unique `uid` and an optional per-instance `props` table on map spawns (`husks`, `souls`), stickers, warps, and triggers across `MapData` serialization, `EditorState` placement/editing, and runtime factories (`huskFactory.lua`, `soulFactory.lua`). Currently [MapData.lua](src/tilemap/MapData.lua) (`addSpawn`) strips new placements down to `{ id, x, y, apex }`, and [huskFactory.lua](src/vessel/husk/huskFactory.lua) does not forward `uid` or instance overrides onto spawned entities.
 - **Why it matters:** Every persistent chest, flipped lever, unlocked door, defeated unique enemy, or cutscene reference needs a stable identity that survives map edits, transitions, and save/reloads. Retrofitting IDs onto dozens of hand-built maps later is tedious and error-prone.
 - **Initial approach:** Add optional `uid` (auto-generated on editor placement as `<map>_<kind>_<counter>` or deterministic fallback `<map>.<id>.<x>.<y>`) and `props` table to `SpawnPointSpec` in `MapData.lua`, preserve them through `copySpawnsSection` and `addSpawn`, forward `obj.uid` + `obj.props` onto `Vessel.uid` / `Vessel.instanceProps`, and strip any prop values matching scantling defaults on save so maps stay compact.

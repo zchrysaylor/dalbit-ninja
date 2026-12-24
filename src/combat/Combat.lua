@@ -147,7 +147,8 @@ function Combat:canHit(hitbox, hurtbox)
     end
 
     if hitbox.requiresLineOfSight then
-        local sightZ = math.min(Height.getWorldZ(attacker), Height.getWorldZ(target)) + SIGHT_HEIGHT_OFFSET
+        local sightZ = attacker.getSightZ and attacker:getSightZ()
+            or (math.min(Height.getWorldZ(attacker), Height.getWorldZ(target)) + SIGHT_HEIGHT_OFFSET)
         if not self:hasLineOfSight(attacker.collider.body, target.collider.body, sightZ) then
             return false
         end

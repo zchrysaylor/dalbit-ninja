@@ -116,11 +116,17 @@ function Projectile:getHitDirection()
     return self.dirX, self.dirY
 end
 
+---Return the projectile's flight height for `Combat` line-of-sight checks so cover blocks hits at flight height.
+---@return number
+function Projectile:getSightZ()
+    return Height.getWorldZ(self)
+end
+
 ---Advance projectile animation, lifetime, and spin rotation.
 ---@param dt number Delta time in seconds.
 ---@return nil
 function Projectile:update(dt)
-    if self:isRemoved() then
+    if self:isRemoved() or self.stopped then
         return
     end
 
@@ -188,6 +194,7 @@ function Projectile:init(def)
         damageSource = def.damageSource,
         ignore = def.owner,
         hitOnce = true,
+        requiresLineOfSight = true,
         onHit = function()
             if self.destroyOnHit then
                 self:markForRemoval()

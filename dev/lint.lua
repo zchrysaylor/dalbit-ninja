@@ -436,8 +436,13 @@ for _, path in ipairs(srcFiles) do
         end
 
         -- 4e1c. Nothing ticks Flux's default group, so tweens must pick a clock
-        if code:match("%f[%w_]Flux[%.:]to%s*%(") then
-            fail(path, i, "Use GWorldFlux:to() (gameplay) or GUiFlux:to() (menus, transitions) instead of Flux.to()")
+        local fluxMethod = code:match("%f[%w_]Flux[%.:](%w+)%s*%(")
+        if fluxMethod == "to" or fluxMethod == "update" or fluxMethod == "remove" then
+            fail(
+                path,
+                i,
+                "Use GWorldFlux (gameplay) or GUiFlux (menus, transitions) instead of Flux." .. fluxMethod .. "()"
+            )
         end
 
         -- 4e2. UI modules must use GTheme.colors rather than hardcoded non-white RGB tuples (and must not alias love.graphics)
@@ -544,6 +549,18 @@ for _, path in ipairs(srcFiles) do
 
     -- 4j. Enforce collider tag vs metadata tag separation
     checkTagSeparation(path, lines)
+end
+
+-- Check main.lua against dead default Flux usage too.
+for i, rawLine in ipairs(splitLines(assert(readFile("main.lua")))) do
+    local fluxMethod = stripComment(rawLine):match("%f[%w_]Flux[%.:](%w+)%s*%(")
+    if fluxMethod == "to" or fluxMethod == "update" or fluxMethod == "remove" then
+        fail(
+            "main.lua",
+            i,
+            "Use GWorldFlux (gameplay) or GUiFlux (menus, transitions) instead of Flux." .. fluxMethod .. "()"
+        )
+    end
 end
 
 -- 4b. Keep static require("...") calls at the top of dev/ modules too (before function definitions),

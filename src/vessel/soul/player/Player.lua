@@ -226,6 +226,7 @@ function Player:resetForMap(x, y, elevation)
     self.aim = nil
     self.comboCount = 0
     self.stunTimer = 0
+    self.flashTimer = 0
     self.damagedTimer = 0
     self.damagedFlashTimer = 0
     self.damagedFlashVisible = true

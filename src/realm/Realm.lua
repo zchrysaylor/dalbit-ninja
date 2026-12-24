@@ -132,12 +132,13 @@ function Realm:collectPlatforms()
         local isTangible = husk:blocksSouls()
         if isTangible and husk.platform then
             local p = husk.platform
+            local hx, hy = husk:getPosition()
             local elev = husk.elevation or 0
             platforms[#platforms + 1] = {
-                left = husk.x - p.width / 2,
-                right = husk.x + p.width / 2,
-                top = husk.y - p.height / 2,
-                bottom = husk.y + p.height / 2,
+                left = hx - p.width / 2,
+                right = hx + p.width / 2,
+                top = hy - p.height / 2,
+                bottom = hy + p.height / 2,
                 elevation = elev,
                 underside = elev - p.thickness,
                 thickness = p.thickness,
@@ -146,13 +147,14 @@ function Realm:collectPlatforms()
                 owner = husk,
             }
         elseif isTangible and husk.walkableTop and husk.colliderWidth > 0 and husk.colliderHeight > 0 then
+            local hx, hy = husk:getPosition()
             local baseElev = husk.elevation or 0
             local zHeight = husk.zHeight or 0
             platforms[#platforms + 1] = {
-                left = husk.x - husk.colliderWidth / 2,
-                right = husk.x + husk.colliderWidth / 2,
-                top = husk.y - husk.colliderHeight / 2,
-                bottom = husk.y + husk.colliderHeight / 2,
+                left = hx - husk.colliderWidth / 2,
+                right = hx + husk.colliderWidth / 2,
+                top = hy - husk.colliderHeight / 2,
+                bottom = hy + husk.colliderHeight / 2,
                 elevation = baseElev + zHeight,
                 underside = baseElev,
                 thickness = zHeight,
@@ -166,29 +168,53 @@ function Realm:collectPlatforms()
     return platforms
 end
 
----Return whether two platform lists describe the same decks in the same places.
----@param a PlatformRecord[]
----@param b PlatformRecord[]
+---Return whether live platform/walkableTop Husks differ from `platforms` (zero-allocation per-tick check).
+---@param platforms PlatformRecord[]
 ---@return boolean
-local function samePlatforms(a, b)
-    if #a ~= #b then
-        return false
-    end
-    for i = 1, #a do
-        local p, q = a[i], b[i]
-        if
-            p.owner ~= q.owner
-            or p.left ~= q.left
-            or p.right ~= q.right
-            or p.top ~= q.top
-            or p.bottom ~= q.bottom
-            or p.elevation ~= q.elevation
-            or p.underside ~= q.underside
-        then
-            return false
+function Realm:platformsChanged(platforms)
+    local index = 0
+    for i = 1, #self.husks do
+        local husk = self.husks[i]
+        local isTangible = husk:blocksSouls()
+        if isTangible and husk.platform then
+            index = index + 1
+            local p = platforms[index]
+            local def = husk.platform
+            local hx, hy = husk:getPosition()
+            local elev = husk.elevation or 0
+            if
+                not p
+                or p.owner ~= husk
+                or p.left ~= hx - def.width / 2
+                or p.right ~= hx + def.width / 2
+                or p.top ~= hy - def.height / 2
+                or p.bottom ~= hy + def.height / 2
+                or p.elevation ~= elev
+                or p.underside ~= elev - def.thickness
+            then
+                return true
+            end
+        elseif isTangible and husk.walkableTop and husk.colliderWidth > 0 and husk.colliderHeight > 0 then
+            index = index + 1
+            local p = platforms[index]
+            local hx, hy = husk:getPosition()
+            local baseElev = husk.elevation or 0
+            local zHeight = husk.zHeight or 0
+            if
+                not p
+                or p.owner ~= husk
+                or p.left ~= hx - husk.colliderWidth / 2
+                or p.right ~= hx + husk.colliderWidth / 2
+                or p.top ~= hy - husk.colliderHeight / 2
+                or p.bottom ~= hy + husk.colliderHeight / 2
+                or p.elevation ~= baseElev + zHeight
+                or p.underside ~= baseElev
+            then
+                return true
+            end
         end
     end
-    return true
+    return index ~= #platforms
 end
 
 ---Return true when `husk` has a live dynamic (pushable) Box2D body.
@@ -255,8 +281,8 @@ end
 function Realm:refreshHuskGeometry()
     if self.mapQuery then
         local navChanged = self.navGraph:trackObstacles()
-        local decks = self:collectPlatforms()
-        if not samePlatforms(decks, self.mapQuery:getPlatforms()) then
+        if self:platformsChanged(self.mapQuery:getPlatforms()) then
+            local decks = self:collectPlatforms()
             self.mapQuery:setPlatforms(decks)
             self.tileRenderer:rebuildSurfaceMask(decks)
             refreshFooting(self)
@@ -384,6 +410,9 @@ function Realm:flushRemovedHusks()
     for i = #self.husks, 1, -1 do
         local husk = self.husks[i]
         if husk.pendingRemoval then
+            if self.navGraph and self.navGraph.obstacles then
+                self.navGraph.obstacles[husk] = nil
+            end
             husk:destroy()
             table.remove(self.husks, i)
         end

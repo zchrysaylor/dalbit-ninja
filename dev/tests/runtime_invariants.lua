@@ -66,35 +66,48 @@ return function(t)
 
     t.test("GWorldFlux freezes with gameplay while GUiFlux keeps advancing", function()
         local origStack = GStateStack
-        GStateStack = StateStack.new()
-        local play = PlayState.new()
-        GStateStack:push(play)
+        local origTransitionActive = Transition.isActive
+        local uiTween = nil
+        local ok, err = xpcall(function()
+            GStateStack = StateStack.new()
+            local play = PlayState.new()
+            GStateStack:push(play)
 
-        local world, ui = { x = 0 }, { x = 0 }
-        GWorldFlux:to(world, 1, { x = 1 }):ease("linear")
-        local uiTween = GUiFlux:to(ui, 1, { x = 1 }):ease("linear")
-        local function step(label, worldX, uiX)
-            love.update(0.1)
-            t.near(world.x, worldX, 1e-4, label .. ": world tween")
-            t.near(ui.x, uiX, 1e-4, label .. ": UI tween")
+            local dt = 0.025
+            local world, ui = { x = 0 }, { x = 0 }
+            GWorldFlux:to(world, 1, { x = 1 }):ease("linear")
+            uiTween = GUiFlux:to(ui, 1, { x = 1 }):ease("linear")
+            local function step(label, worldX, uiX)
+                love.update(dt)
+                t.near(world.x, worldX, 1e-4, label .. ": world tween")
+                t.near(ui.x, uiX, 1e-4, label .. ": UI tween")
+            end
+
+            step("gameplay", dt, dt)
+            play.realm.hitstopTimer = dt
+            step("hitstop", dt, 2 * dt)
+            GStateStack:push(MenuState.new())
+            step("menu", dt, 3 * dt)
+            GStateStack:pop()
+            Transition.isActive = true
+            step("transition", dt, 4 * dt)
+            Transition.isActive = false
+            step("resumed", 2 * dt, 5 * dt)
+            play.realm:loadMap("map-start")
+            step("map load drops world tweens", 2 * dt, 6 * dt)
+        end, debug.traceback)
+
+        if uiTween then
+            uiTween:stop()
         end
-
-        step("gameplay", 0.1, 0.1)
-        play.realm.hitstopTimer = 0.1
-        step("hitstop", 0.1, 0.2)
-        GStateStack:push(MenuState.new())
-        step("menu", 0.1, 0.3)
-        GStateStack:pop()
-        Transition.isActive = true
-        step("transition", 0.1, 0.4)
-        Transition.isActive = false
-        step("resumed", 0.2, 0.5)
-        play.realm:loadMap("map-start")
-        step("map load drops world tweens", 0.2, 0.6)
-
-        uiTween:stop()
-        GStateStack:pop()
+        Transition.isActive = origTransitionActive
+        while GStateStack and GStateStack:peek() do
+            GStateStack:pop()
+        end
         GStateStack = origStack
+        if not ok then
+            error(err, 0)
+        end
     end)
 
     t.test("virtual input seams are inactive during normal startup", function()

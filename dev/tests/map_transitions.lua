@@ -5,16 +5,22 @@ return function(t)
     ---Run `fn` with a `PlayState` on `map-start` and fades that reach their midpoint immediately.
     ---@param fn fun(realm: Realm)
     local function withPlayState(fn)
-        local stack, fade = GStateStack, Transition.fade
-        GStateStack = StateStack.new()
-        Transition.fade = function(_, onMidpointFn)
-            onMidpointFn()
+        local stack, fade, devMode = GStateStack, Transition.fade, DEV_MODE
+        local play = nil
+        local ok, err = pcall(function()
+            DEV_MODE = true
+            GStateStack = StateStack.new()
+            Transition.fade = function(_, onMidpointFn)
+                onMidpointFn()
+            end
+            play = PlayState.new()
+            GStateStack:push(play)
+            fn(play.realm)
+        end)
+        if play then
+            play:exitState()
         end
-        local play = PlayState.new()
-        GStateStack:push(play)
-        local ok, err = pcall(fn, play.realm)
-        play:exitState()
-        GStateStack, Transition.fade = stack, fade
+        GStateStack, Transition.fade, DEV_MODE = stack, fade, devMode
         if not ok then
             error(err, 0)
         end
@@ -76,8 +82,12 @@ return function(t)
             player:pressWeaponSlot(Input.ACTION.SECONDARY_ATTACK)
             player:setImpulse(5, 6)
             player.comboCount = 3
+            player.damagedFlashTimer = 0.05
             player.damagedFlashVisible = false
-            t.ok(player.bufferedAction and player.aim and player.stunTimer > 0, "transient state is set up")
+            t.ok(
+                player.bufferedAction and player.aim and player.stunTimer > 0 and player.flashTimer > 0,
+                "transient state is set up"
+            )
 
             player:resetForMap(88, 100, 0)
             t.eq(player.bufferedAction, nil, "bufferedAction")
@@ -88,6 +98,7 @@ return function(t)
                 "impulseY",
                 "comboCount",
                 "stunTimer",
+                "flashTimer",
                 "damagedTimer",
                 "damagedFlashTimer",
             }) do

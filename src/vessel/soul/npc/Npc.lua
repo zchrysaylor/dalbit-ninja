@@ -348,6 +348,7 @@ function Npc:findNavPath(goalX, goalY, goalElev, opts)
     if not self.navGraph then
         return nil, nil
     end
+    self:syncNavRevision()
     local x, y = self:getPosition()
     return self.navGraph:findPath(x, y, self.elevation or 0, goalX, goalY, goalElev or 0, {
         maxCost = opts and opts.maxCost,
@@ -448,6 +449,7 @@ function Npc:canReachTargetElevation(target, allowPartial)
 
         ai.lastReachable = false
         ai.navPath = nil
+        ai.navPartial = nil
         ai.navIndex = 1
         ai.navTimer = 0
         return false
