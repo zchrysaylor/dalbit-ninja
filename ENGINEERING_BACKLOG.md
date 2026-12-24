@@ -22,7 +22,7 @@ A living checklist of engine, application, and authoring-tool work to complete b
 - **Why it matters:** Projectile combat should behave identically regardless of monitor refresh rate or frame dips, and cover should reliably block throws.
 - **Initial approach:** No full fixed-timestep rewrite needed to fix these: (1) add a swept raycast/segment check from `(prevX, prevY)` to `(x, y)` against static cover *before* `Combat:resolve()` (stopping the projectile at the first hit), (2) pass explicit flight direction `(dirX, dirY)` on projectile `DamageHit`s so `Soul:applyKnockback` pushes along travel direction rather than from post-step position, and (3) clamp `dt` in [main.lua](main.lua) (e.g. `math.min(dt, 1 / 30)`). Add a multi-Hz scenario check (`30`/`60`/`120` Hz) to lock it down.
 
-### [ ] 1.3 Map Transition, Warp Elevation & State-Reset Hygiene
+### [x] 1.3 Map Transition, Warp Elevation & State-Reset Hygiene
 - **What it is:** Four small transition bugs across [WarpSpawner.lua](src/realm/spawners/WarpSpawner.lua), [PlayState.lua](src/state/game/PlayState.lua), [Player.lua](src/vessel/soul/player/Player.lua), and [Realm.lua](src/realm/Realm.lua):
   1. `WarpSpawner.check()` never checks vertical/elevation overlap (`apex`), so ground warps can trigger from overhead bridges or ledges.
   2. `PlayState` calls `loadMap(warp.mapName, warp.destX, warp.destY)` without forwarding `warp.destApex`, forcing destination height to `0`.

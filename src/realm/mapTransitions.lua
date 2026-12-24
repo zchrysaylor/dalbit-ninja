@@ -1,4 +1,4 @@
----@alias WarpDestination {mapName: string, destX: number, destY: number}
+---@alias WarpDestination {mapName: string, destX: number, destY: number, destApex?: integer}
 
 -- Map transition lookup: trigger name -> map to load with player spawnpoint
 ---@type table<string, WarpDestination>

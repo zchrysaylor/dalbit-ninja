@@ -203,7 +203,7 @@ function Player:postPhysicsUpdate(dt)
     self.wasAirborne = self.isAirborne
 end
 
----Reset position, height, velocity, and movement pose when entering a map.
+---Reset position, height, velocity, pose, and transient input/combat state when entering a map.
 ---@param x number
 ---@param y number
 ---@param elevation number Supporting surface height in pixels.
@@ -221,6 +221,14 @@ function Player:resetForMap(x, y, elevation)
     self.supportPlatform = nil
     self.drawOffsetY = 0
     self:setLinearVelocity(0, 0)
+    self:setImpulse(0, 0)
+    self.bufferedAction = nil
+    self.aim = nil
+    self.comboCount = 0
+    self.stunTimer = 0
+    self.damagedTimer = 0
+    self.damagedFlashTimer = 0
+    self.damagedFlashVisible = true
     self:playPose("idle")
     self:changeState(PlayerIdleState.STATE_NAME)
 end

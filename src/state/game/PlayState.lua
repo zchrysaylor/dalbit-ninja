@@ -19,8 +19,10 @@ function PlayState:enterState(opts)
     self.heraldGroup = Herald.muster()
 
     self.heraldGroup:hearken(Events.REALM_WARP_TRIGGERED, function(warp)
-        Transition.fade(FADE_RATE, function()
-            self.realm:loadMap(warp.mapName, warp.destX, warp.destY)
+        UnsavedMapState.guard(self.realm, function()
+            Transition.fade(FADE_RATE, function()
+                self.realm:loadMap(warp.mapName, warp.destX, warp.destY, warp.destApex)
+            end)
         end)
     end)
 end

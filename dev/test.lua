@@ -19,6 +19,7 @@ local SUITES = {
     "hanok",
     "tagging",
     "instance_props",
+    "map_transitions",
 }
 
 local function formatVal(v)

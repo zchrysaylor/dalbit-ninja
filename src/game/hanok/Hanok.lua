@@ -17,7 +17,7 @@ local FADE_INTERIOR = 0.18
 ---@field door number
 ---@field waypoint? table
 ---@field boarding? table Last set of doors used to leave the hanok
----@field crossed? boolean Wait for a held walk direction to release after passing through a doorway
+---@field crossed? boolean Wait for a held walk direction to release after using a doorway
 ---@field snacks? integer
 local Hanok = {}
 Hanok.__index = Hanok
@@ -134,6 +134,7 @@ function Hanok:populate(realm)
 end
 
 ---Transition through a Hanok doorway or exterior exit with a fade.
+---Boarding from a map with unsaved editor edits prompts first.
 ---@param realm Realm
 ---@param destination table
 ---@return nil
@@ -142,6 +143,19 @@ function Hanok:go(realm, destination)
     if Transition.isActive or outside and self.flight:inTransit() then
         return
     end
+    -- Cancelling the prompt leaves the player in the doorway, so wait for the walk key to release.
+    self.crossed = true
+    UnsavedMapState.guard(realm, function()
+        self:cross(realm, destination, outside)
+    end)
+end
+
+---Fade to `destination` and place the player there.
+---@param realm Realm
+---@param destination table
+---@param outside boolean Whether the destination is the landing site outdoors.
+---@return nil
+function Hanok:cross(realm, destination, outside)
     if outside then
         local area = self.area
         self.waypoint = nil

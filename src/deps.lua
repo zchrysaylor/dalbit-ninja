@@ -93,6 +93,7 @@ StateMachine = require("src.state.StateMachine")
 StartState = require("src.state.game.StartState")
 PlayState = require("src.state.game.PlayState")
 MenuState = require("src.state.game.MenuState")
+UnsavedMapState = require("src.state.game.UnsavedMapState")
 EditorState = require("src.state.game.EditorState")
 HanokState = require("src.state.game.HanokState")
 

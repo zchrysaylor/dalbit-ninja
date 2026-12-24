@@ -14,6 +14,7 @@ local Hanok = require("src.game.hanok.Hanok")
 ---@field walls collider[] Static wall/barrier colliders for the current map.
 ---@field blockColliders collider[] Static z-ranged block colliders compiled from `self.mapData`.
 ---@field warps collider[] Warp-trigger colliders for the current map.
+---@field touchedWarp WarpDestination? Destination of the warp already triggered; cleared once the player leaves it.
 ---@field souls Soul[] Souls spawned from the current map's soul layer.
 ---@field husks Husk[] Husks spawned from the current map's husk layer.
 ---@field projectiles Projectile[] Active projectiles in the current realm.
@@ -375,12 +376,18 @@ function Realm:flushRemovedProjectiles()
     end
 end
 
----Check all warp colliders and trigger a map transition event when needed.
+---Trigger a map transition event when the player enters a warp.
+---Staying on the warp (e.g. after cancelling the unsaved-map prompt) does not trigger it again.
 ---@return nil
 function Realm:checkWarps()
-    local triggeredWarp = WarpSpawner.check(self.player.collider, self.warps)
-    if triggeredWarp then
-        Herald.decree(Events.REALM_WARP_TRIGGERED, triggeredWarp)
+    local warp = WarpSpawner.check(self.player, self.warps)
+    if warp == self.touchedWarp then
+        return
+    end
+
+    self.touchedWarp = warp
+    if warp then
+        Herald.decree(Events.REALM_WARP_TRIGGERED, warp)
     end
 end
 
@@ -535,6 +542,7 @@ function Realm:destroyAll()
 
     WarpSpawner.destroyAll(self.warps)
     self.warps = {}
+    self.touchedWarp = nil
 
     SoulSpawner.destroyAll(self.souls)
     self.souls = {}
