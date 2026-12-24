@@ -86,7 +86,7 @@ end
 
 local function add(realm, scantling, point)
     local husk = scantling.spawn({ physics = realm.physics }, point)
-    table.insert(realm.husks, husk)
+    realm:addHusk(husk)
     return husk
 end
 
@@ -99,7 +99,7 @@ function Hanok:disguise(realm, index)
     local pads = self.area.pads
     flight.skin = index
     if pads and not flight.shells[index] then
-        realm:addHusk(fittings.model(index).spawn({ physics = realm.physics }, pads[index]))
+        add(realm, fittings.model(index), pads[index])
     end
     flight.shells[index] = true
 end
@@ -128,7 +128,10 @@ function Hanok:populate(realm)
             add(realm, fittings.model(index), pad)
         end
     end
-    self.stations = fittings.install({ physics = realm.physics }, area, realm.husks, self.area.points)
+    self.stations = fittings.install({ physics = realm.physics }, area, nil, self.area.points)
+    for _, station in ipairs(self.stations) do
+        realm:addHusk(station.husk)
+    end
     self:sync()
 end
 

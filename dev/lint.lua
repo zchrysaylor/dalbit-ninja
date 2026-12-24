@@ -80,6 +80,17 @@ local function checkDefaultFlux(path, lineNum, code)
     end
 end
 
+---Runtime Husks must register via Realm:addHusk() so support, platforms, and NavGraph stay in sync.
+local function checkDirectHuskInsert(path, lineNum, code)
+    if path == "src/realm/Realm.lua" or path == "dev/lint.lua" then
+        return
+    end
+    local target = code:match("table%.insert%s*%(%s*([^,]+)%s*,")
+    if target and target:match("%.husks%s*$") and not target:match("%.spawns%.husks%s*$") then
+        fail(path, lineNum, "Register runtime Husks via realm:addHusk() instead of table.insert(realm.husks, ...)")
+    end
+end
+
 -- 1. Collect target Lua files
 local srcFiles = listLuaFiles("find src -type f -name '*.lua'")
 local devFiles = listLuaFiles("find dev -type f -name '*.lua' -not -path 'dev/scenarios/scratch/*'")
@@ -450,6 +461,9 @@ for _, path in ipairs(srcFiles) do
         -- 4e1c. Tweens must not use Flux's default group
         checkDefaultFlux(path, i, code)
 
+        -- 4e1d. Runtime Husks must register via Realm:addHusk()
+        checkDirectHuskInsert(path, i, code)
+
         -- 4e2. UI modules must use GTheme.colors rather than hardcoded non-white RGB tuples (and must not alias love.graphics)
         if path:match("^src/ui/") then
             if code:match("=%s*love%.graphics%s*$") then
@@ -572,6 +586,7 @@ for _, path in ipairs(devFiles) do
         if seenFunction and code:match("%f[%w_]require%s*%(%s*\"[^\"]+\"%s*%)") then
             fail(path, i, "Move require() calls to the top of the file (before function definitions)")
         end
+        checkDirectHuskInsert(path, i, code)
         if
             code:match("^%s*local%s+function%s+")
             or code:match("^%s*function%s+")

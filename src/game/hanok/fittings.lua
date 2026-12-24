@@ -125,7 +125,7 @@ end
 ---Spawn live or inert instrument stations for `area` and append interaction points when provided.
 ---@param ctx HuskSpawnContext
 ---@param area table
----@param husks Husk[]
+---@param husks? Husk[] Optional array to append spawned station Husks to (e.g. inert previews).
 ---@param points? table[]
 ---@return table[] stations
 function fittings.install(ctx, area, husks, points)
@@ -146,7 +146,9 @@ function fittings.install(ctx, area, husks, points)
             table.insert(points, station)
         end
         husk.animations.current:pause()
-        table.insert(husks, husk)
+        if husks then
+            table.insert(husks, husk)
+        end
         stations[i] = station
     end
     return stations

@@ -16,6 +16,9 @@ import time
 
 ROOT = Path(__file__).resolve().parent.parent
 SCENARIOS = ROOT / "dev/scenarios"
+# Rate-sensitive scenarios also run at 30 Hz during default playtests to guard against low-Hz regressions.
+LOW_HZ_SCENARIOS = ("combat", "navigation")
+LOW_HZ = "30"
 
 
 @dataclass
@@ -43,13 +46,15 @@ def run_process(command: list[str], output: Path, timeout: float) -> int:
             raise
 
 
-def run_one(name: str, options: argparse.Namespace, available: set[str]) -> Result:
+def run_one(name: str, options: argparse.Namespace, available: set[str], hz_override: str | None = None) -> Result:
+    label = f"{name}@{hz_override}hz" if hz_override is not None else name
     if name not in available or not re.fullmatch(r"[a-zA-Z0-9_-]+(?:/[a-zA-Z0-9_-]+)*", name):
-        return Result(name, False, "unknown scenario", f"No scenario at dev/scenarios/{name}.lua")
+        return Result(label, False, "unknown scenario", f"No scenario at dev/scenarios/{name}.lua")
 
+    hz = hz_override if hz_override is not None else options.hz
     command = ["love", ".", "--scenario", name]
-    if options.hz is not None:
-        command.extend(["--hz", options.hz])
+    if hz is not None:
+        command.extend(["--hz", hz])
     if options.sheet:
         command.append("--sheet")
 
@@ -64,7 +69,7 @@ def run_one(name: str, options: argparse.Namespace, available: set[str]) -> Resu
     except subprocess.TimeoutExpired:
         problem = f"timeout after {options.timeout:g}s"
     except OSError as error:
-        return Result(name, False, str(error))
+        return Result(label, False, str(error))
     else:
         problem = f"exit {code}" if code else ""
 
@@ -76,7 +81,7 @@ def run_one(name: str, options: argparse.Namespace, available: set[str]) -> Resu
         passed, total = matches[0]
         if not problem and passed == total and not failed and not error:
             elapsed = time.monotonic() - start
-            return Result(name, True, f"{passed}/{total} checks ({elapsed:.1f}s)")
+            return Result(label, True, f"{passed}/{total} checks ({elapsed:.1f}s)")
         problem = f"{passed}/{total} checks" if passed != total else problem
     elif not problem:
         problem = "missing completion" if not matches else "multiple completions"
@@ -85,7 +90,7 @@ def run_one(name: str, options: argparse.Namespace, available: set[str]) -> Resu
         failed.append(error.group().split("\nLOG ")[0])
     details = "\n".join(failed or text.splitlines()[-12:])
     logs = f"{output.relative_to(ROOT)}  {log.relative_to(ROOT)}"
-    return Result(name, False, problem or "scenario failed", f"{details}\n{logs}".strip())
+    return Result(label, False, problem or "scenario failed", f"{details}\n{logs}".strip())
 
 
 def main() -> int:
@@ -107,11 +112,21 @@ def main() -> int:
     if not names:
         parser.error("no scenarios found in dev/scenarios/")
 
+    extra_low_hz = [name for name in LOW_HZ_SCENARIOS if name in names] if options.hz is None else []
+    labels = names + [f"{name}@{LOW_HZ}hz" for name in extra_low_hz]
+    total_runs = len(labels)
+
     start = time.monotonic()
     failures = []
-    width = max(map(len, names))
+    width = max(map(len, labels))
     with ThreadPoolExecutor(max_workers=options.jobs) as pool:
         for result in pool.map(lambda name: run_one(name, options, available), names):
+            status = "PASS" if result.passed else "FAIL"
+            print(f"{status}  {result.name:<{width}}  {result.summary}", flush=True)
+            if not result.passed:
+                failures.append(result)
+        # Run low-Hz checks in a separate pass so they never race with 60 Hz runs in dev/out/<name>.
+        for result in pool.map(lambda name: run_one(name, options, available, LOW_HZ), extra_low_hz):
             status = "PASS" if result.passed else "FAIL"
             print(f"{status}  {result.name:<{width}}  {result.summary}", flush=True)
             if not result.passed:
@@ -119,9 +134,9 @@ def main() -> int:
 
     for failure in failures:
         print(f"\n--- {failure.name} ---\n{failure.details}")
-    passed = len(names) - len(failures)
+    passed = total_runs - len(failures)
     elapsed = time.monotonic() - start
-    print(f"\nPlaytest: {passed}/{len(names)} passed, {len(failures)} failed ({elapsed:.1f}s)")
+    print(f"\nPlaytest: {passed}/{total_runs} passed, {len(failures)} failed ({elapsed:.1f}s)")
     return 1 if failures else 0
 
 

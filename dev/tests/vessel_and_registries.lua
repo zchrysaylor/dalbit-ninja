@@ -347,4 +347,48 @@ return function(t)
             t.ok(data.width > 0 and data.height > 0, dest.mapName .. " has positive tile dimensions")
         end
     end)
+
+    t.test("all authored maps load, serialize, have unique uids, and reference valid entries", function()
+        local mapCount = 0
+        for _, filename in ipairs(love.filesystem.getDirectoryItems("maps")) do
+            local name = filename:match("^(.+)%.lua$")
+            if name then
+                mapCount = mapCount + 1
+                local map = MapData.load(name)
+                t.ok(map.width > 0 and map.height > 0, name .. " has positive dimensions")
+                t.ok(#map:serialize() > 0, name .. " serializes cleanly")
+
+                local seenUids = {}
+                local function checkUid(record, context)
+                    if record.uid ~= nil then
+                        t.ok(type(record.uid) == "string" and record.uid ~= "", context .. " uid is non-empty string")
+                        t.ok(not seenUids[record.uid], name .. " duplicate uid: " .. tostring(record.uid))
+                        seenUids[record.uid] = true
+                    end
+                end
+
+                for i, sticker in ipairs(map.stickers) do
+                    local ctx = string.format("%s sticker#%d (%s)", name, i, tostring(sticker.sprite))
+                    checkUid(sticker, ctx)
+                    t.ok(TileAtlas.getSticker(sticker.sprite) ~= nil, ctx .. " exists in TileAtlas")
+                end
+                for i, husk in ipairs(map.spawns.husks) do
+                    local ctx = string.format("%s husk#%d (%s)", name, i, tostring(husk.id))
+                    checkUid(husk, ctx)
+                    t.ok(rawget(HuskRegistry, husk.id) ~= nil, ctx .. " exists in HuskRegistry")
+                end
+                for i, soul in ipairs(map.spawns.souls) do
+                    local ctx = string.format("%s soul#%d (%s)", name, i, tostring(soul.id))
+                    checkUid(soul, ctx)
+                    t.ok(rawget(SoulRegistry, soul.id) ~= nil, ctx .. " exists in SoulRegistry")
+                end
+                for i, warp in ipairs(map.spawns.warps) do
+                    local ctx = string.format("%s warp#%d (%s)", name, i, tostring(warp.id))
+                    checkUid(warp, ctx)
+                    t.ok(MapTransitions[warp.id] ~= nil, ctx .. " exists in MapTransitions")
+                end
+            end
+        end
+        t.ok(mapCount > 0, "at least one authored map exists under maps/")
+    end)
 end
