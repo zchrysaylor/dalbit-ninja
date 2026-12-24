@@ -1,5 +1,5 @@
 ---Combat checks: melee against an inert enemy (stun, flash, hitstop, knockback), a buffered
----follow-up swing, a quick Cmd throw with recoil, and Cmd hold-to-aim.
+---follow-up swing, a quick Cmd throw with recoil, Cmd hold-to-aim, and thrown hits with and without cover.
 ---@param s scenario
 return function(s)
     local realm = s.realm()
@@ -84,4 +84,25 @@ return function(s)
     s.release(KEY_SECONDARY_ATTACK)
     s.expect(playerState() == PlayerThrowState.STATE_NAME, "releasing the aim throws")
     s.expect(#realm.projectiles == projectileCount + 2, "the aimed throw spawns a projectile")
+
+    -- thrown hit: knockback follows the flight, and a pot in between blocks the next throw
+    local function throwAtEnemy()
+        s.expect(s.waitUntil(isIdle, 120), "the player is ready to throw")
+        s.place(enemy, player.x, player.y + 60)
+        s.aimAt(enemy)
+        s.tap(KEY_SECONDARY_ATTACK, 2)
+        return s.waitForEvent(Events.REALM_HIT_LANDED, math.ceil(s.hz() * 0.5))
+    end
+
+    enemy.health = 3
+    local thrown = throwAtEnemy()
+    s.expect(thrown and thrown.args[1].damageType == Damage.TYPES.PHYSICAL, "an open throw hits the enemy")
+    local _, thrownVelocityY = enemy:getLinearVelocity()
+    s.expect(thrownVelocityY > 0, string.format("the throw pushes the enemy away (%.0fpx/s)", thrownVelocityY))
+
+    s.expect(s.waitUntil(isIdle, 120), "the player recovers before the covered throw")
+    local pot = s.spawnHusk("pointPottedPlant", { x = player.x, y = player.y })
+    s.place(pot, player.x, player.y + 52)
+    s.expect(not throwAtEnemy(), "a pot shields the enemy behind it")
+    s.screenshot("throw-blocked")
 end

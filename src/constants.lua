@@ -39,6 +39,9 @@ MOUSE_MIDDLE = 3
 -- rate in seconds of the start screen fade duration
 FADE_RATE = 0.6
 
+-- longest simulation step in seconds; slower frames slow the game down instead of taking bigger steps
+MAX_DT = 1 / 30
+
 -- true when running unpacked from the workspace; gates dev-only tools like the live map editor
 DEV_MODE = not love.filesystem.isFused()
 

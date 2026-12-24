@@ -114,12 +114,17 @@ function Npc:nudge(hit)
     local duration = math.max(hit.stunDuration, NUDGE_MIN_DURATION)
     -- capture current height before changeState's exitState zeroes z, so mid-hop re-nudges don't snap
     local startZ = self.z
+    -- Projectiles may already be past this Npc's center, so look back along their path instead.
+    local faceX, faceY = hit.x, hit.y
+    if hit.dirX and hit.dirY then
+        faceX, faceY = self.x - hit.dirX, self.y - hit.dirY
+    end
     self:changeState(NpcHurtState.STATE_NAME, {
         duration = duration,
         hopHeight = NUDGE_HOP_HEIGHT,
         startZ = startZ,
-        faceX = hit.x,
-        faceY = hit.y,
+        faceX = faceX,
+        faceY = faceY,
     })
 end
 

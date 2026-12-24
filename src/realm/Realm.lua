@@ -461,13 +461,12 @@ function Realm:update(dt)
     end
 
     for _, projectile in pairs(self.projectiles) do
-        projectile:syncPosition()
-        ProjectileFlight.updateSurface(projectile, mapQuery)
+        projectile:advance(mapQuery)
     end
 
     -- Apply hitbox/hurtbox overlaps recorded during the physics step, after positions are synced
-    -- so knockback uses current positions. Runs before projectile wall checks so a shuriken that
-    -- reaches an enemy and a wall in the same step still lands its hit.
+    -- so knockback uses current positions. Projectiles stopped by cover outlive the impact
+    -- by one step, so a shuriken that reaches an enemy and then a wall in the same step still lands its hit.
     self.combat:resolve()
 
     for _, projectile in pairs(self.projectiles) do

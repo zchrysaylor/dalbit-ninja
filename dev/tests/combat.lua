@@ -236,7 +236,7 @@ return function(t)
         for _ = 1, 20 do
             shuriken:update(1 / 60)
             physics:update(1 / 60)
-            shuriken:syncPosition()
+            shuriken:advance()
             combat:resolve()
             shuriken:postPhysicsUpdate(1 / 60)
             if #target.hurtHits > 0 then
@@ -247,6 +247,57 @@ return function(t)
         t.eq(#target.hurtHits, 1, "shuriken must damage static vessel with HurtBox before wall-stop removal")
         shuriken:destroy()
         world:destroy()
+    end)
+
+    t.test("shuriken cover blocking and knockback direction match at 30, 60 and 120 Hz", function()
+        local realm = Realm.new()
+        realm:enterMap(MapData.new({ version = 1, width = 20, height = 10, blocks = {} }), 16, 16)
+        local context = realm:getSoulSpawnContext()
+
+        ---Throw down along x = 80 at an inert enemy, optionally with a thin wall across y = 100.
+        ---Returns the enemy's Y velocity on the frame it is hit, or nil when the shuriken never lands.
+        local function throw(hz, startY, enemyX, enemyY, hasWall)
+            local enemy = assert(SoulSpawner.spawn(context, { id = "pointCamoRed", x = enemyX, y = enemyY }))
+            enemy:setPosition(enemyX, enemyY)
+            enemy:syncPosition()
+            enemy.ai = nil
+            enemy.health = 2 -- survive the hit so its knockback can be read
+            enemy:changeState(NpcIdleState.STATE_NAME)
+            realm.souls = { enemy }
+            local wall = hasWall and realm.physics:collider(80, 100, { width = 40, height = 1, bodyType = "static" })
+            realm:fireProjectile({ weaponName = "shuriken", x = 80, y = startY, z = 3, dirX = 0, dirY = 1 })
+
+            local velocityY
+            for _ = 1, hz do
+                realm:update(1 / hz)
+                if enemy.health < 2 then
+                    velocityY = select(2, enemy:getLinearVelocity())
+                    break
+                end
+            end
+
+            realm.hitstopTimer = 0
+            ProjectileSpawner.destroyAll(realm.projectiles)
+            realm.projectiles = {}
+            SoulSpawner.destroyAll(realm.souls)
+            realm.souls = {}
+            if wall then
+                wall:destroy()
+            end
+            return velocityY
+        end
+
+        for _, hz in ipairs({ 30, 60, 120 }) do
+            -- Start offsets cover every alignment of a 30 Hz step (8.3px) with the wall and enemy.
+            for offset = 0, 8, 0.5 do
+                local label = string.format(" (%d Hz, offset %.1f)", hz, offset)
+                local startY = 65 + offset
+                t.eq(throw(hz, startY, 80, 110, true), nil, "wall shields the enemy behind it" .. label)
+                t.ok(throw(hz, startY, 89, 95, true), "grazed enemy in front of the wall is still hit" .. label)
+                t.ok((throw(hz, startY, 80, 110) or 0) > 0, "knockback follows the flight" .. label)
+            end
+        end
+        realm:destroy()
     end)
 
     t.test("ProjectileFlight holds plateau height until the rim and grounds on lower surfaces", function()

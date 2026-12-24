@@ -142,29 +142,30 @@ function Soul:draw()
     end)
 end
 
----Push this Soul directly away from a source point.
+---Push this Soul along the hit's travel direction, or directly away from its source point when it has none.
 ---Pushes straight up when the source overlaps the Soul's center exactly.
----@param srcX number Source X position.
----@param srcY number Source Y position.
----@param knockbackSpeed number Knockback speed in pixels/sec.
+---@param hit DamageHit
 ---@return nil
-function Soul:applyKnockback(srcX, srcY, knockbackSpeed)
-    local px, py = self:getPosition()
-    local dx, dy = px - srcX, py - srcY
+function Soul:applyKnockback(hit)
+    local dx, dy = hit.dirX, hit.dirY
+    if not dx or not dy then
+        local px, py = self:getPosition()
+        dx, dy = px - hit.x, py - hit.y
+    end
     local len = math.sqrt(dx * dx + dy * dy)
     if len > 0 then
         dx, dy = dx / len, dy / len
     else
         dx, dy = 0, -1
     end
-    self:setLinearVelocity(dx * knockbackSpeed, dy * knockbackSpeed)
+    self:setLinearVelocity(dx * hit.knockbackSpeed, dy * hit.knockbackSpeed)
 end
 
 ---Push this Soul without dealing damage or flashing (used for non-damageable hurtboxes).
 ---@param hit DamageHit
 ---@return nil
 function Soul:nudge(hit)
-    self:applyKnockback(hit.x, hit.y, hit.knockbackSpeed)
+    self:applyKnockback(hit)
 end
 
 ---Apply damage and knock this Soul away from the hit source.
@@ -172,7 +173,7 @@ end
 ---@param hit DamageHit
 ---@return nil
 function Soul:hurt(hit)
-    self:applyKnockback(hit.x, hit.y, hit.knockbackSpeed)
+    self:applyKnockback(hit)
     self:flash(HIT_FLASH_DURATION)
 
     self.health = self.health - hit.damage

@@ -7,6 +7,8 @@
 ---@field hitstopDuration number Seconds the realm freezes for this hit.
 ---@field x number Source X position.
 ---@field y number Source Y position.
+---@field dirX? number Travel direction X to push along (projectiles); otherwise knockback points away from `x, y`.
+---@field dirY? number Travel direction Y to push along (projectiles).
 ---@field damageType string Source damage type.
 ---@field team? string Source team.
 
@@ -164,6 +166,10 @@ function Combat:applyHit(hitbox, hurtbox)
     local attacker = hitbox.owner
     local target = hurtbox.owner
     local x, y = attacker:getPosition()
+    local dirX, dirY
+    if attacker.getHitDirection then
+        dirX, dirY = attacker:getHitDirection()
+    end
     local isDamageable = hurtbox.damageable
 
     ---@type DamageHit
@@ -176,6 +182,8 @@ function Combat:applyHit(hitbox, hurtbox)
         hitstopDuration = isDamageable and hitbox.damageSource.hitstopDuration or 0,
         x = x,
         y = y,
+        dirX = dirX,
+        dirY = dirY,
         damageType = hitbox.damageSource.type,
         team = hitbox.team,
     }

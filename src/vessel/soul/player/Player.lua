@@ -636,7 +636,7 @@ function Player:hurt(hit)
 
     Lens.shake()
     self:cancelAim()
-    self:applyKnockback(hit.x, hit.y, hit.knockbackSpeed)
+    self:applyKnockback(hit)
     -- Keep the impact flash brief enough to see the hurt expression during stun.
     self:flash(math.min(FLASH_INTERVAL, hit.stunDuration))
 

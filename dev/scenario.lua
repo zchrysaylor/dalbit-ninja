@@ -4,8 +4,8 @@
 --- against the real game: input goes through `Input` and `StateStack:handleInput` (held state via
 --- `Input.setVirtualDown`, the cursor via `Input.setVirtualMousePosition` /
 --- `Lens.setVirtualMouseWorldPosition`), hardware input is isolated, time advances in fixed
---- steps (`--hz`, default 60), and the random seed is fixed so runs repeat. Normal runs never load
---- this module.
+--- steps (`--hz`, default 60, at least 30 because `love.update` clamps longer steps), and the random
+--- seed is fixed so runs repeat. Normal runs never load this module.
 ---
 --- A scenario file returns `function(s)`, where `s` is this module, and runs as a coroutine: `s.wait`
 --- and `s.waitUntil` hand control back to the game for a frame. Checks print `PASS`/`FAIL` lines;
@@ -584,6 +584,7 @@ function scenario.start(name, opts)
         logFile = logFile,
     }
     assert(run.dt > 0 and run.dt < math.huge, "Invalid --hz value: " .. tostring(opts.hz))
+    assert(run.dt <= MAX_DT, "--hz must be at least 30: love.update clamps longer steps to MAX_DT")
     log("run", string.format("%s %g Hz seed=%d", runName, hz, RANDOM_SEED))
     love.math.setRandomSeed(RANDOM_SEED)
     math.randomseed(RANDOM_SEED)

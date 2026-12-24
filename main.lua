@@ -104,10 +104,11 @@ function love.textinput(text)
     Input:textInput(text)
 end
 
----Advance UI tweens and the top game state.
+---Advance UI tweens and the top game state, clamping long frames to `MAX_DT`.
 ---@param dt number
 ---@return nil
 function love.update(dt)
+    dt = math.min(dt, MAX_DT)
     GUiFlux:update(dt)
     GStateStack:update(dt)
 end

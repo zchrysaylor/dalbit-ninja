@@ -15,7 +15,7 @@ A living checklist of engine, application, and authoring-tool work to complete b
 - **Why it matters:** Every persistent chest, flipped lever, unlocked door, defeated unique enemy, or cutscene reference needs a stable identity that survives map edits, transitions, and save/reloads. Retrofitting IDs onto dozens of hand-built maps later is tedious and error-prone.
 - **Initial approach:** Add optional `uid` (auto-generated on editor placement as `<map>_<kind>_<counter>` or deterministic fallback `<map>.<id>.<x>.<y>`) and `props` table to `SpawnPointSpec` in `MapData.lua`, preserve them through `copySpawnsSection` and `addSpawn`, forward `obj.uid` + `obj.props` onto `Vessel.uid` / `Vessel.instanceProps`, and strip any prop values matching scantling defaults on save so maps stay compact.
 
-### [ ] 1.2 Projectile Cover Tunneling & Low-Hz Reversed Knockback
+### [x] 1.2 Projectile Cover Tunneling & Low-Hz Reversed Knockback
 - **What it is:** Two rate-dependent bugs in [Projectile.lua](src/vessel/husk/Projectile.lua) and [Combat.lua](src/combat/Combat.lua):
   1. `Projectile:checkStaticHits()` runs *after* `Combat:resolve()` and only queries a circle at the post-step `(x, y)`, so fast shurikens at 30–60 Hz can skip thin cover (e.g. a flower pot) and hit targets behind it.
   2. `Combat:applyHit()` derives knockback direction from `attacker:getPosition()` (the projectile's post-step center). At 30 Hz a shuriken can fly past a target's center in one step, pulling the target *toward* the shooter.
