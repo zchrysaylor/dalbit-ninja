@@ -1,0 +1,24 @@
+---
+import type { LabId } from "../labs/types";
+
+interface Props {
+  id: LabId;
+}
+
+const { id } = Astro.props;
+---
+
+<div data-lab={id}></div>
+
+<script>
+  import { mountLabIsland } from "../labs/mount-island";
+
+  for (const root of document.querySelectorAll<HTMLElement>("[data-lab]")) {
+    void mountLabIsland(root).then((result) => {
+      if (result._tag === "ok") return;
+      root.innerHTML =
+        '<aside class="callout" role="status"><span class="eyebrow">Interactive figure unavailable</span><p>This figure could not load. Reload the page to try again.</p></aside>';
+      console.error(result.error);
+    });
+  }
+</script>

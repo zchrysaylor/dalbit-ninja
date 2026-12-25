@@ -1,0 +1,81 @@
+---
+order: 9
+title: "Y-sort"
+topic: "Rendering · occlusion"
+headlineHtml: "Who draws <em>in front?</em>"
+leadHtml: "The ninja stands on low clay beside taller stone. Moving one pixel to the right keeps the feet at the same Y, yet draw order flips the moment the sprite box overlaps the neighboring column."
+labId: "09"
+refs:
+  - "src/tilemap/render/DepthSorter.lua"
+  - "src/tilemap/render/occlusion.lua"
+  - "src/tilemap/drawLayers.lua"
+---
+
+import CodeBlock from "../../components/CodeBlock.astro";
+import Fold from "../../components/Fold.astro";
+import Ladder from "../../components/Ladder.astro";
+
+## Trace the change at x = 119
+
+<Ladder>
+  <li><strong>Start at the feet.</strong> The player is at y = 120, so its initial key is 124. Its clay support ends at row 10, with a maximum key of 160. The support rule starts the player at 160.001, after its plateau.</li>
+  <li><strong>Find a safe interval.</strong> The player’s 24 px cell has 2 px of blank margin on each side, which `occlusionInsets` trims off. At x = 118 the visible box ends exactly at x = 128. At 119 it overlaps the neighboring column by one pixel. Its own cap and flowers must remain below it, while the stone cap at 144 must cover it.</li>
+  <li><strong>Move inside that interval.</strong> Put the player at 144 − 0.0005. The shadow cannot sort after its owner. The new order is clay, flowers, shadow, player, stone. The tiny offset changes draw order without shifting screen coordinates.</li>
+</Ladder>
+
+## The 6-key total order and rollback guard
+
+Static sorting, dynamic sorting, and the linear merge all share `occlusion.before`. It compares `effectiveSortY`, then `depthSortY`, then `typePriority` (cap 0.10, sticker 0.15, shadow 0.50, platform 1.50, prop 2.00, actor 3.00), then `tilesetOrder`, `sortY`, and `drawId`—stopping at the first unequal key.
+
+<CodeBlock
+  file="src/tilemap/render/occlusion.lua"
+  label="occlusion.before & move"
+  lang="lua"
+  code={`function occlusion.before(a, b)
+      if a.effectiveSortY ~= b.effectiveSortY then
+          return a.effectiveSortY < b.effectiveSortY
+      end
+      if a.depthSortY ~= b.depthSortY then
+          return a.depthSortY < b.depthSortY
+      end
+      if a.typePriority ~= b.typePriority then
+          return a.typePriority < b.typePriority
+      end
+      if a.tilesetOrder ~= b.tilesetOrder then
+          return a.tilesetOrder < b.tilesetOrder
+      end
+      if a.sortY ~= b.sortY then
+          return a.sortY < b.sortY
+      end
+      return a.drawId < b.drawId
+  end
+
+  local function move(entry, y, depth, reason)
+      local oldY, oldDepth = entry.effectiveSortY, entry.depthSortY
+      entry.effectiveSortY, entry.depthSortY = y, depth
+      if
+          (entry.floorTile and not before(entry.floorTile, entry))
+          or (entry.coverTile and not before(entry, entry.coverTile))
+      then
+          entry.effectiveSortY, entry.depthSortY = oldY, oldDepth
+          return
+      end
+      entry.sortReason = reason
+  end`}
+/>
+
+<Fold summary="Column-run indexing and floor/cover bounds">
+
+Static entries are indexed per column run. When a sprite overlaps a taller run extending south of its feet, a ground actor can tuck behind the entire strip, whereas an actor on a raised support only yields to the overlapping subset of tiles. When floor and cover share a primary key, `move` nudges secondary depth; if no valid interval exists, the floor bound wins.
+
+</Fold>
+
+<Fold summary="Ordering bridges, actors, and overhangs">
+
+Decks resolve low to high. Each floating deck moves above actors underneath it, then riders within a 6 px margin (or sprite overlap) and their shadows move above the deck. A stump you can stand on skips the first half: it rests on the ground, so it sorts by its feet like any other prop until someone climbs on top.
+
+Next, overlapping bodies and standalone overhang entries sort by feet Y, vetoing any reorder that would violate an established `floorTile` or `coverTile` bound. A body whose feet clear the top of the one it overlaps then moves in front, so jumping over a prop looks right from either side. Last, primary shadows are clamped behind their owners.
+
+Flat floor props marked `groundEffect` take no part in the body passes. They draw directly after the surface they lie on, beneath everyone who walks across them.
+
+</Fold>

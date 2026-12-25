@@ -20,26 +20,29 @@ local playerAnimations = require("src.vessel.soul.player.playerAnimations")
 ---@field weaponName string Ranged weapon registry name.
 ---@field heldTime number Seconds the slot has been held.
 
----Attack requested while the player was busy, replayed once they can act.
----@class PlayerBufferedAction
+---@class PlayerBufferedJump
+---@field timeLeft number Seconds until the request expires.
+
+---@class PlayerBufferedAttack
 ---@field stateName string Attack state to enter.
 ---@field weaponName string Weapon registry name.
 ---@field timeLeft number Seconds until the request expires.
+
+---Latest jump and attack requested while the player could not perform them, replayed once they can.
+---@class PlayerActionBuffer
+---@field jump? PlayerBufferedJump
+---@field attack? PlayerBufferedAttack
 
 ---@class Player : Soul
 ---@field dirX number Current X move direction.
 ---@field dirY number Current Y move direction.
 ---@field direction? PlayerDirection Persisted facing direction.
 ---@field animations PlayerAnimations Player animation set.
----@field flipTimeLeft number Seconds left to turn a ground jump into one flip.
+---@field timers TimersInstance `flip` (jump may still turn into a flip), `coyote`, `invincible` and `stun`.
 ---@field wasAirborne boolean Whether the player was airborne on the previous physics step.
----@field damagedTimer number Invincibility time left.
----@field damagedFlashTimer number Flash interval time left.
----@field damagedFlashVisible boolean Whether flash is visible.
----@field stunTimer number Stun time left.
 ---@field inventory PlayerInventory Equipped items and weapons.
 ---@field aim? PlayerAim Ranged slot currently held down, if any.
----@field bufferedAction? PlayerBufferedAction Latest attack requested while busy.
+---@field buffer PlayerActionBuffer Pending jump and attack requests.
 ---@field comboCount integer Melee swings performed; parity alternates the sweep direction.
 ---@field impulseX number Action-driven velocity X (lunge/recoil), layered on top of steering.
 ---@field impulseY number Action-driven velocity Y (lunge/recoil), layered on top of steering.
@@ -68,7 +71,7 @@ local FACING_OFFSETS = {
     downLeft = { x = -DIAGONAL_UNIT, y = DIAGONAL_UNIT },
     downRight = { x = DIAGONAL_UNIT, y = DIAGONAL_UNIT },
 }
-local INVINCIBLE_DURATION = 2.0
+local DAMAGED_INVINCIBLE_DURATION = 2.0
 local FLASH_INTERVAL = 0.05
 local PLAYER_LINEAR_DAMPING = 7
 -- Velocity response times in seconds. Releasing at full speed coasts speed * STOP_RESPONSE (~3px).
@@ -76,14 +79,19 @@ local WALK_RESPONSE = 1 / 30
 local STOP_RESPONSE = 0.06
 local STOP_SPEED = 1
 local FLIP_WINDOW = 0.6
+-- walking off a ledge still allows a full jump for this long
+local COYOTE_WINDOW = 0.10
 local FLIP_EXTRA_HEIGHT = 2 * TILE_Z
 -- much heavier than default dynamic NPCs (density 1) so the player can smoothly push them
 -- aside while wandering NPCs stop cleanly against a stationary player instead of shoving them
 local PLAYER_DENSITY = 50
 -- holding a ranged slot longer than this shows the aim; releasing sooner is a quick throw
 local AIM_HOLD_THRESHOLD = 0.15
--- attacks requested while busy are replayed if the player becomes free within this window
-local ACTION_BUFFER_DURATION = 0.25
+-- requests made while busy (or, for jumps, just before landing) are replayed within these windows
+local ATTACK_BUFFER_TTL = 0.25
+local JUMP_BUFFER_TTL = 0.12
+-- how far from the player the gamepad stick places its virtual cursor
+local GAMEPAD_AIM_DISTANCE = 100
 -- fraction of walk speed available for steering during attacks and recoil
 local ACTION_MOVE_SPEED_FACTOR = 0.5
 -- Box2D-style linear damping applied to lunge/recoil impulses (distance ~ speed / damping)
@@ -171,7 +179,7 @@ function Player:refreshMovementPose(walking)
             self:syncDirectionalAnimation()
         else
             -- Open the arms straight out of the spin, even if the apex is still a few frames away.
-            self:playPose(self.vz > 0 and self.flipTimeLeft > 0 and "jump" or "fall")
+            self:playPose(self.vz > 0 and self.timers:isActive("flip") and "jump" or "fall")
         end
     elseif self.wasAirborne then
         self:playPose(walking and "landStep" or "stop")
@@ -190,7 +198,7 @@ function Player:refreshMovementPose(walking)
     end
 end
 
----Update airborne timers and let the active state react to resolved ground height.
+---Open or close the airborne jump windows and let the active state react to resolved ground height.
 ---@param dt number
 ---@return nil
 function Player:postPhysicsUpdate(dt)
@@ -198,7 +206,13 @@ function Player:postPhysicsUpdate(dt)
         return
     end
 
-    self.flipTimeLeft = self.isAirborne and math.max(0, self.flipTimeLeft - dt) or 0
+    if not self.isAirborne then
+        self.timers:stop("flip")
+        self.timers:stop("coyote")
+    elseif not self.wasAirborne and not self.timers:isActive("flip") then
+        -- Left the ground without jumping. Checking `vz` instead would misread a jump stopped by a low ceiling.
+        self.timers:start("coyote", COYOTE_WINDOW)
+    end
     Soul.postPhysicsUpdate(self, dt)
     self.wasAirborne = self.isAirborne
 end
@@ -216,20 +230,16 @@ function Player:resetForMap(x, y, elevation)
     self.vz = 0
     self.isAirborne = false
     self.wasAirborne = false
-    self.flipTimeLeft = 0
     self.supportId = nil
     self.supportPlatform = nil
     self.drawOffsetY = 0
     self:setLinearVelocity(0, 0)
     self:setImpulse(0, 0)
-    self.bufferedAction = nil
+    self.timers:clear()
+    self.buffer = {}
     self.aim = nil
     self.comboCount = 0
-    self.stunTimer = 0
     self.flashTimer = 0
-    self.damagedTimer = 0
-    self.damagedFlashTimer = 0
-    self.damagedFlashVisible = true
     self:playPose("idle")
     self:changeState(PlayerIdleState.STATE_NAME)
 end
@@ -346,18 +356,39 @@ function Player:steerDuringAction(dt)
     self.impulseY = self.impulseY * decay
 end
 
----Return the normalized screen-space vector from the player's visual chest to the mouse cursor
+---Return the visual world point being aimed at: the mouse cursor, or a virtual cursor placed from the
+---player's visual chest along the gamepad aim stick (or persisted facing while the stick is centered).
+---@return number x
+---@return number y
+function Player:getAimPoint()
+    if Input.activeDevice ~= "gamepad" then
+        return Lens.getMouseWorldPosition()
+    end
+
+    local dirX, dirY, isActive = Input.getAimStick()
+    if not isActive then
+        local facing = FACING_OFFSETS[self.direction or "down"]
+        dirX, dirY = facing.x, facing.y
+    end
+    -- Match the mouse's visual space, which aiming unprojects by the player's height. Otherwise the
+    -- stick would aim too far south from raised ground.
+    local px, py = self:getPosition()
+    local chestY = py + Player.CHEST_OFFSET_Y - Height.getWorldZ(self)
+    return px + dirX * GAMEPAD_AIM_DISTANCE, chestY + dirY * GAMEPAD_AIM_DISTANCE
+end
+
+---Return the normalized screen-space vector from the player's visual chest to the aim point
 ---(equivalently, the ground-plane vector unprojected onto the player's own height plane).
 ---Used for melee swings, hold-to-aim facing, and held aim-sprite orientation.
----Falls back to the persisted facing when the cursor sits exactly on the player.
+---Falls back to the persisted facing when the aim point sits exactly on the player.
 ---@return number dirX
 ---@return number dirY
 function Player:getAimVector()
-    local mouseX, mouseY = Lens.getMouseWorldPosition()
+    local aimX, aimY = self:getAimPoint()
     local px, py = self:getPosition()
-    -- Unproject cursor onto the player's current height plane.
-    local aimY = mouseY + Height.getWorldZ(self)
-    local dx, dy = mouseX - px, aimY - (py + Player.CHEST_OFFSET_Y)
+    -- Unproject the aim point onto the player's current height plane.
+    local groundY = aimY + Height.getWorldZ(self)
+    local dx, dy = aimX - px, groundY - (py + Player.CHEST_OFFSET_Y)
     local length = math.sqrt(dx * dx + dy * dy)
     if length == 0 then
         local facing = FACING_OFFSETS[self.direction or "down"] or FACING_OFFSETS.down
@@ -367,17 +398,17 @@ function Player:getAimVector()
     return dx / length, dy / length
 end
 
----Resolve the ranged aim target from the cursor, supporting downhill aiming onto lower visible
+---Resolve the ranged aim target from the aim point, supporting downhill aiming onto lower visible
 ---enemies and surfaces when an `aimResolver` is bound (falls back to flat aiming otherwise).
 ---@return RangedAimTarget
 function Player:getRangedAim()
-    local mouseX, mouseY = Lens.getMouseWorldPosition()
+    local aimX, aimY = self:getAimPoint()
     local facing = FACING_OFFSETS[self.direction or "down"] or FACING_OFFSETS.down
     local launchOffsetZ = -Player.CHEST_OFFSET_Y
     if self.aimResolver then
-        return self.aimResolver(self, mouseX, mouseY, launchOffsetZ, facing.x, facing.y)
+        return self.aimResolver(self, aimX, aimY, launchOffsetZ, facing.x, facing.y)
     end
-    return RangedAim.resolve(self, mouseX, mouseY, nil, nil, launchOffsetZ, facing.x, facing.y)
+    return RangedAim.resolve(self, aimX, aimY, nil, nil, launchOffsetZ, facing.x, facing.y)
 end
 
 ---Turn the player toward an aim vector and refresh the animation to match.
@@ -389,7 +420,7 @@ function Player:faceAim(dirX, dirY)
     self:syncDirectionalAnimation()
 end
 
----Return whether the player can start an attack right now rather than buffering it.
+---Return whether the player can start an attack or jump right now rather than buffering it.
 ---Only states flagged `ACCEPTS_ACTIONS` (idle, walk) can; hurt and attack states cannot.
 ---@return boolean
 function Player:canAct()
@@ -400,15 +431,15 @@ end
 ---(replacing any older buffered attack).
 ---@param stateName string Attack state to enter.
 ---@param weaponName string Weapon registry name.
----@return nil
+---@return boolean performed True when the attack state was entered rather than buffered.
 function Player:requestAction(stateName, weaponName)
     if not self:canAct() then
-        self.bufferedAction = {
+        self.buffer.attack = {
             stateName = stateName,
             weaponName = weaponName,
-            timeLeft = ACTION_BUFFER_DURATION,
+            timeLeft = ATTACK_BUFFER_TTL,
         }
-        return
+        return false
     end
 
     ---@type PlayerAttackStateOpts|PlayerThrowStateOpts
@@ -427,35 +458,39 @@ function Player:requestAction(stateName, weaponName)
         local dirX, dirY = self:getAimVector()
         opts = { weaponName = weaponName, dirX = dirX, dirY = dirY }
     end
+    self.buffer.attack = nil
     self:changeState(stateName, opts)
-end
-
----Perform the buffered attack if one is pending and the player can act.
----Call from states that accept actions; return right after when it reports true.
----@return boolean performed True when an attack state was entered.
-function Player:performBufferedAction()
-    local action = self.bufferedAction
-    if not action or not self:canAct() then
-        return false
-    end
-
-    self.bufferedAction = nil
-    self:requestAction(action.stateName, action.weaponName)
     return true
 end
 
----Expire the buffered attack once its window passes.
+---Perform one buffered request if the player can act: a jump once grounded, otherwise an attack.
+---Each request stays buffered until it succeeds or expires.
+---Call from states that accept actions; return right after when it reports true.
+---@return boolean performed True when a jump or attack started.
+function Player:performBufferedAction()
+    if not self:canAct() then
+        return false
+    end
+    if self.buffer.jump and not self.isAirborne and self:jump() then
+        return true
+    end
+
+    local attack = self.buffer.attack
+    return attack ~= nil and self:requestAction(attack.stateName, attack.weaponName)
+end
+
+---Expire buffered requests once their window passes.
+---Runs after the state update and drops an entry the tick after it reaches 0, so a jump predicted to
+---land within `JUMP_BUFFER_TTL` still fires when the landing falls between two ticks.
 ---@param dt number Delta time in seconds.
 ---@return nil
 function Player:updateActionBuffer(dt)
-    local action = self.bufferedAction
-    if not action then
-        return
-    end
-
-    action.timeLeft = action.timeLeft - dt
-    if action.timeLeft <= 0 then
-        self.bufferedAction = nil
+    for key, request in pairs(self.buffer) do
+        if request.timeLeft <= 0 then
+            self.buffer[key] = nil
+        else
+            request.timeLeft = request.timeLeft - dt
+        end
     end
 end
 
@@ -465,37 +500,44 @@ function Player:isAiming()
     return self.aim ~= nil and self.aim.heldTime >= AIM_HOLD_THRESHOLD
 end
 
+---Open the flip window and close the coyote window after leaving the ground on purpose.
+---@param self Player
+---@return nil
+local function beginJump(self)
+    self.timers:stop("coyote")
+    self.timers:start("flip", FLIP_WINDOW)
+    self:playPose("jump")
+end
+
+---Jump from the ground or within coyote time, or flip once in mid-air. Otherwise buffer the request.
 ---Only an intentional jump opens the flip window. A ledge drop never grants one.
----@return boolean jumped
+---@return boolean jumped False when the request was buffered.
 function Player:jump()
-    if not self:canAct() then
-        return false
-    end
-
-    if not self.isAirborne then
-        if not Height.jump(self) then
-            return false
+    if self:canAct() then
+        if Height.jump(self, self.timers:isActive("coyote")) then
+            self.buffer.jump = nil
+            beginJump(self)
+            return true
         end
-        self.flipTimeLeft = FLIP_WINDOW
-        self:playPose("jump")
-        return true
+
+        -- Too close to the ground, save the press for a fresh jump instead of flipping.
+        local canFlip = self.timers:isActive("flip") and Height.timeToLand(self) > JUMP_BUFFER_TTL
+        if canFlip and Height.boostJump(self, FLIP_EXTRA_HEIGHT) then
+            self.buffer.jump = nil
+            self.timers:stop("flip")
+            self:playPose("flip")
+            return true
+        end
     end
 
-    -- Guard against floating-point remainder after subtracting dt across the 0.6s flip window.
-    if self.flipTimeLeft <= 1e-9 or not Height.boostJump(self, FLIP_EXTRA_HEIGHT) then
-        return false
-    end
-
-    self.flipTimeLeft = 0
-    self:playPose("flip")
-    return true
+    self.buffer.jump = { timeLeft = JUMP_BUFFER_TTL }
+    return false
 end
 
 ---Rebounding off a prop's top acts like a fresh jump: it reopens the flip window.
 ---@return nil
 function Player:onPropBounce()
-    self.flipTimeLeft = FLIP_WINDOW
-    self:playPose("jump")
+    beginJump(self)
 end
 
 ---Query nearby interactables in front of the player's persisted facing direction.
@@ -623,15 +665,14 @@ end
 ---Return whether the player can currently take damage.
 ---@return boolean
 function Player:canTakeDamage()
-    -- TODO: investigate if timers can be better managed (i.e. in src/engine, use knife or hump timer as inspo)
-    return self.damagedTimer <= 0
+    return not self.timers:isActive("invincible")
 end
 
 ---Apply damage, knock the player away from the hit source, and enter the hurt state.
 ---@param hit DamageHit
 ---@return nil
 function Player:hurt(hit)
-    if self.damagedTimer > 0 then
+    if not self:canTakeDamage() then
         return
     end
 
@@ -641,45 +682,22 @@ function Player:hurt(hit)
     -- Keep the impact flash brief enough to see the hurt expression during stun.
     self:flash(math.min(FLASH_INTERVAL, hit.stunDuration))
 
-    self.stunTimer = hit.stunDuration
-    self.damagedTimer = INVINCIBLE_DURATION
+    self.timers:start("stun", hit.stunDuration)
+    self.timers:start("invincible", DAMAGED_INVINCIBLE_DURATION)
     self.health = self.health - hit.damage
     self:changeState(PlayerHurtState.STATE_NAME)
 end
 
----Advance the player's invincibility flash and stun timers.
----@param dt number Delta time in seconds
----@return nil
-function Player:updateDamageTimers(dt)
-    if self.damagedTimer > 0 then
-        self.damagedTimer = self.damagedTimer - dt
-        self.damagedFlashTimer = self.damagedFlashTimer - dt
-        if self.damagedFlashTimer <= 0 then
-            self.damagedFlashTimer = FLASH_INTERVAL
-            self.damagedFlashVisible = not self.damagedFlashVisible
-        end
-        if self.damagedTimer <= 0 then
-            self.damagedTimer = 0
-            self.damagedFlashVisible = true
-        end
-    end
-
-    if self.stunTimer > 0 then
-        self.stunTimer = self.stunTimer - dt
-        if self.stunTimer <= 0 then
-            self.stunTimer = 0
-        end
-    end
-end
-
----Advance the action buffer and aim alongside the active player state.
----Aim runs first so the state's animation refresh already sees aim facing.
+---Advance aim, the active player state, buffered requests and timers.
+---Aim runs first so the state's animation refresh already sees aim facing. Timers run last so a
+---stun or window started between updates lasts its full duration.
 ---@param dt number Delta time in seconds.
 ---@return nil
 function Player:update(dt)
-    self:updateActionBuffer(dt)
     self:updateAim(dt)
     Soul.update(self, dt)
+    self:updateActionBuffer(dt)
+    self.timers:update(dt)
 end
 
 ---Apply any pose-specific vertical draw offset (e.g. centering the tucked roll on the jump arc).
@@ -742,8 +760,9 @@ function Player:draw()
         self:drawAimedWeapon(aimX, aimY)
     end
 
-    if self.damagedTimer > 0 then
-        local alpha = self.damagedFlashVisible and 0.8 or 0.5
+    if self.timers:isActive("invincible") then
+        local blinkStep = math.floor(self.timers:remaining("invincible") / FLASH_INTERVAL)
+        local alpha = blinkStep % 2 == 0 and 0.8 or 0.5
         Util.safeDraw(function()
             love.graphics.setColor(1, 1, 1, alpha)
             Soul.draw(self)
@@ -776,13 +795,9 @@ function Player:init(def)
     soulDef.health = math.huge
     Soul.init(self, soulDef)
 
-    self.damagedTimer = 0
-    self.damagedFlashTimer = 0
-    self.damagedFlashVisible = true
-    self.stunTimer = 0
-    self.flipTimeLeft = 0
+    self.timers = Timers.new()
+    self.buffer = {}
     self.wasAirborne = false
-    self.bufferedAction = nil
     self.comboCount = 0
     self.impulseX = 0
     self.impulseY = 0

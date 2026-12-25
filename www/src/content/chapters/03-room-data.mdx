@@ -1,0 +1,94 @@
+---
+order: 3
+title: "Room data"
+topic: "Authoring & storage"
+headlineHtml: "A cell is a <em>stack</em>"
+leadHtml: "Each column in the tile grid holds a sorted list of non-overlapping vertical intervals. When clay occupies [0, 2) and stone floats at [5, 6), a new grounded block fits cleanly in [2, 5) without intersecting either layer."
+labId: "03"
+refs:
+  - "maps/test-plateau.lua"
+  - "src/tilemap/MapData.lua"
+  - "src/engine/serialize.lua"
+---
+
+import CodeBlock from "../../components/CodeBlock.astro";
+import DataTable from "../../components/DataTable.astro";
+import Fold from "../../components/Fold.astro";
+
+## Read a room file
+
+```text
+{ type = "sod", x = 3, y = 4,
+  xSpan = 5, ySpan = 5, zSpan = 4 }
+```
+
+This is the left plateau. `x` and `y` are one-based cell coordinates. The footprint expands across columns 3–7 and rows 4–8. The base `z` defaults to zero. Each cell receives the interval `[0, 4)`. Its top is walkable at 32 px. A `variant` can change the art for a material.
+
+`insertLayer` keeps layers in ascending order, rejects overlapping intervals and updates the cell’s highest top. `canPlaceBlock` enforces bounds, positive thickness, non-overlap, and support—requiring either `bottom == 0`, an existing flush layer with `existing.top == bottom`, or `allowFloating == true`. Because intervals are half-open, clay `[0, 2)` and stone `[2, 5)` touch flush without overlapping.
+
+<CodeBlock
+  file="src/tilemap/MapData.lua"
+  label="MapData:canPlaceBlock"
+  lang="lua"
+  code={`function MapData:canPlaceBlock(col, row, bottom, top, allowFloating)
+      if not self:inBounds(col, row) or bottom < 0 or top <= bottom then
+          return false
+      end
+
+      local cell = self.matrix[row][col]
+      local layers = cell.layers
+      local hasSupport = (bottom == 0) or (allowFloating == true)
+
+      for i = 1, #layers do
+          local existing = layers[i]
+          if intervalsOverlap(bottom, top, existing.bottom, existing.top) then
+              return false
+          end
+          if existing.top == bottom then
+              hasSupport = true
+          end
+      end
+
+      return hasSupport
+  end`}
+/>
+
+<DataTable
+  headers={["Room field", "What goes here"]}
+  rows={[
+    [
+      "width, height",
+      "Room dimensions in cells. Tile width and height give the pixel scale.",
+    ],
+    [
+      "groundBlock",
+      "A repeating floor. With \"none\", a ground layer tile supplies a floor only in its own cell. A missing floor returns nil. Zero is a real floor.",
+    ],
+    [
+      "layers",
+      "Explicit ground and overhead tiles. The overhead pass can hide actors.",
+    ],
+    [
+      "blocks",
+      "Solid rectangles measured in cells and steps.",
+    ],
+    [
+      "terrain, stickers",
+      "Painted vertices versus individual sprites at pixel positions and a chosen apex.",
+    ],
+    [
+      "spawns",
+      "Husk props, Soul characters, warp zones and barriers. Actor spawn anchors use pixels and an apex. All but barriers can also carry a stable uid and their own props.",
+    ],
+    [
+      "defaultSpawn",
+      "The room’s fallback player position.",
+    ],
+  ]}
+/>
+
+<Fold summary="How brush strokes serialize into compact Lua tables">
+
+`MapData.new` expands rectangles into per-cell layers. When saving, `collectBlocks` scans unused layers and grows a matching rectangle east across columns, then south across rows, whenever type, variant, bottom, and top all match. `toTable` writes those minimal boxes. Different rectangle decompositions of the same cells compile to identical geometry.
+
+</Fold>

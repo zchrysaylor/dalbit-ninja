@@ -84,6 +84,27 @@ function Flight.new()
     return flight
 end
 
+---Return the parts of this session kept in a save file.
+---@return SaveHanok
+function Flight:snapshot()
+    return { berth = self.berth, skin = self.skin, console = self.console }
+end
+
+---Apply a snapshot to a landed ship. Missing or unknown values keep their current setting.
+---Call before loading a map so the ship appears at the restored berth.
+---@param saved { berth: number?, skin: number?, console: number? }
+---@return nil
+function Flight:restore(saved)
+    if Flight.sites[saved.berth] then
+        self.berth = saved.berth
+    end
+    if Flight.skins[saved.skin] then
+        self.skin = saved.skin
+        self.shells[saved.skin] = true
+    end
+    self:setConsole(saved.console)
+end
+
 ---Select the active primary console design.
 ---@param design integer
 ---@return nil

@@ -53,8 +53,9 @@ local function panelScale()
     return scale
 end
 
+-- Resolves prompt tokens. Callers that measure or wrap text must resolve it first.
 local function line(text, x, y, color, width, align)
-    Fonts.print("small", text, x, y - 0.5, {
+    Fonts.print("small", Input.resolvePrompts(text), x, y - 0.5, {
         width = width,
         align = width and (align or "center") or "left",
         color = color,
@@ -208,7 +209,7 @@ local function hint(s, element)
     elseif id == 4 then
         return element and "The seal releases the brake." or "Throttle releases the brake."
     elseif s.point.primary then
-        return "Esc to use the red lever by hand."
+        return "{{input:back}} to use the red lever by hand."
     end
     return element and ("Channel " .. element:lower() .. " to depart.") or "Open the throttle to depart."
 end
@@ -255,7 +256,7 @@ function pages.console(s, c)
         love.graphics.draw(holo.icons.arrowRight, x + w - 13, y + 2)
     end
     label(hint(s, element), 0, 111, c.gold, W)
-    label("E  Use     Arrows  Move     Esc  Close", 0, 121, c.textMuted, W)
+    label("{{input:confirm}}  Use     {{input:navigate}}  Move     {{input:back}}  Close", 0, 121, c.textMuted, W)
 end
 
 function pages.designs(s, c)
@@ -275,7 +276,7 @@ function pages.designs(s, c)
         end
     end
     label(Flight.consoles[s.focus].detail, 0, 108, c.text, W)
-    label("E  Apply     Esc  Cancel", 0, 120, c.textMuted, W)
+    label("{{input:confirm}}  Apply     {{input:back}}  Cancel", 0, 120, c.textMuted, W)
 end
 
 function pages.map(s, c)
@@ -328,9 +329,9 @@ function pages.map(s, c)
         label(clock, 10, 107, c.textMuted)
         label(("X%d Y%d"):format(to.x, to.y), 10, 107, c.textMuted, 188, "right")
     end
-    local help = here == to and "Current berth" or "Arrows  Browse     E  Set course"
+    local help = here == to and "Current berth" or "{{input:navigate}}  Browse     {{input:confirm}}  Set course"
     if s.flight.phase ~= "powered" then
-        help = "Arrows  Browse     E  Close"
+        help = "{{input:navigate}}  Browse     {{input:confirm}}  Close"
     end
     label(s.notice or help, 0, 120, c.textMuted, W)
 end
@@ -361,7 +362,7 @@ function pages.skins(s, c)
         end
     end
     label(Flight.skins[s.focus].detail, 0, 108, c.text, W)
-    label("E  Apply    Left / Right  Group    Esc  Back", 0, 120, c.textMuted, W)
+    label("{{input:confirm}}  Apply     {{input:navigate}}  Browse     {{input:back}}  Back", 0, 120, c.textMuted, W)
 end
 
 local function directory(s, c)
@@ -383,10 +384,10 @@ local function directory(s, c)
             line(part, x, y + math.floor((h - #lines * 8) / 2) + 1 + (i - 1) * 8, color, w)
         end
     end
-    local help = s.mode == "lift" and "E  Ride lift"
-        or (rooms or s.focus == 1) and "E  Guide me here"
-        or "E  View rooms"
-    label(help .. "     Esc  Back", 0, 119, c.textMuted, W)
+    local help = s.mode == "lift" and "{{input:confirm}}  Ride lift"
+        or (rooms or s.focus == 1) and "{{input:confirm}}  Guide me here"
+        or "{{input:confirm}}  View rooms"
+    label(help .. "     {{input:back}}  Back", 0, 119, c.textMuted, W)
 end
 
 function pages.annexes(s, c)
@@ -399,19 +400,19 @@ function pages.annexes(s, c)
         label(digits:sub(i, i), x, y + 20, c.gold, w)
         label("-", x, y + 35, color, w)
     end
-    label("Left / Right    Up / Down", 0, 93, c.textMuted, W)
-    label(("E  Visit annex %02d"):format(s.address), 0, 108, c.gold, W)
-    label("Esc  Back", 0, 120, c.text, W)
+    label("{{input:navigate}}  Turn dial", 0, 93, c.textMuted, W)
+    label(("{{input:confirm}}  Visit annex %02d"):format(s.address), 0, 108, c.gold, W)
+    label("{{input:back}}  Back", 0, 120, c.text, W)
 end
 
 function pages.info(s, c)
     label(s.point.label, 11, 11, c.gold)
-    local _, lines = Fonts.wrap("small", s.point.detail, 170, panelScale())
+    local _, lines = Fonts.wrap("small", Input.resolvePrompts(s.point.detail), 170, panelScale())
     for i, part in ipairs(lines) do
         line(part, 0, 60 - #lines * 6 + i * 12, c.textFocused, W)
     end
     local x, y, w = button(s, 1)
-    label("E  Close", x, y + 4, c.textMuted, w)
+    label("{{input:confirm}}  Close", x, y + 4, c.textMuted, w)
 end
 
 function pages.lock(s, c)
@@ -426,7 +427,7 @@ function pages.lock(s, c)
         label(tostring(i), x, y + 17, c.ink, w)
     end
     label("Open the relic store", 0, 96, c.text, W)
-    label("E  Press     Esc  Back", 0, 117, c.textMuted, W)
+    label("{{input:confirm}}  Press     {{input:back}}  Back", 0, 117, c.textMuted, W)
 end
 
 function pages.window(s, c)
@@ -452,7 +453,7 @@ function pages.survey(s, c)
     love.graphics.draw(holo.icons.arrowLeft, 22, 58)
     love.graphics.draw(holo.icons.arrowRight, 176, 58)
     label(s.feed and s.feed.name or "", 0, 108, c.textFocused, W)
-    label("Arrows  Scan     Esc  Back", 0, 120, c.textMuted, W)
+    label("{{input:navigate}}  Scan     {{input:back}}  Back", 0, 120, c.textMuted, W)
 end
 
 pages.guide = directory
@@ -484,6 +485,7 @@ function view.panel(s)
 end
 
 local function tag(text, x, y, color, align)
+    text = Input.resolvePrompts(text)
     local w = math.ceil(Fonts.measureWidth("small", text, panelScale())) + 10
     x = align == "right" and x - w or align == "center" and math.floor(x - w / 2) or x
     love.graphics.setColor(1, 1, 1, 1)
@@ -506,29 +508,31 @@ function view.hud(realm)
     Util.safeDraw(function()
         local c = startPanel()
         if not area then
-            return tag("E  " .. point.label, 104, 122, c.gold, "center")
+            return tag("{{input:interact}}  " .. point.label, 104, 122, c.gold, "center")
         end
 
         local bridge = area.level == 0
         local flying = flight:inTransit()
-        local prompt = point and "E  " .. point.label
+        local prompt = point and "{{input:interact}}  " .. point.label
         if point and point.kind == "info" then
-            prompt = "E  " .. (point.prompt or "Room notes")
+            prompt = "{{input:interact}}  " .. (point.prompt or "Room notes")
         end
-        local guide = "M  Guide"
+        local guide = "{{input:directory}}  Guide"
         if bridge then
             if flying then
                 tag(flight:status(), 0, 0, c.textMuted)
                 tag(Flight.sites[flight.target].name, W, 0, c.textMuted, "right")
             end
             local brake, beside = hanok:brakePrompt(player, point)
-            local pointer = brake and fittings.onBrake(point, Lens.getMouseWorldPosition())
-            local click = pointer and (flight.brake and "Click to release" or "Click to brake")
+            local pointer = brake
+                and Input.activeDevice ~= "gamepad"
+                and fittings.onBrake(point, Lens.getMouseWorldPosition())
+            local click = pointer and ("{{input:primary_attack}} to " .. (flight.brake and "release" or "brake"))
             if point and point.kind == "console" then
-                prompt = beside and (click or "E  " .. brake) or "E  Console"
+                prompt = beside and (click or "{{input:interact}}  " .. brake) or "{{input:interact}}  Console"
             end
             if brake and not beside then
-                guide = click or "B  " .. brake
+                guide = click or "{{input:handbrake}}  " .. brake
             elseif flight.phase == "flight" and not brake then
                 guide = flight.brake and "Brake set" or "Brake at desk"
             end
@@ -536,7 +540,11 @@ function view.hud(realm)
             local location = interior.location(area)
             local status = flying and flight:status() or guide
             local scale = panelScale()
-            if Fonts.measureWidth("small", location, scale) + Fonts.measureWidth("small", status, scale) > W - 22 then
+            if
+                flying
+                and Fonts.measureWidth("small", location, scale) + Fonts.measureWidth("small", status, scale)
+                    > W - 22
+            then
                 status = "In flight"
             end
             tag(location, 0, 0, c.textFocused)

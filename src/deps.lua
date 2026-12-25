@@ -18,6 +18,8 @@ require("src.constants")
 Util = require("src.util")
 
 -- engine-related requires
+Timers = require("src.engine.timers")
+Storage = require("src.engine.storage")
 Audio = require("src.engine.audio")
 Collision = require("src.engine.collision")
 Events = require("src.engine.events")
@@ -30,6 +32,8 @@ Height = require("src.engine.height")
 Herald = require("src.engine.herald")
 Tag = require("src.engine.tag")
 Debug = require("src.engine.dbg") -- depends on Herald & Events; must be loaded after
+Settings = require("src.engine.settings") -- depends on Input, Audio & Debug; must be loaded after
+Save = require("src.engine.save") -- depends on Storage; must be loaded after
 Transition = require("src.engine.transition")
 Weather = require("src.engine.weather")
 
@@ -206,18 +210,19 @@ GArt["hanok-garden"] = love.graphics.newImage("art/ui/hanok/disguise-garden.png"
 GArt["hanok-chart"] = love.graphics.newImage("art/ui/hanok/astral-map.png")
 
 local OPENMONO_REGULAR = "fonts/openmono-kinky/OpenMonoKinky-Regular.ttf"
+-- Only draws letters, digits and basic punctuation; other characters come from the fallback.
 local KOREAN_CALLIGRAPHY = "fonts/korean-calligraphy/Korean_Calligraphy.ttf"
 
 ---@type table<string, love.Font> Global font table populated and refreshed by `Fonts.rebuild()`.
 GFonts = {}
 
-Fonts.register("title", { path = KOREAN_CALLIGRAPHY, baseSize = 11 })
-Fonts.register("body", { path = KOREAN_CALLIGRAPHY, baseSize = 7.25 })
-Fonts.register("dialogue", { path = KOREAN_CALLIGRAPHY, baseSize = 8.5 })
-Fonts.register("small", { path = KOREAN_CALLIGRAPHY, baseSize = 6 })
+Fonts.register("title", { path = KOREAN_CALLIGRAPHY, fallback = OPENMONO_REGULAR, baseSize = 11 })
+Fonts.register("body", { path = KOREAN_CALLIGRAPHY, fallback = OPENMONO_REGULAR, baseSize = 7.25 })
+Fonts.register("dialogue", { path = KOREAN_CALLIGRAPHY, fallback = OPENMONO_REGULAR, baseSize = 8.5 })
+Fonts.register("small", { path = KOREAN_CALLIGRAPHY, fallback = OPENMONO_REGULAR, baseSize = 6 })
 Fonts.register("debug", { path = OPENMONO_REGULAR, baseSize = 4.5 })
 Fonts.register("startTitle", { path = "fonts/ninja-font.ttf", baseSize = 44, pixel = true, lineHeight = 0.7 })
-Fonts.register("startPrompt", { path = KOREAN_CALLIGRAPHY, baseSize = 8.5 })
+Fonts.register("startPrompt", { path = KOREAN_CALLIGRAPHY, fallback = OPENMONO_REGULAR, baseSize = 8.5 })
 Fonts.rebuild(View.getScale())
 
 GTheme = require("src.ui.theme")

@@ -1,0 +1,75 @@
+import type { BlockCluster, ColliderRect, TileRecord } from "./types";
+
+/** Compiled output of `maps/test-plateau.lua`. */
+export const PLATEAU: {
+  readonly flat: readonly TileRecord[];
+  readonly tiles: readonly TileRecord[];
+  readonly groups: readonly BlockCluster[];
+  readonly rects: readonly ColliderRect[];
+} = {
+  flat: [
+    [52,140,"sticker.detail","flowers"], [108,140,"sticker.detail","pebbles"], [188,148,"sticker.detail","tuft1"], [208,104,"sticker.detail","clover"],
+    [248,100,"sticker.detail","twigs"],
+  ],
+  tiles: [
+    [336,64,"wall.clay","wallBE",1], [336,48,"wall.clay","wallE",1], [320,64,"wall.clay","wallBX",1], [320,48,"wall.clay","wallX",1], [304,64,"wall.clay","wallBW",1],
+    [304,48,"wall.clay","wallW",1], [160,32,"cap.sod","capNE",3], [144,32,"cap.sod","capN",3], [96,32,"cap.sod","capN",3], [80,32,"cap.sod","capNW",3],
+    [272,32,"cap.stone","capNE",5], [256,32,"cap.stone","capN",5], [240,32,"cap.stone","capN",5], [224,32,"cap.stone","capNW",5], [336,8,"cap.stone","capNE",2],
+    [320,8,"cap.stone","capN",2], [304,8,"cap.stone","capNW",2], [336,24,"cap.stone","capE",2], [320,24,"cap.stone","capX",2], [304,24,"cap.stone","capW",2],
+    [272,56,"wall.stone","wallBE",5], [256,56,"wall.stone","wallBX",5], [240,56,"wall.stone","wallBX",5], [224,56,"wall.stone","wallBW",5],
+    [336,56,"wall.stone","wallBE",2], [320,56,"wall.stone","wallBX",2], [304,56,"wall.stone","wallBW",2], [160,48,"cap.sod","capE",3], [144,48,"cap.sod","capX",3],
+    [96,48,"cap.sod","capX",3], [80,48,"cap.sod","capW",3], [272,48,"cap.stone","capSE",5], [256,48,"cap.stone","capS",5], [240,48,"cap.stone","capS",5],
+    [224,48,"cap.stone","capSW",5], [336,40,"cap.stone","capSE",2], [320,40,"cap.stone","capS",2], [304,40,"cap.stone","capSW",2],
+    [88,44,"sticker.detail","flowers",3], [160,64,"cap.sod","capE",3], [144,64,"cap.sod","capX",3], [128,64,"cap.sod","capX",3], [112,64,"cap.sod","capX",3],
+    [96,64,"cap.sod","capX",3], [80,64,"cap.sod","capW",3], [160,92,"wall.clay","wallMBE",3], [144,92,"wall.clay","wallMBX",3], [128,112,"wall.clay","wallBX",3],
+    [128,96,"wall.clay","wallX",3], [128,92,"wall.clay","wallTX",3], [112,112,"wall.clay","wallBX",3], [112,96,"wall.clay","wallX",3],
+    [112,92,"wall.clay","wallTX",3], [96,112,"wall.clay","wallBX",3], [96,96,"wall.clay","wallX",3], [96,92,"wall.clay","wallTX",3], [80,112,"wall.clay","wallBW",3],
+    [80,96,"wall.clay","wallW",3], [80,92,"wall.clay","wallTW",3], [160,80,"cap.sod","capSE",3], [144,80,"cap.sod","capS",3], [128,80,"cap.sod","capS",3],
+    [112,80,"cap.sod","capS",3], [96,80,"cap.sod","capS",3], [80,80,"cap.sod","capSW",3], [32,88,"cap.clay","capVN",6], [150,74,"sticker.detail","tuft3",3],
+    [128,16,"cap.sodDark","capNE",4], [112,16,"cap.sodDark","capNW",4], [128,48,"cap.sod","capX",4], [112,48,"cap.sod","capX",4], [128,48,"wall.clay","wallBE",4],
+    [128,44,"wall.clay","wallTE",4], [112,48,"wall.clay","wallBW",4], [112,44,"wall.clay","wallTW",4], [128,32,"cap.sodDark","capSE",4],
+    [112,32,"cap.sodDark","capSW",4], [160,112,"wall.clay","wallBE",7], [144,112,"wall.clay","wallBW",7], [32,128,"wall.clay","wallVB",6],
+    [32,112,"wall.clay","wallV",6], [144,104,"wall.clay","wallInset",7], [160,104,"cap.clay","capHE",7], [144,104,"cap.clay","capHW",7],
+    [32,104,"cap.clay","capVS",6], [160,136,"wall.clay","wallBE",8], [144,136,"wall.clay","wallBW",8], [272,112,"cap.clay","capVN",12],
+    [256,120,"cap.clay","capVN",11], [240,128,"cap.clay","capVN",10], [224,136,"cap.clay","capVN",9], [160,128,"cap.clay","capHE",8], [144,128,"cap.clay","capHW",8],
+    [160,160,"wall.clay","wallBE",13], [144,160,"wall.clay","wallBW",13], [272,160,"wall.clay","wallBE",12], [272,144,"wall.clay","wallE",12],
+    [256,160,"wall.clay","wallBX",11], [256,144,"wall.clay","wallW",11], [240,160,"wall.clay","wallBX",10], [224,160,"wall.clay","wallBW",9],
+    [160,152,"cap.clay","capHE",13], [144,152,"cap.clay","capHW",13], [272,128,"cap.clay","capVS",12], [256,136,"cap.clay","capVS",11],
+    [240,144,"cap.clay","capVS",10], [224,152,"cap.clay","capVS",9], [128,192,"wall.clay","wallBE",14], [128,188,"wall.clay","wallTE",14],
+    [112,192,"wall.clay","wallBX",14], [112,188,"wall.clay","wallTX",14], [96,192,"wall.clay","wallBX",14], [96,188,"wall.clay","wallTX",14],
+    [80,192,"wall.clay","wallBW",14], [80,188,"wall.clay","wallTW",14], [128,176,"cap.sod","capHE",14], [112,176,"cap.sod","capHX",14], [96,176,"cap.sod","capHX",14],
+    [80,176,"cap.sod","capHW",14],
+  ],
+  groups: [
+    ["clay",0,3,[[20,4],[21,4],[20,5],[22,4],[21,5],[22,5]],1,"",80],
+    ["stone",3,5,[[20,4],[21,4],[20,5],[22,4],[21,5],[20,6],[22,5],[21,6],[22,6]],2,"1",96],
+    ["sod",0,4,[[6,5],[7,5],[6,6],[8,5],[7,6],[6,7],[9,5],[8,6],[7,7],[6,8],[10,5],[9,6],[8,7],[7,8],[11,5],[10,6],[9,7],[8,8],[11,6],[10,7],[9,8],[11,7],[10,8],[11,8]],3,"",128],
+    ["sod",4,6,[[8,5],[9,5],[8,6],[9,6]],4,"3",128.001],
+    ["stone",3,4,[[15,5],[16,5],[15,6],[17,5],[16,6],[18,5],[17,6],[18,6]],5,"",96],
+    ["clay",0,3,[[3,8],[3,9]],6,"",144],
+    ["clay",0,3,[[10,9],[11,9]],7,"",144],
+    ["clay",0,2,[[10,10],[11,10]],8,"",160],
+    ["clay",0,1,[[15,10],[15,11]],9,"",176],
+    ["clay",0,2,[[16,10],[16,11]],10,"",176],
+    ["clay",0,3,[[17,10],[17,11]],11,"",176],
+    ["clay",0,4,[[18,10],[18,11]],12,"",176],
+    ["clay",0,1,[[10,11],[11,11]],13,"",176],
+    ["sod",0,2,[[6,13],[7,13],[8,13],[9,13]],14,"",208],
+  ],
+  rects: [
+    { clusterId: 1, x: 304, y: 48, width: 48, height: 32 },
+    { clusterId: 2, x: 304, y: 48, width: 48, height: 48 },
+    { clusterId: 3, x: 80, y: 64, width: 96, height: 64 },
+    { clusterId: 4, x: 112, y: 64, width: 32, height: 32 },
+    { clusterId: 5, x: 224, y: 64, width: 64, height: 32 },
+    { clusterId: 6, x: 32, y: 112, width: 16, height: 32 },
+    { clusterId: 7, x: 144, y: 128, width: 32, height: 16 },
+    { clusterId: 8, x: 144, y: 144, width: 32, height: 16 },
+    { clusterId: 9, x: 224, y: 144, width: 16, height: 32 },
+    { clusterId: 10, x: 240, y: 144, width: 16, height: 32 },
+    { clusterId: 11, x: 256, y: 144, width: 16, height: 32 },
+    { clusterId: 12, x: 272, y: 144, width: 16, height: 32 },
+    { clusterId: 13, x: 144, y: 160, width: 32, height: 16 },
+    { clusterId: 14, x: 80, y: 192, width: 64, height: 16 },
+  ],
+};

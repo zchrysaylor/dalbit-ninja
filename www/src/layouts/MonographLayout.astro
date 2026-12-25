@@ -1,0 +1,122 @@
+---
+import type { CollectionEntry } from "astro:content";
+import LabIsland from "../components/LabIsland.astro";
+import SiteHead from "../components/SiteHead.astro";
+import ThemeIcons from "../components/ThemeIcons.astro";
+import Wash from "../components/Wash.astro";
+import { CHAPTERS, chapterHref, hanNumeral, PART_HEADINGS } from "../lib/chapters";
+import { esc } from "../lib/escape-html";
+import { plainText } from "../lib/markdown";
+import "../styles/fonts.css";
+import "../styles/monograph.css";
+
+/** A chapter page, or a titled page without a chapter (such as the 404). */
+type Props =
+  | { chapter: CollectionEntry<"chapters">["data"]; title?: never }
+  | { chapter?: never; title: string };
+
+const { chapter, title } = Astro.props;
+const order = chapter?.order ?? 0;
+const total = hanNumeral(CHAPTERS.length);
+const previous = chapter && CHAPTERS.find((c) => c.order === order - 1);
+const next = chapter && CHAPTERS.find((c) => c.order === order + 1);
+
+const ICON_PREVIOUS =
+  '<svg class="ico ico-arr" viewBox="0 0 20 12" aria-hidden="true"><path d="M18 6H3M6.5 2.5L2.5 6l4 3.5M18 3.5L15.5 6 18 8.5"/></svg>';
+const ICON_NEXT =
+  '<svg class="ico ico-arr" viewBox="0 0 20 12" aria-hidden="true"><path d="M2 6h15M13.5 2.5L17.5 6l-4 3.5M2 3.5L4.5 6 2 8.5"/></svg>';
+---
+
+<!doctype html>
+<html lang="en" data-theme="night">
+  <head>
+    <SiteHead title={`${chapter?.title ?? title} · Dalbit Ninja`} description={chapter && plainText(chapter.leadHtml)}>
+      {chapter && <link rel="alternate" type="text/markdown" href={`${chapterHref(order)}.md`} />}
+    </SiteHead>
+  </head>
+  <body>
+    <div class="page-grain" aria-hidden="true"></div>
+    <div class="shell">
+      <div class="spread">
+        <aside class="rail-left">
+          <div class="rail-head">
+            <a class="brand" href="/" title="Back to Dalbit Ninja home">
+              <img src="/images/player.png" width="24" height="24" alt="" />
+              <span>Dalbit Ninja</span>
+            </a>
+            <button id="theme" type="button" aria-label="Switch to light grey edition" title="Toggle edition"><ThemeIcons /></button>
+          </div>
+          <div class="byline">
+            <span>Contents</span>
+            <span id="chapPos">{chapter && <><span class="han">{hanNumeral(order)}</span><span class="slash">/</span><span class="han">{total}</span></>}</span>
+          </div>
+          <div class="track">
+            {CHAPTERS.map((c) => <i class:list={{ here: c.order === order, seen: c.order < order }} />)}
+          </div>
+          <nav class="toc" aria-label="Chapters">
+            {
+              PART_HEADINGS.map((heading, partIndex) => (
+                <>
+                  <div class="toc-part"><span class="han">{hanNumeral(partIndex + 1)}</span> · {heading}</div>
+                  {CHAPTERS.filter((c) => c.partIndex === partIndex).map((c) => (
+                    <a href={chapterHref(c.order)} aria-current={c.order === order ? "page" : undefined}><span>{hanNumeral(c.order)}</span>{c.title}</a>
+                  ))}
+                </>
+              ))
+            }
+          </nav>
+          <nav class="navsmall" aria-label="Select chapter">
+            <a class="mini-home" href="/" aria-label="Dalbit Ninja home"><svg class="ico ico-seal" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5L14.5 8 8 14.5 1.5 8Z"></path><path d="M8 4.6L11.4 8 8 11.4 4.6 8Z"></path></svg></a>
+            <select id="chooser" aria-label="Chapter" autocomplete="off">
+              {!chapter && <option value="" selected disabled>{title}</option>}
+              {CHAPTERS.map((c) => <option value={chapterHref(c.order)} selected={c.order === order}>{`${hanNumeral(c.order)} · ${c.title}`}</option>)}
+            </select>
+            <span id="total">{chapter && <><span class="han">{hanNumeral(order)}</span><span class="slash">/</span><span class="han">{total}</span></>}</span>
+            <button id="back" type="button" aria-label="Previous chapter" disabled={!previous} set:html={ICON_PREVIOUS} />
+            <button id="forward" type="button" aria-label="Next chapter" disabled={!next} set:html={ICON_NEXT} />
+            <button id="themeSmall" type="button" aria-label="Switch to light grey edition" title="Toggle edition"><ThemeIcons /></button>
+          </nav>
+        </aside>
+        <main
+          class="folio-col"
+          data-prev-href={previous && chapterHref(previous.order)}
+          data-next-href={next && chapterHref(next.order)}
+        >
+          <Wash class="scroll-wash" />
+          <div id="reader">
+            {
+              chapter ? (
+                <>
+                  <div class="chapter-meta"><span>{chapter.topic}</span><span class="sep">·</span><span>Chapter <span class="han">{hanNumeral(order)}</span> of <span class="han">{total}</span></span></div>
+                  <h1 tabindex="-1" set:html={chapter.headlineHtml} />
+                  <p class="intro" set:html={chapter.leadHtml} />
+                  <LabIsland id={chapter.labId} />
+                  <article>
+                    <slot />
+                    <div class="refs">
+                      <span class="eyebrow">Key files</span>
+                      {chapter.refs.map((ref) => <code set:html={esc(ref).replaceAll("/", "/<wbr>")} />)}
+                    </div>
+                    <div class="folio-rule" aria-hidden="true">§</div>
+                    <div class="foot">
+                      {previous ? <a href={chapterHref(previous.order)}><Fragment set:html={ICON_PREVIOUS} /><span><span class="han">{hanNumeral(previous.order)}</span>. {previous.title}</span></a> : <span>Start of the guide</span>}
+                      {next ? <a href={chapterHref(next.order)}><span><span class="han">{hanNumeral(next.order)}</span>. {next.title}</span><Fragment set:html={ICON_NEXT} /></a> : <span>End of the guide</span>}
+                    </div>
+                  </article>
+                </>
+              ) : (
+                <slot />
+              )
+            }
+          </div>
+        </main>
+      </div>
+    </div>
+    <noscript>Enable JavaScript to use the interactive figures.</noscript>
+    <script>
+      import { initMonograph } from "../lib/monograph-client";
+
+      initMonograph();
+    </script>
+  </body>
+</html>

@@ -306,6 +306,26 @@ local PARENT_REQUIRE_ALLOWLIST = {
     ["src.vessel.husk.Husk"] = true,
 }
 
+-- LÖVE APIs that only their owning engine modules may use, matched as plain text.
+local INPUT_OWNER = { ["src/engine/input.lua"] = true }
+local AUDIO_OWNER = { ["src/engine/audio.lua"] = true }
+local SETTINGS_OWNER = { ["src/engine/settings.lua"] = true }
+local OWNED_LOVE_APIS = {
+    {
+        name = "love.mouse.getPosition",
+        owners = { ["src/engine/input.lua"] = true, ["src/engine/lens.lua"] = true },
+        instead = "Input.getMousePosition() or Lens.getMouseWorldPosition()",
+    },
+    { name = "love.keyboard.isDown", owners = INPUT_OWNER, instead = "Input.isActionDown()" },
+    { name = "love.mouse.isDown", owners = INPUT_OWNER, instead = "Input.isActionDown()" },
+    { name = "love.joystick.", owners = INPUT_OWNER, instead = "Input" },
+    { name = "love.audio.", owners = AUDIO_OWNER, instead = "Audio" },
+    { name = "love.window.setMode", owners = SETTINGS_OWNER, instead = "Settings" },
+    { name = "love.window.updateMode", owners = SETTINGS_OWNER, instead = "Settings" },
+    { name = "love.window.setFullscreen", owners = SETTINGS_OWNER, instead = "Settings.setFullscreen()" },
+    { name = "love.window.setVSync", owners = SETTINGS_OWNER, instead = "Settings.setVsync()" },
+}
+
 -- 4. Per-file rules on src/
 local classParents = {} -- className -> parentName
 local classFields = {} -- className -> { [fieldName] = { type = ..., file = ..., line = ... } }
@@ -415,17 +435,11 @@ for _, path in ipairs(srcFiles) do
             fail(path, i, "Only src/engine/physics.lua may call world:setCallbacks")
         end
 
-        -- 4d. love.mouse.getPosition only inside input.lua and lens.lua
-        if
-            path ~= "src/engine/input.lua"
-            and path ~= "src/engine/lens.lua"
-            and code:match("love%.mouse%.getPosition%s*%(")
-        then
-            fail(
-                path,
-                i,
-                "Use Input.getMousePosition() or Lens.getMouseWorldPosition() instead of love.mouse.getPosition()"
-            )
+        -- 4d. LÖVE APIs wrapped by one engine module
+        for _, api in ipairs(OWNED_LOVE_APIS) do
+            if not api.owners[path] and code:find(api.name, 1, true) then
+                fail(path, i, string.format("Use %s instead of calling %s directly", api.instead, api.name))
+            end
         end
 
         -- 4e. Single HUMP camera owned by lens.lua

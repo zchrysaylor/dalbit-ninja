@@ -43,13 +43,18 @@ function love.load(args)
         return
     end
 
-    love.window.setMode(WINDOW_WIDTH, WINDOW_HEIGHT, {
-        vsync = true,
-        fullscreen = false,
+    -- dev runners returned above, so they keep in-memory storage and default settings
+    Storage.useDisk()
+    Settings.load()
+
+    local values = Settings.values
+    love.window.setMode(values.windowWidth, values.windowHeight, {
+        vsync = values.vsync and 1 or 0,
+        fullscreen = values.fullscreen,
         resizable = true,
     })
-    Lens.setZoom(View.getScale())
-    Fonts.rebuild(View.getScale())
+    love.resize(love.graphics.getDimensions())
+    love.keyboard.setKeyRepeat(true) -- holding an arrow keeps moving a menu slider
     GStateStack:push(StartState.new())
 end
 
@@ -104,13 +109,63 @@ function love.textinput(text)
     Input:textInput(text)
 end
 
----Advance UI tweens and the top game state, clamping long frames to `MAX_DT`.
+---Forward gamepad button presses to the input manager.
+---@param _joystick love.Joystick
+---@param button love.GamepadButton
+---@return nil
+function love.gamepadpressed(_joystick, button)
+    Input:gamepadPressed(button)
+end
+
+---Forward gamepad button releases to the input manager.
+---@param _joystick love.Joystick
+---@param button love.GamepadButton
+---@return nil
+function love.gamepadreleased(_joystick, button)
+    Input:gamepadReleased(button)
+end
+
+---Forward gamepad axis changes to the input manager.
+---@param _joystick love.Joystick
+---@param axis love.GamepadAxis
+---@param value number
+---@return nil
+function love.gamepadaxis(_joystick, axis, value)
+    Input:gamepadAxis(axis, value)
+end
+
+---Tell the input manager that a controller disconnected.
+---@param _joystick love.Joystick
+---@return nil
+function love.joystickremoved(_joystick)
+    Input:gamepadRemoved()
+end
+
+---Forward mouse movement to the input manager.
+---@param _x number
+---@param _y number
+---@param dx number
+---@param dy number
+---@return nil
+function love.mousemoved(_x, _y, dx, dy)
+    Input:mouseMoved(dx, dy)
+end
+
+---Advance audio in real time, then UI tweens and the top game state with long frames clamped to `MAX_DT`.
 ---@param dt number
 ---@return nil
 function love.update(dt)
+    Audio.update(dt)
     dt = math.min(dt, MAX_DT)
     GUiFlux:update(dt)
     GStateStack:update(dt)
+end
+
+---Store settings and unsaved progress before the game closes.
+---@return nil
+function love.quit()
+    Settings.save()
+    Save.flush()
 end
 
 ---Render the state stack and any enabled debug overlays.

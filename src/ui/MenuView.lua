@@ -18,11 +18,13 @@ local BANNER_FACE_HEIGHT = 13
 local TITLE_GAP = 5
 local CONTENT_INSET = 4 -- interior panel margin around the rows
 local ROW_GAP = 3
+local CLICK_SOUND = "audio/hanok/click.flac"
 
 ---@class MenuPage
 ---@field title string
 ---@field width? integer Minimum panel width in UI pixels; expands automatically if content is wider.
 ---@field items MenuItem[]
+---@field initialFocus? integer Item to focus when opened; defaults to the first focusable item.
 
 ---@class MenuPageLayout
 ---@field panel MenuRect
@@ -114,7 +116,7 @@ end
 ---@param page MenuPage
 ---@return nil
 function MenuView:openPage(page)
-    table.insert(self.pages, { page = page, focusIndex = findFocusable(page.items, 1, 1) })
+    table.insert(self.pages, { page = page, focusIndex = findFocusable(page.items, page.initialFocus or 1, 1) })
     self.pressedItem = nil
     self.draggedItem = nil
 end
@@ -170,6 +172,7 @@ function MenuView:adjust(item, delta)
 
     local handler = widgets.getHandler(item)
     if handler.adjust then
+        Audio.play(CLICK_SOUND, { bus = "ui" })
         handler.adjust(item, delta)
     end
 end
@@ -184,6 +187,7 @@ function MenuView:activate(item)
 
     local handler = widgets.getHandler(item)
     if handler.activate then
+        Audio.play(CLICK_SOUND, { bus = "ui" })
         handler.activate(item, self)
     end
 end

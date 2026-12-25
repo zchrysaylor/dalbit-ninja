@@ -97,6 +97,7 @@ end
 ---@return nil
 function love.conf(t)
     t.version = "11.5"
+    t.identity = "dalbit-ninja"
 
     if shouldSuppressFocus() then
         suppressMacFocus()
@@ -106,7 +107,6 @@ function love.conf(t)
     t.modules.highdpi = false
 
     -- deactivating unused interaction methods
-    t.modules.joystick = false
     t.modules.touch = false
 
     -- t.window.icon = ""

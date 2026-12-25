@@ -70,7 +70,7 @@ return function(s)
         "landing settles into idle"
     )
 
-    -- Normal jump cannot scale the 32px plateau; jumping + flipping can, and walking off a ledge cannot flip.
+    -- Normal jump cannot scale the 32px plateau; jumping + flipping can, and walking off a ledge only allows a brief coyote jump.
     realm:loadMap("test-plateau", 128, 144)
     s.press(KEY_UP)
     s.tap(KEY_JUMP)
@@ -83,16 +83,27 @@ return function(s)
     s.wait(10)
     s.screenshot("on-plateau")
 
-    s.press(KEY_DOWN)
-    s.expect(
-        s.waitUntil(function()
-            return player.isAirborne
-        end, 50),
-        "walks off plateau rim"
-    )
-    s.release(KEY_DOWN)
+    local function walkOffRim()
+        s.press(KEY_DOWN)
+        s.expect(
+            s.waitUntil(function()
+                return player.isAirborne
+            end, 50),
+            "walks off plateau rim"
+        )
+        s.release(KEY_DOWN)
+    end
+
+    walkOffRim()
     s.tap(KEY_JUMP)
-    s.expect(player.vz < 0 and anim.pose == "fall", "ledge drop cannot start a flip")
+    s.expect(player.vz > 0 and anim.pose == "jump", "coyote time allows a jump just after leaving a ledge")
+    s.waitUntil(landed, 60)
+
+    realm:loadMap("test-plateau", 128, 120, 4)
+    walkOffRim()
+    s.waitSeconds(0.15)
+    s.tap(KEY_JUMP)
+    s.expect(player.vz < 0 and anim.pose == "fall", "a late ledge drop can neither jump nor flip")
     s.waitUntil(landed, 30)
 
     -- Flip window expires over a longer drop, and overhead ceilings still clamp a boosted jump.

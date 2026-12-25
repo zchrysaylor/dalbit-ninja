@@ -1,0 +1,84 @@
+/*
+ * OpenMono Kinky and OpenMono Nerd, copyright 2015-2026 Renzhi Li, 2025 Ahmed Hatem, 2026 Anomaly.
+ * Dokdo by FONTRIX (https://fonts.google.com/specimen/Dokdo).
+ * Ma Shan Zheng, copyright 2018 The Ma Shan Zheng Project Authors (https://github.com/googlefonts/mashanzheng).
+ * These are licensed under the SIL Open Font License, Version 1.1 (https://openfontlicense.org/).
+ * Korean Calligraphy by hijoju (https://www.dafont.com/korean-calligraphy.font), 100% free.
+ *
+ * The files are subsets, built by scripts/build-fonts.py except Ma Shan Zheng, which holds only the numerals 一 to 十.
+ * Dokdo holds only 달빛 닌자. Korean Calligraphy is the font the game uses. It has one weight and no italic,
+ * no Hangul and few symbols, so OpenMono Kinky supplies the rest, as it does in the game.
+ */
+@font-face {
+  font-family: "OpenMono Kinky";
+  src: url("/fonts/openmono-kinky-regular.woff2?v=1") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "OpenMono Kinky";
+  src: url("/fonts/openmono-kinky-bold.woff2?v=1") format("woff2");
+  font-weight: 600 700;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "OpenMono Kinky";
+  src: url("/fonts/openmono-kinky-italic.woff2?v=1") format("woff2");
+  font-weight: 400;
+  font-style: italic;
+  font-display: swap;
+}
+@font-face {
+  font-family: "OpenMono Nerd";
+  src: url("/fonts/openmono-nerd-regular.woff2?v=1") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "OpenMono Nerd";
+  src: url("/fonts/openmono-nerd-bold.woff2?v=1") format("woff2");
+  font-weight: 600 700;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "OpenMono Nerd";
+  src: url("/fonts/openmono-nerd-italic.woff2?v=1") format("woff2");
+  font-weight: 400;
+  font-style: italic;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Dokdo";
+  src: url("/fonts/dokdo-title.woff2?v=1") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Ma Shan Zheng";
+  src: url("/fonts/ma-shan-zheng-numerals.woff2?v=1") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+/* Claiming every weight and an italic stops browsers from faking them. */
+@font-face {
+  font-family: "Korean Calligraphy";
+  src: url("/fonts/korean-calligraphy.woff2?v=1") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+  size-adjust: 118%;
+}
+@font-face {
+  font-family: "Korean Calligraphy";
+  src: url("/fonts/korean-calligraphy.woff2?v=1") format("woff2");
+  font-weight: 100 900;
+  font-style: italic;
+  font-display: swap;
+  size-adjust: 118%;
+}

@@ -1,0 +1,70 @@
+---
+order: 10
+title: "Shadows & batches"
+topic: "Rendering · pixels"
+headlineHtml: "Where can a <em>shadow</em> land?"
+leadHtml: "Draw order puts a shadow beneath its owner. A second test decides which individual pixels survive, clipping shadows cleanly at cliff edges while letting them cross seams onto same-height bridges."
+labId: "10"
+refs:
+  - "src/tilemap/render/TileRenderer.lua"
+  - "src/tilemap/render/SurfaceMask.lua"
+  - "src/tilemap/render/shadowProjection.lua"
+  - "src/engine/shaders.lua"
+---
+
+import CodeBlock from "../../components/CodeBlock.astro";
+import Fold from "../../components/Fold.astro";
+import Ladder from "../../components/Ladder.astro";
+import Shot from "../../components/Shot.astro";
+
+## Three passes make the picture
+
+<Ladder>
+  <li><strong>Flat ground.</strong> Draw the repeating fill, explicit ground, ground terrain, and ground stickers in that order. Static `SpriteBatch`es let LÖVE issue one call per contiguous run while preserving exact layer order.</li>
+  <li><strong>Sorted world.</strong> Reuse the sorted elevated tiles. Gather dynamic entries within camera bounds plus 32 px padding, resolve occlusion, sort dynamic entries, merge both streams in linear time, and draw the visible slice.</li>
+  <li><strong>Overhead.</strong> Draw the explicit overhead layer last. Roofs here always cover characters underneath, whereas props that interleave with actors belong in the sorted stream.</li>
+</Ladder>
+
+Each static tile occupies a fixed slot in its tileset’s `SpriteBatch`. Only consecutive tiles sharing a tileset draw in one range call; for `grass, grass, actor, grass` the actor splits the batch because regrouping all grass together would break occlusion.
+
+## A second image stores the floor
+
+`SurfaceMask` is a nearest-filtered RGBA8 offscreen canvas in projected room coordinates. Bytes encode two 16-bit numbers: `R + 256 × G` is height in pixels (`65535` for walls and void, `0` for ground) and `B + 256 × A` is cap group ID. Groups reject mismatched pixels only when both target and mask IDs are nonzero—because platform decks and walkable prop tops write `groupId = 0`, a shadow targeting height 32, group 3 carries cleanly across a 32 px bridge seam.
+
+<CodeBlock
+  file="src/engine/shaders.lua"
+  label="shaders.shadowMask"
+  lang="glsl"
+  code={`vec4 enc = Texel(uSurfaceMask, maskUV);
+  number maskHeight = floor(enc.r * 255.0 + 0.5) + floor(enc.g * 255.0 + 0.5) * 256.0;
+  number maskCluster = floor(enc.b * 255.0 + 0.5) + floor(enc.a * 255.0 + 0.5) * 256.0;
+
+  if (abs(maskHeight - uTargetHeight) > 0.5) {
+      discard;
+  }
+  // Platform decks encode maskCluster == 0 so shadows cross cliff-to-bridge seams cleanly.
+  if (uTargetCluster > 0.5 && maskCluster > 0.5 && abs(maskCluster - uTargetCluster) > 0.5) {
+      discard;
+  }
+
+  // Overhang projection: discard pixels still covered on the caster's plane.
+  if (uProjectionDrop > 0.5) {
+      vec2 casterPos = worldPos - vec2(0.0, uProjectionDrop);
+      vec2 casterUV = (casterPos - uMaskOrigin) * uMaskInvSize;
+      if (casterUV.x >= 0.0 && casterUV.x < 1.0 && casterUV.y >= 0.0 && casterUV.y < 1.0) {
+          vec4 casterEnc = Texel(uSurfaceMask, casterUV);
+          number casterMaskH = floor(casterEnc.r * 255.0 + 0.5) + floor(casterEnc.g * 255.0 + 0.5) * 256.0;
+          if (casterMaskH >= uCasterHeight - 0.5 && casterMaskH < 65534.5) {
+              discard;
+          }
+      }
+  }`}
+/>
+
+<Fold summary="Overhang drop-shadow projection onto lower terraces">
+
+Eight perimeter samples around a shadow scan for lower receiving surfaces. Each distinct lower height and group spawns a `proxyShadow` entry shifted south by `uProjectionDrop`. The shader accepts the lower receiver, then looks back north by that drop; if a solid surface at or above `uCasterHeight` covers that spot, the pixel is discarded so projected shadows never bleed underneath bridges or ledges.
+
+<Shot name="ledge-shadow-masked" alt="Playtest showing the shadow clipped at the edge of a grassy ledge" />
+
+</Fold>

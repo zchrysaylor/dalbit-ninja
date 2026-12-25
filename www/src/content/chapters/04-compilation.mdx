@@ -1,0 +1,70 @@
+---
+order: 4
+title: "Compilation"
+topic: "Geometry before artwork"
+headlineHtml: "From cells to <em>cliffs</em>"
+leadHtml: "One plateau covers 24 cells. Physics can represent it with a single box. Sorting needs several vertical strips. Art needs to know which edges are exposed. The compiler builds each view once."
+labId: "04"
+refs:
+  - "src/tilemap/MapCompiler.lua"
+  - "src/tilemap/mapGeometry.lua"
+  - "src/tilemap/mapTileBuilder.lua"
+  - "src/tilemap/grid.lua"
+---
+
+import Callout from "../../components/Callout.astro";
+import CodeBlock from "../../components/CodeBlock.astro";
+import Fold from "../../components/Fold.astro";
+import Ladder from "../../components/Ladder.astro";
+
+## Pass one · Find the solids
+
+<Ladder>
+  <li><strong>Flood fill.</strong> Starting at an unvisited layer, follow north, east, south and west neighbors with the same material, variant, bottom and top. Each connected set becomes a cluster. Diagonally touching cells stay separate.</li>
+  <li><strong>Index the surfaces.</strong> Store the cluster ID at `surfaceClusterIds[row][col][apex]`. A flush layer below creates a support link to its cluster. One cluster can rest on several others.</li>
+  <li><strong>Pack the footprint.</strong> Each collider rectangle has a ground-plane position and dimensions in pixels plus a vertical range. Separately, each continuous north–south stretch in one column becomes a <em>run</em> used for occlusion.</li>
+  <li><strong>Expose the faces.</strong> At a south edge, trace the contiguous stack down and find the floor to its south. Stop the visible drop at the higher of those two levels. A flush wall above can own the face instead.</li>
+</Ladder>
+
+```text
+face top    = row × 16 − apex × 8
+face bottom = row × 16 − floorZ × 8
+```
+
+For the left plateau at row 8 with bare ground to the south, that gives y = 96 to 128. Where the first stair meets it at step 3 the face ends at 104. Only 8 pixels of wall remain.
+
+<CodeBlock
+  file="src/tilemap/MapCompiler.lua & mapGeometry.lua"
+  label="Two-pass compile & south faces"
+  lang="lua"
+  code={`-- MapCompiler.lua: geometry pass precedes tile generation
+  function mapCompiler.compile(mapData)
+      local compiled = mapGeometry.compile(mapData) --[[@as CompiledMap]]
+      mapTileBuilder.build(mapData, compiled)
+      terrainTiles.build(mapData, compiled)
+      mapTileBuilder.buildStickers(mapData, compiled)
+      return compiled
+  end
+
+  -- mapGeometry.lua: stop each exposed south face at the higher floor/stack base
+  local stackBase = findStackBase(mapData, c, r, cluster.base)
+  local southFloor = findSouthFloor(mapData, c, r, cluster.apex, stackBase)
+  local floorZ = math.max(southFloor, stackBase)
+  local dropPx = math.max(0, Height.toPixels(cluster.apex - floorZ))`}
+/>
+
+## Pass two · Choose the art
+
+Adjacent clusters at the same apex with the same cap tileset share a *cap group*. `mapTileBuilder` emits flat layers, caps and walls, and measures how far north-edge raised art overhangs `y = 0` so camera bounds include it. Terrain and stickers compile last, in their own steps, so the editor can refresh either one without repeating the rest.
+
+<Callout title="Clusters vs cap groups">
+
+Two adjacent blocks with matching sod caps at the same apex but different bases remain separate **geometry clusters** (preserving independent colliders and vertical spans), while sharing a single **cap group** so their top edges blend cleanly.
+
+</Callout>
+
+<Fold summary="Running the geometry pass on its own">
+
+Require `src.tilemap.mapGeometry` and call `mapGeometry.compile(mapData)` in tests or tooling to inspect clusters, colliders, column runs, and wall faces with zero `TileAtlas` or `love.graphics` dependencies. Use `MapCompiler.compile(mapData)` for a full playable room with tile records.
+
+</Fold>

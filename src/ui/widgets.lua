@@ -2,7 +2,7 @@
 ---Adding a new widget kind only requires registering one entry in `widgets.TYPES`.
 
 local ROW_HEIGHT = 16
-local INFO_ROW_HEIGHT = 10
+local TEXT_ROW_HEIGHT = 10
 local BUTTON_HEIGHT = 14
 local BUTTON_PADDING_X = 8
 local ROW_CONTROL_GAP = 10
@@ -37,9 +37,17 @@ local CHOICE_VALUE_PADDING_X = 4
 ---@class MenuInfo
 ---@field kind "info"
 ---@field label string
----@field value string
+---@field value string|fun(): string A function is read on every layout and draw.
 
----@alias MenuItem MenuButton|MenuSlider|MenuChoice|MenuInfo
+---Compact selectable row showing an action's current control.
+---@class MenuBinding
+---@field kind "binding"
+---@field label string
+---@field value fun(): string Read on every layout and draw.
+---@field onSelect fun()
+---@field disabled? boolean
+
+---@alias MenuItem MenuButton|MenuSlider|MenuChoice|MenuInfo|MenuBinding
 
 ---@class MenuRect
 ---@field x number
@@ -105,7 +113,7 @@ local function rowTextColor(disabled, isFocused)
     return P.colors.text
 end
 
----Highlight a focused slider or choice row: a warm glow behind it and a left accent rule.
+---Highlight a focused row: a warm glow behind it and a left accent rule.
 ---@param placed MenuItemLayout
 ---@return nil
 local function drawFocusIndicator(placed)
@@ -125,6 +133,41 @@ local function drawRowLabel(placed, isFocused)
         height = placed.h,
         valign = "middle",
         color = rowTextColor(placed.item.disabled, isFocused),
+    })
+end
+
+---Return the current text of an info or binding row.
+---@param item MenuInfo|MenuBinding
+---@return string
+local function rowValue(item)
+    local value = item.value
+    if type(value) == "function" then
+        return value()
+    end
+    return value
+end
+
+---Return the width of a row holding only a label and a text value, in UI pixels.
+---@param item MenuInfo|MenuBinding
+---@return number
+local function textRowWidth(item)
+    local scale = View.getUiScale()
+    return math.ceil(Fonts.measureWidth("body", item.label, scale))
+        + ROW_CONTROL_GAP
+        + math.ceil(Fonts.measureWidth("body", rowValue(item), scale))
+end
+
+---Draw a row's right-aligned text value.
+---@param placed MenuItemLayout
+---@param color ThemeColor
+---@return nil
+local function drawRowValue(placed, color)
+    Fonts.print("body", rowValue(placed.item --[[@as MenuInfo|MenuBinding]]), placed.x, placed.y, {
+        width = placed.w,
+        height = placed.h,
+        align = "right",
+        valign = "middle",
+        color = color,
     })
 end
 
@@ -338,9 +381,9 @@ widgets.TYPES = {
         activate = function(item)
             adjustChoice(item --[[@as MenuChoice]], 1)
         end,
-        pointerPressed = function(placed, mouseX, mouseY)
+        pointerPressed = function(placed, mouseX, mouseY, menu)
             local delta = widgets.contains(placed.left, mouseX, mouseY) and -1 or 1
-            adjustChoice(placed.item --[[@as MenuChoice]], delta)
+            menu:adjust(placed.item, delta)
         end,
         draw = function(placed, state)
             local item = placed.item --[[@as MenuChoice]]
@@ -376,30 +419,41 @@ widgets.TYPES = {
             return false
         end,
         height = function()
-            return INFO_ROW_HEIGHT
+            return TEXT_ROW_HEIGHT
         end,
         minWidth = function(item)
-            local info = item --[[@as MenuInfo]]
-            local scale = View.getUiScale()
-            return math.ceil(Fonts.measureWidth("body", info.label, scale))
-                + ROW_CONTROL_GAP
-                + math.ceil(Fonts.measureWidth("body", info.value, scale))
+            return textRowWidth(item --[[@as MenuInfo]])
         end,
         draw = function(placed)
-            local item = placed.item --[[@as MenuInfo]]
-            local P = GTheme.paper
-            Fonts.print("body", item.label, placed.x, placed.y, {
-                height = placed.h,
-                valign = "middle",
-                color = P.colors.text,
-            })
-            Fonts.print("body", item.value, placed.x, placed.y, {
-                width = placed.w,
-                height = placed.h,
-                align = "right",
-                valign = "middle",
-                color = P.colors.textFocused,
-            })
+            drawRowLabel(placed, false)
+            drawRowValue(placed, GTheme.paper.colors.textFocused)
+        end,
+    },
+
+    binding = {
+        focusable = function(item)
+            return not item.disabled
+        end,
+        height = function()
+            return TEXT_ROW_HEIGHT
+        end,
+        minWidth = function(item)
+            return textRowWidth(item --[[@as MenuBinding]])
+        end,
+        activate = function(item)
+            local binding = item --[[@as MenuBinding]]
+            binding.onSelect()
+        end,
+        pointerPressed = function(placed)
+            return { pressed = placed.item }
+        end,
+        draw = function(placed, state)
+            local item = placed.item --[[@as MenuBinding]]
+            if state.focused and not item.disabled then
+                drawFocusIndicator(placed)
+            end
+            drawRowLabel(placed, state.focused)
+            drawRowValue(placed, rowTextColor(item.disabled, state.focused))
         end,
     },
 }

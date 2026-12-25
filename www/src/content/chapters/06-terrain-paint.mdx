@@ -1,0 +1,86 @@
+---
+order: 6
+title: "Terrain paint"
+topic: "Autotiling · vertices"
+headlineHtml: "One dot, <em>four tiles</em>"
+leadHtml: "The dirt path in the canyon uses dual-grid vertex painting. Instead of painting whole cells, authors paint grid intersections—each vertex supplies one corner bit to all four cells touching it."
+labId: "06"
+refs:
+  - "src/tilemap/terrain.lua"
+  - "src/tilemap/terrainTiles.lua"
+  - "src/tilemap/tileRules.lua"
+  - "src/state/game/editor/terrainTool.lua"
+---
+
+import CodeBlock from "../../components/CodeBlock.astro";
+import DataTable from "../../components/DataTable.astro";
+import Fold from "../../components/Fold.astro";
+
+## Shift your attention to the corners
+
+A 4 × 3 cell patch has 5 × 4 vertices. Inside each cell, `NW` adds 4, `NE` adds 8, `SW` adds 2, and `SE` adds 1. Painting just the NW and SE corners of a cell yields terrain mask `5` (`groundDiNW`). Because grid corners are shared, toggling one interior vertex updates four different corner bits across four adjacent tiles.
+
+Vertices live at `terrain[z][layer][vy][vx]`, where layers draw in fixed order (`floor`, `grit`, `turf`, `accent`). Mask `0` emits nothing; diagonal masks `5` and `10` use dedicated saddle art if present, or fall back to drawing both opposite corner quads.
+
+## Where paint attaches
+
+<DataTable
+  headers={["At the requested height", "Receiver"]}
+  rows={[
+    [
+      "0",
+      "An existing ground floor.",
+    ],
+    [
+      "Above 0",
+      "A matching backing first, then an uncovered cap at that exact apex.",
+    ],
+    [
+      "Open air or a deck alone",
+      "No static paint receiver.",
+    ],
+  ]}
+/>
+
+The terrain compiler, editor preview and editor commit all ask the same `terrain.receiver` helper, ensuring painted vertices are valid wherever at least one of the four touching cells can receive paint. Stickers are separate pixel-anchored sprites and never contribute corner bits.
+
+<CodeBlock
+  file="src/tilemap/terrainTiles.lua & terrain.lua"
+  label="TERRAIN_VERTEX_STAMPS & receiver"
+  lang="lua"
+  code={`-- terrainTiles.lua
+  local TERRAIN_VERTEX_STAMPS = {
+      { -1, -1, 1 }, -- SE
+      { 0, -1, 2 }, -- SW
+      { 0, 0, 4 }, -- NW
+      { -1, 0, 8 }, -- NE
+  }
+
+  -- terrain.lua
+  function terrain.receiver(mapData, compiled, col, row, z)
+      if not mapData:inBounds(col, row) then
+          return nil, nil
+      end
+      if z == 0 then
+          if mapData:hasGround(col, row) then
+              return "ground", nil
+          end
+          return nil, nil
+      end
+      local backing = grid.atHeight(compiled.capBackingByCell, col, row, z)
+      if backing then
+          return "backing", backing
+      end
+      local cid = grid.atHeight(compiled.surfaceClusterIds, col, row, z)
+      if cid and not mapGeometry.isCoveredAbove(mapData, col, row, z) then
+          return "cap", cid
+      end
+      return nil, nil
+  end`}
+/>
+
+<Fold summary="Transparent cutout extraction in TileAtlas">
+
+`TileAtlas` extracts 10 × 3 bands for dirt, dark dirt, and sand. It samples the background color at two reference corners and keys matching pixels to transparent alpha, allowing recolored sheets to stay transparent whenever both corner samples match.
+
+</Fold>

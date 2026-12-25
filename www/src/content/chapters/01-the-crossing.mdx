@@ -1,0 +1,74 @@
+---
+order: 1
+title: "The crossing"
+topic: "A field guide to the engine"
+headlineHtml: "How a <em>tilemap</em> works"
+leadHtml: "Two ninjas can stand at the exact same ground coordinates <em>(136, 96)</em>—one walking across the wooden bridge, the other following the dirt path underneath. Keeping them separate requires coordinated data, queries, physics, sorting, and masking."
+labId: "01"
+refs:
+  - "src/realm/Realm.lua"
+  - "src/tilemap/MapCompiler.lua"
+  - "src/realm/mapTransitions.lua"
+  - "dev/scenarios/navigation.lua"
+---
+
+import Callout from "../../components/Callout.astro";
+import CodeBlock from "../../components/CodeBlock.astro";
+import Fold from "../../components/Fold.astro";
+import Ladder from "../../components/Ladder.astro";
+
+## Follow one piece of ground
+
+Every subsystem in Dalbit Ninja’s custom tilemap meets at this canyon crossing. A single tile column simultaneously supports ground terrain, a raised wooden deck with 28 px of clearance underneath, vertical collision filtering, two-layer A\* routing, and pixel-accurate shadow clipping.
+
+<Ladder>
+  <li><strong>Describe the room.</strong> A Lua table names a grass floor, rectangular blocks, a trail of dirt vertices and a bridge spawn. `MapData` expands it into cells you can edit.</li>
+  <li><strong>Build the static world.</strong> `MapCompiler` finds connected solids, generates collision rectangles and visible faces, then chooses the tiles that draw them.</li>
+  <li><strong>Add the live world.</strong> `Realm` creates the bridge as a prop called a Husk. `MapQuery` combines its deck with cells and compiled geometry. A single point now has two possible floors.</li>
+  <li><strong>Move and draw.</strong> Height checks find footing, navigation connects walkable surfaces, and the renderer slips actors and shadows into a stream of tiles. The screen finally shows a ninja on one of those floors.</li>
+</Ladder>
+
+<CodeBlock
+  file="src/realm/Realm.lua"
+  label="Realm:rebuildMap"
+  lang="lua"
+  code={`function Realm:rebuildMap()
+      local compiled = MapCompiler.compile(self.mapData)
+      self.compiledMap = compiled
+
+      WallSpawner.destroyAll(self.blockColliders)
+      self.blockColliders = {}
+      for i = 1, #compiled.colliders do
+          self.blockColliders[i] = WallSpawner.spawnBlock(self.physics, compiled.colliders[i])
+      end
+
+      local platforms = self:collectPlatforms()
+      self.mapQuery = MapQuery.new(self.mapData, compiled, platforms)
+      self.navGraph:bind(self.mapQuery, self.husks)
+      self.tileRenderer:build(compiled, self.mapData.groundBlock, platforms)
+
+      Height.liftEnclosedVessel(self.player, self.mapQuery)
+      for _, soul in ipairs(self.souls) do
+          Height.liftEnclosedVessel(soul, self.mapQuery)
+      end
+      for _, husk in ipairs(self.husks) do
+          self:refreshVesselSupport(husk)
+      end
+      refreshFooting(self)
+      self:refreshMapDirty()
+  end`}
+/>
+
+<Callout title="Data ownership">
+
+Room blocks and terrain vertices belong to `MapData`, whereas bridge decks belong to live `Husk` props collected as `PlatformRecord`s. Removing the bridge prop drops its deck without disturbing the dirt trail or ground floor underneath.
+
+</Callout>
+
+<Fold summary="Room load and warp ownership">
+
+`Realm:replaceMapData` clears existing entities, installs the new `MapData`, spawns barriers, warp zones, Souls, and Husks, and then runs `Realm:rebuildMap` so footing can immediately sample the new room.
+
+Warps are contact zones with destination names. The realm broadcasts the triggered warp via `Herald`, and `mapTransitions` maps its name to the target room—keeping transition logic decoupled from the tile compiler.
+
+</Fold>

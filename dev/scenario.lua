@@ -1,11 +1,10 @@
 --- Dev-only scripted playtest runner, built so coding agents can verify their own changes (play the
 --- game, take screenshots, read an event log); not a test suite for humans to maintain.
 --- `love . --scenario <name>` runs `dev/scenarios/<name>.lua` (or `-` to read from stdin)
---- against the real game: input goes through `Input` and `StateStack:handleInput` (held state via
---- `Input.setVirtualDown`, the cursor via `Input.setVirtualMousePosition` /
---- `Lens.setVirtualMouseWorldPosition`), hardware input is isolated, time advances in fixed
---- steps (`--hz`, default 60, at least 30 because `love.update` clamps longer steps), and the random
---- seed is fixed so runs repeat. Normal runs never load this module.
+--- against the real game: input goes through the same `Input` event methods as hardware (the cursor
+--- via `Input.setVirtualMousePosition` / `Lens.setVirtualMouseWorldPosition`), hardware input is
+--- isolated, time advances in fixed steps (`--hz`, default 60, at least 30 because `love.update`
+--- clamps longer steps), and the random seed is fixed so runs repeat. Normal runs never load this module.
 ---
 --- A scenario file returns `function(s)`, where `s` is this module, and runs as a coroutine: `s.wait`
 --- and `s.waitUntil` hand control back to the game for a frame. Checks print `PASS`/`FAIL` lines;
@@ -39,6 +38,7 @@ local scenario = {}
 ---@field done boolean Whether the scenario coroutine has finished.
 ---@field frame integer Current fixed-step frame number.
 ---@field events ScenarioEvent[] Logged Herald events.
+---@field held table<string|integer, boolean> Bindings held by `press` or `gamepadAxis`.
 ---@field logFile file*? Open handle for `log.txt`.
 
 local DEFAULT_HZ = 60
@@ -124,7 +124,7 @@ local function describe(value)
 end
 
 ---Append a line to the run log.
----@param kind "event"|"state"|"input"|"key"|"mouse"|"aim"|"shot"|"sheet"|"fail"|"error"|"run" Log entry category.
+---@param kind "event"|"state"|"input"|"key"|"mouse"|"pad"|"aim"|"shot"|"sheet"|"fail"|"error"|"run" Log entry category.
 ---@param text string
 ---@return nil
 local function log(kind, text)
@@ -224,6 +224,7 @@ end
 ---Print the summary and quit with the scenario's exit status.
 ---@return nil
 local function finish()
+    scenario.releaseAll()
     if run.shots and #run.shots > 0 then
         local path = run.outputDir .. "/sheet.png"
         capture.save(path, capture.sheet(run.shots))
@@ -376,30 +377,82 @@ function scenario.expect(condition, message)
     return false
 end
 
----Press a key (string) or mouse button (integer) and hold it until `release`.
----Routes through the same `Input` entry points as LÖVE's callbacks.
----@param binding string|integer LOVE key constant or mouse button.
+---Send a press or release through the same `Input` entry points as LÖVE's callbacks.
+---@param binding string|integer
+---@param isDown boolean
 ---@return nil
-function scenario.press(binding)
-    log(type(binding) == "number" and "mouse" or "key", tostring(binding) .. " pressed")
-    Input.setVirtualDown(binding, true)
-    if type(binding) == "number" then
-        Input:mousePressed(binding)
+local function sendBinding(binding, isDown)
+    local axis, sign = tostring(binding):match("^axis:(%a+)([+-])$")
+    if axis then
+        scenario.gamepadAxis(axis, isDown and tonumber(sign .. "1") or 0)
+        return
+    end
+
+    run.held[binding] = isDown or nil
+    local suffix = isDown and " pressed" or " released"
+    local button = tostring(binding):match("^button:(%w+)$")
+    if button then
+        log("pad", button .. suffix)
+        Input[isDown and "gamepadPressed" or "gamepadReleased"](Input, button)
+    elseif type(binding) == "number" then
+        log("mouse", binding .. suffix)
+        Input[isDown and "mousePressed" or "mouseReleased"](Input, binding)
     else
-        Input:keyPressed(binding)
+        log("key", binding .. suffix)
+        Input[isDown and "keyPressed" or "keyReleased"](Input, binding)
     end
 end
 
----Release a key or mouse button held with `press`.
+---Press an input and hold it until `release`.
+---@param binding string|integer LOVE key constant, mouse button number, `"button:<name>"`, or
+---`"axis:<name>+"` / `"axis:<name>-"` for a fully deflected gamepad axis.
+---@return nil
+function scenario.press(binding)
+    sendBinding(binding, true)
+end
+
+---Release an input held with `press`.
 ---@param binding string|integer
 ---@return nil
 function scenario.release(binding)
-    log(type(binding) == "number" and "mouse" or "key", tostring(binding) .. " released")
-    Input.setVirtualDown(binding, false)
-    if type(binding) == "number" then
-        Input:mouseReleased(binding)
-    else
-        Input:keyReleased(binding)
+    sendBinding(binding, false)
+end
+
+---Move a gamepad axis and hold it there.
+---@param axis string LOVE gamepad axis (e.g. "leftx", "triggerright").
+---@param value number Position in [-1, 1]; 0 releases it.
+---@return nil
+function scenario.gamepadAxis(axis, value)
+    log("pad", string.format("%s %.2f", axis, value))
+    run.held["axis:" .. axis .. "+"] = value > 0 or nil
+    run.held["axis:" .. axis .. "-"] = value < 0 or nil
+    Input:gamepadAxis(axis, value)
+end
+
+---Disconnect the gamepad, dropping everything held on it.
+---@return nil
+function scenario.gamepadRemoved()
+    log("pad", "removed")
+    for binding in pairs(run.held) do
+        if tostring(binding):match("^button:") or tostring(binding):match("^axis:") then
+            run.held[binding] = nil
+        end
+    end
+    Input:gamepadRemoved()
+end
+
+---Release every input still held. Runs automatically when the scenario ends.
+---@return nil
+function scenario.releaseAll()
+    local held = {}
+    for binding in pairs(run.held) do
+        table.insert(held, binding)
+    end
+    table.sort(held, function(a, b)
+        return tostring(a) < tostring(b)
+    end)
+    for _, binding in ipairs(held) do
+        scenario.release(binding)
     end
 end
 
@@ -581,6 +634,7 @@ function scenario.start(name, opts)
         done = false,
         frame = 0,
         events = {},
+        held = {},
         logFile = logFile,
     }
     assert(run.dt > 0 and run.dt < math.huge, "Invalid --hz value: " .. tostring(opts.hz))
@@ -595,7 +649,18 @@ function scenario.start(name, opts)
     ---@diagnostic disable-next-line: duplicate-set-field
     love.timer.getFPS = scenario.hz
     Input.setHardwareInputEnabled(false)
-    for _, callback in ipairs({ "keypressed", "keyreleased", "mousepressed", "mousereleased", "textinput" }) do
+    for _, callback in ipairs({
+        "keypressed",
+        "keyreleased",
+        "textinput",
+        "mousepressed",
+        "mousereleased",
+        "mousemoved",
+        "gamepadpressed",
+        "gamepadreleased",
+        "gamepadaxis",
+        "joystickremoved",
+    }) do
         love[callback] = function() end
     end
 

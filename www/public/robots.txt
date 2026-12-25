@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://dalbit-ninja-www.sacho-worker.workers.dev/sitemap-index.xml

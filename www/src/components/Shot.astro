@@ -1,0 +1,11 @@
+---
+interface Props {
+  /** File name in `public/images/`, without `.png`. Every shot is a 648 × 432 playtest frame. */
+  name: string;
+  alt: string;
+}
+
+const { name, alt } = Astro.props;
+---
+
+<img src={`/images/${name}.png`} alt={alt} width="648" height="432" loading="lazy" />

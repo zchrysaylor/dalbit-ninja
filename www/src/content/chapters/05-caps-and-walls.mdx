@@ -1,0 +1,88 @@
+---
+order: 5
+title: "Caps & walls"
+topic: "Autotiling · cells"
+headlineHtml: "How edges <em>choose their art</em>"
+leadHtml: "A cap is the top of a block. It chooses its art in two stages: a 4-bit cardinal neighbor mask picks the tile, then a check of the four diagonals turns any inner corners."
+labId: "05"
+refs:
+  - "src/tilemap/tileRules.lua"
+  - "src/tilemap/tileAtlasDefs.lua"
+  - "src/tilemap/TileAtlas.lua"
+  - "src/tilemap/mapTileBuilder.lua"
+---
+
+import CodeBlock from "../../components/CodeBlock.astro";
+import Fold from "../../components/Fold.astro";
+
+## Read the four bits
+
+Start at zero. Add 1 for north, 2 for east, 4 for south, and 8 for west. The resulting 4-bit mask indexes a 16-entry table—for instance, north plus east gives `3` (`capSW`, exposed corner facing southwest). Stage two visits the diagonals in `NW, NE, SW, SE` order. A corner turns inward when both of its sides connect but the diagonal between them is empty.
+
+On a full `capX`, the first such corner swaps in a whole concave tile (`capXcNE`, etc.). Any further corner, or one on a tile that already has an outside edge, becomes a *cut*: an 8 × 8 quarter tile (`turnNE`, etc.) drawn over the cap at a half-tile offset. One cell can therefore turn up to four times without needing dedicated art for every combination.
+
+The lookup checks membership in the cell’s cap group, and a flush solid directly above hides the covered cap. Tilesets can also request a synthetic south lip (forcing bit 4 on) or small seam quads that refine silhouettes without adding walkable collision.
+
+<CodeBlock
+  file="src/tilemap/tileRules.lua"
+  label="tileRules.classifyCapTile"
+  lang="lua"
+  code={`local CORNERS = {
+      { tile = "capXcNW", id = "turnNW", dx = -1, dy = -1, x = 0, y = 0 },
+      { tile = "capXcNE", id = "turnNE", dx = 1, dy = -1, x = 0.5, y = 0 },
+      { tile = "capXcSW", id = "turnSW", dx = -1, dy = 1, x = 0, y = 0.5 },
+      { tile = "capXcSE", id = "turnSE", dx = 1, dy = 1, x = 0.5, y = 0.5 },
+  }
+
+  function tileRules.classifyCapTile(capLookup, capSet, c, r, southLip)
+      local north = grid.contains(capLookup, c, r - 1)
+      local east = grid.contains(capLookup, c + 1, r)
+      local south = southLip or grid.contains(capLookup, c, r + 1)
+      local west = grid.contains(capLookup, c - 1, r)
+      local mask = (north and 1 or 0) + (east and 2 or 0) + (south and 4 or 0) + (west and 8 or 0)
+      local id = tileRules.CAP_MASK_NAMES[mask]
+      local cuts
+      for _, corner in ipairs(CORNERS) do
+          local vertical = (corner.dy < 0 and north) or (corner.dy > 0 and south)
+          local horizontal = (corner.dx < 0 and west) or (corner.dx > 0 and east)
+          if vertical and horizontal and not grid.contains(capLookup, c + corner.dx, r + corner.dy) then
+              if id == "capX" and capSet.quads[corner.tile] then
+                  id = corner.tile
+              elseif capSet.quads[corner.id] then
+                  cuts = cuts or {}
+                  cuts[#cuts + 1] = corner
+              end
+          end
+      end
+      return id, cuts or NO_CUTS
+  end`}
+/>
+
+## Build the cliff downward
+
+```text
+rows = ceil((dropPx + wallTuck) / tileHeight)
+clip = rows × tileHeight − dropPx − wallTuck    (grass only)
+```
+
+Wall rows align to the bottom of the face. Clay and stone caps have a solid front rim, so their `wallTuck` is zero and any excess height hides behind the cap. Grass ends in a ragged fringe that would show the excess, so its walls reach exactly 4 px behind it and the top row is clipped to fit. A 32 px drop needs 36 px of wall: two full rows and a 4 px slice (`wallT*`). A 24 px drop needs 28 px: one full row and a 12 px slice (`wallM*`).
+
+Matching wall tilesets on the same row join where their projected spans overlap. Side neighbors and bottom status choose the wall quad, and optional seams cover small gaps.
+
+<Fold summary="Wall insets behind a step">
+
+Where a low step meets a taller cliff to its north, the step’s rounded top corners would let the ground show through the join. `stepBacking` finds the covering layer in the cell to the north and adds an 8 × 8 `wallInset` piece of its wall behind each exposed corner. Grass steps get one even without an exposed corner, because their caps leave a transparent pixel row along the top.
+
+</Fold>
+
+<Fold summary="Backing caps behind transparent walls">
+
+Where a lower terrace wraps around a taller cliff, a rounded or transparent edge can expose a gap. `addBacking` looks for a lower surface directly south and a continuation at that height in the same row, then inserts a `capBacking` underlay. It sorts with the cliff and receives paint and shadows as the lower floor without adding collision.
+
+</Fold>
+
+<Fold summary="Resolving names into TileAtlas quads">
+
+During startup `TileAtlas.init` registers definitions after art loads. A material selects a cap sheet and wall sheet (for instance, sod variant 2 pairs `cap.sodDark` with `wall.clay`). Named slots compile into LÖVE quads; templates reuse a layout at different offsets, while grid sheets resolve coordinates like `c15r1` on demand. The relief sheet is repacked first: its art draws the front rim and a short wall in one tile, so `TileAtlas.loadRelief` splits them, letting even an 8 px step show a rim.
+
+</Fold>

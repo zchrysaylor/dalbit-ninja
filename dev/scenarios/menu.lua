@@ -1,6 +1,7 @@
 ---Title screen and game menu checks: title -> menu -> Back -> play transition through normal input,
 ---gameplay HUD suppression underneath MenuState and EditorState, Escape opening/closing the pause
----menu while freezing the world, keyboard navigation into Settings, and mouse hover/click/drag.
+---menu while freezing the world, keyboard navigation through the Settings subpages, settings
+---persistence on close, and mouse hover/click/drag.
 ---@param s scenario
 return function(s)
     local function menu()
@@ -19,6 +20,9 @@ return function(s)
     local function pageTitle()
         return menu():currentEntry().page.title
     end
+
+    -- Storage stays in memory here; loading makes menu changes land in the values that get saved.
+    Settings.load()
 
     -- Enter through the title menu so a fresh PlayState replaces the scenario arena.
     s.resetToTitle()
@@ -76,17 +80,38 @@ return function(s)
         string.format("left lowers the volume (%.1f -> %.1f)", volume, love.audio.getVolume())
     )
 
+    s.screenshot("settings")
+
+    -- each audio bus has its own slider
+    s.tap(KEY_DOWN)
+    s.tap(KEY_CONFIRM)
+    s.expect(pageTitle() == "Audio Mix" and focusedLabel() == "Effects", "Audio Mix opens on Effects")
+    s.tap(KEY_LEFT)
+    s.tap(KEY_DOWN)
+    s.tap(KEY_LEFT)
+    s.tap(KEY_LEFT)
+    local volumes = Settings.values.volumes
+    s.expect(
+        volumes.sfx == 0.9 and volumes.music == 0.8 and volumes.ambience == 1 and volumes.ui == 1,
+        string.format("Effects and Music change independently (%.1f, %.1f)", volumes.sfx, volumes.music)
+    )
+    s.screenshot("audio-mix")
+    s.tap(KEY_MENU)
+    s.expect(pageTitle() == "Settings" and focusedLabel() == "Audio Mix", "Escape returns to Audio Mix's button")
+
     -- down to Show FPS (skipping fullscreen/vsync, which would change the test window)
     s.tap(KEY_DOWN)
+    s.tap(KEY_CONFIRM)
+    s.expect(pageTitle() == "Display" and focusedLabel() == "Fullscreen", "Display opens on Fullscreen")
     s.tap(KEY_DOWN)
     s.tap(KEY_DOWN)
     s.expect(focusedLabel() == "Show FPS", "focus reaches Show FPS")
     s.tap(KEY_RIGHT)
-    s.expect(Debug.showFPS, "right turns Show FPS on")
-    s.screenshot("settings")
-    Debug.showFPS = false
+    s.expect(Debug.showFPS and Settings.values.showFps, "right turns Show FPS on")
+    s.screenshot("display")
 
-    -- Escape backs out one page, keeping focus on the button that opened it
+    -- Escape backs out one page at a time, keeping focus on the button that opened it
+    s.tap(KEY_MENU)
     s.tap(KEY_MENU)
     s.expect(pageTitle() == "Paused", "Escape returns to the main page")
     s.expect(focusedLabel() == "Settings", "focus returns to Settings")
@@ -99,6 +124,14 @@ return function(s)
     s.tap(MOUSE_PRIMARY)
     s.expect(pageTitle() == "Controls", "clicking Controls opens the Controls page")
     s.screenshot("controls")
+    for _, title in ipairs({ "Movement", "Actions" }) do
+        x, y = menu():getItemScreenCenter(title)
+        s.aimScreen(x, y)
+        s.tap(MOUSE_PRIMARY)
+        s.expect(pageTitle() == title, "clicking " .. title .. " opens its bindings")
+        s.screenshot(title:lower())
+        s.tap(KEY_MENU)
+    end
 
     -- mouse: drag the volume slider to full
     s.tap(KEY_MENU)
@@ -113,11 +146,26 @@ return function(s)
     s.wait(2)
     s.release(MOUSE_PRIMARY)
     s.expect(love.audio.getVolume() == 1, "dragging the volume knob right fills it")
+    -- closing the title menu already stored the window size, but none of these changes
+    local _, saved = Storage.read("settings.lua")
+    s.expect(not (saved and (saved.showFps or saved.volumes)), "nothing is stored while the menu is open")
 
     -- Escape twice closes; a click on Resume also closes
     s.tap(KEY_MENU)
     s.tap(KEY_MENU)
     s.expect(not isMenuOpen(), "Escape from the main page closes the menu")
+
+    _, saved = Storage.read("settings.lua")
+    s.expect(
+        saved and saved.showFps == true and saved.volumes.sfx == 0.9 and saved.volumes.music == 0.8,
+        "closing the menu stores the changed settings"
+    )
+    Settings.setVolume("music", 0)
+    Settings.setShowFps(false)
+    Settings.load()
+    s.expect(Debug.showFPS and Settings.values.volumes.music == 0.8, "loading restores the stored settings")
+    Settings.setShowFps(false)
+
     s.tap(KEY_MENU)
     x, y = menu():getItemScreenCenter("Resume")
     s.aimScreen(x, y)
@@ -138,4 +186,34 @@ return function(s)
     s.screenshot("editor-over-play")
     s.expect(not hudDrawn, "gameplay HUD does not draw underneath EditorState")
     realm.hanok.drawHud = drawHud
+
+    -- New Game confirmation: from the main page, and directly over an unreadable save
+    local started = 0
+    local function onNewGame()
+        started = started + 1
+        GStateStack:pop()
+    end
+    GStateStack:push(MenuState.new({ title = "Menu", closeLabel = "Back", onNewGame = onNewGame }))
+    s.screenshot("main-new-game")
+    for _ = 1, 3 do
+        s.tap(KEY_DOWN)
+    end
+    s.expect(focusedLabel() == "New Game", "onNewGame adds New Game to the main page")
+    s.tap(KEY_CONFIRM)
+    s.expect(pageTitle() == "New Game" and focusedLabel() == "Cancel", "New Game asks first, focused on Cancel")
+    s.screenshot("new-game")
+    s.tap(KEY_CONFIRM)
+    s.expect(pageTitle() == "Menu" and started == 0, "Cancel returns to the main page")
+    s.tap(KEY_MENU)
+
+    GStateStack:push(MenuState.new({ onNewGame = onNewGame, newGameTitle = "Save from newer version" }))
+    s.expect(pageTitle() == "Save from newer version", "newGameTitle opens directly on the confirmation")
+    s.screenshot("new-game-direct")
+    s.tap(KEY_CONFIRM)
+    s.expect(not isMenuOpen() and started == 0, "Cancel closes a directly opened confirmation")
+    GStateStack:push(MenuState.new({ onNewGame = onNewGame, newGameTitle = "Save unreadable" }))
+    s.tap(KEY_UP)
+    s.expect(focusedLabel() == "Erase and Start", "up reaches Erase and Start")
+    s.tap(KEY_CONFIRM)
+    s.expect(started == 1 and not isMenuOpen(), "Erase and Start runs onNewGame once")
 end

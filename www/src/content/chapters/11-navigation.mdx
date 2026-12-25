@@ -1,0 +1,116 @@
+---
+order: 11
+title: "Navigation"
+topic: "Runtime · pathfinding"
+headlineHtml: "A route <em>over or under</em>"
+leadHtml: "There are 384 cell centers in this room and 396 walkable nodes. Walking down through every support at each cell creates distinct nodes for both the wooden decks and the ground floor underneath."
+labId: "11"
+refs:
+  - "src/realm/NavGraph.lua"
+  - "dev/scenarios/navigation.lua"
+---
+
+import CodeBlock from "../../components/CodeBlock.astro";
+import DataTable from "../../components/DataTable.astro";
+import Fold from "../../components/Fold.astro";
+
+## Build the graph when needed
+
+`NavGraph:bind` stores the query and the live Husk list and marks the graph dirty; the next path request builds it lazily. For every cell center, the builder calls `surfaceAtPoint` at `math.huge` and iterates downward through lower supports, recording a node for each valid `(col, row, apex)` that passes headroom (`≥ 16 px`), solid-interior and barrier checks. Together, the two 6-cell bridges contribute 12 elevated nodes atop the 384 ground nodes.
+
+Every invalidation bumps `revision`. NPCs compare it with the one their cached path came from and drop the path when it no longer matches.
+
+## Obstacles sit on top
+
+Crates and other solid props move and break too often to be worth a rebuild, so they never change the graph. Instead, `syncObstacles` refreshes a `blocked` overlay of the nodes that solid Husks cover, and the search steps around those nodes. Realm advances a frame counter that NPCs pass along as a token, so everyone thinking in the same tick shares a single refresh.
+
+A prop blocks a cell when it is centered there or overlaps it by at least 4 px on both axes, and only at heights it actually occupies. A pushed crate stops counting while it is airborne or moving faster than 2 px/s. The start and goal nodes always stay open, so an actor pressed against a crate can still leave.
+
+## Reachability and edge costs
+
+Neighbor transitions reuse `mapQuery:surfaceAtPoint(x, y, a.elevation + STEP_UP, a.elevation)`, ensuring A\* only accepts moves a real character’s footing can land on. An occupied bridge deck cannot act as a shortcut to the floor below, and drops check overhead headroom across the descent.
+
+<DataTable
+  headers={["Edge", "Constraint", "Cost here"]}
+  rows={[
+    [
+      "Walk",
+      "Same level, adjacent",
+      "16",
+    ],
+    [
+      "Step",
+      "Up at most 8 px",
+      "16 × 1.15 = 18.4",
+    ],
+    [
+      "Drop",
+      "Down at most 32 px",
+      "16 × 1.35 + drop × 0.25",
+    ],
+    [
+      "Diagonal",
+      "Both sides and target at the starting apex",
+      "√(16² + 16²)",
+    ],
+  ]}
+/>
+
+A 32 px drop forms a one-way edge; climbing back up requires 8 px stairs or a bridge. A\* uses straight-line planar distance as an admissible heuristic and defaults to a 2,000-expansion budget.
+
+The finished path leaves out the start node, and `pullString` then drops every waypoint that a straight walk at the same height can skip. Crossing the bridge between plateaus comes back as one waypoint. Climbing the stairs keeps one per step, because height changes there.
+
+<CodeBlock
+  file="src/realm/NavGraph.lua"
+  label="landing & orthogonal edges"
+  lang="lua"
+  code={`local function landing(node, col, row)
+      local column = nodesByCell[row] and nodesByCell[row][col]
+      if not column then
+          return nil
+      end
+      local worldX = (col - 0.5) * tileW
+      local worldY = (row - 0.5) * tileH
+      local nextElev = mapQuery:surfaceAtPoint(worldX, worldY, node.elevation + STEP_UP, node.elevation)
+      if not nextElev or node.elevation - nextElev > MAX_DROP_PX then
+          return nil
+      end
+      if
+          nextElev < node.elevation
+          and mapQuery:ceilingAt(worldX, worldY, nextElev) < node.elevation + MIN_HEADROOM_PX
+      then
+          return nil
+      end
+      return column[Height.fromPixels(nextElev)]
+  end
+
+  -- for each node, with its col, row and edges
+  for _, dir in ipairs(ORTHO_DIRS) do
+      local neighbor = landing(node, col + dir[1], row + dir[2])
+      if neighbor then
+          local cost = dir[1] == 0 and tileH or tileW
+          local delta = neighbor.elevation - node.elevation
+          local kind = "walk"
+          if delta > 0 then
+              kind = "step"
+              cost = cost * STEP_COST_MULT
+          elseif delta < 0 then
+              kind = "drop"
+              cost = cost * DROP_COST_MULT - delta * 0.25
+          end
+          edges[#edges + 1] = { to = neighbor, cost = cost, kind = kind }
+      end
+  end`}
+/>
+
+<Fold summary="Straight-line chases vs full A* detours">
+
+Nearest-node lookup checks the exact cell and apex first, then scans a 3 × 3 neighborhood within one step of the requested elevation. For short direct pursuits, `isWalkableLine` samples every 4 px and allows one height change of at most one step, along a real edge. Given a `radius` it also checks a parallel line along each side of the actor, so a wide enemy does not clip a corner its center would miss. When the line is blocked, A\* finds the way around.
+
+</Fold>
+
+<Fold summary="When an NPC gets stuck">
+
+Other characters are not obstacles in the graph, so two of them can jam in a gap. A chasing NPC that pushes without making progress marks the node ahead in its own `blockedNodes` for a while and plans again. During that time it also passes `allowPartial`, which accepts a path to the reachable node closest to the goal when the goal itself is cut off.
+
+</Fold>

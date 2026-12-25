@@ -20,6 +20,11 @@ local SUITES = {
     "tagging",
     "instance_props",
     "map_transitions",
+    "persistence",
+    "audio",
+    "input",
+    "timers",
+    "save_flow",
 }
 
 local function formatVal(v)

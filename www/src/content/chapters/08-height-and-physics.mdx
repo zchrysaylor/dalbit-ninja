@@ -1,0 +1,78 @@
+---
+order: 8
+title: "Height & physics"
+topic: "Runtime · movement"
+headlineHtml: "Why a jump <em>stops</em>"
+leadHtml: "The player jumps 21.6 pixels in open air, yet under the bridge the feet stop at 14 px because the 14 px body meets the 28 px underside. Contact filtering and ceiling clamps keep 2D Box2D physics aware of vertical volume."
+labId: "08"
+refs:
+  - "src/engine/height.lua"
+  - "src/engine/physics.lua"
+  - "src/realm/Realm.lua"
+---
+
+import CodeBlock from "../../components/CodeBlock.astro";
+import Fold from "../../components/Fold.astro";
+import Ladder from "../../components/Ladder.astro";
+
+## Separate contact from footing
+
+Box2D detects overlaps on the flat ground plane. Before it resolves each one, the `preSolve` callback in `physics.lua` asks `Height.shouldCollide` and disables contacts whose vertical intervals do not intersect. A block stops a character only when both `worldZ + stepUp < block.top` and `worldZ + zHeight > block.base` hold (`stepUp` is `8 px` when `z ≤ 0` and `0` while airborne).
+
+At rest on ground, an 8 px stair fails the top inequality so the actor steps up; a 16 px wall blocks; and a floating slab starting at 24 px clears a 14 px body underneath. Walking off a 32 px plateau onto ground sets `elevation = 0` and `z = 32` immediately, preserving `worldZ` so gravity begins smoothly with zero visual snap.
+
+<CodeBlock
+  file="src/engine/height.lua"
+  label="blockCollidesVessel & updateFooting"
+  lang="lua"
+  code={`function height.blockCollidesVessel(block, vessel)
+      local worldZ = height.getWorldZ(vessel)
+      local zHeight = vessel.zHeight or vessel.height or 16
+      local stepUp = getStepUp(vessel)
+      return worldZ + stepUp < block.top and worldZ + zHeight > block.base
+  end
+
+  function height.updateFooting(vessel, mapQuery)
+      local worldZ = height.getWorldZ(vessel)
+      local stepUp = getStepUp(vessel)
+      local newElev, clusterId, platform = sampleFootSurface(vessel, mapQuery, worldZ + stepUp, worldZ)
+
+      if newElev ~= vessel.elevation then
+          local newZ = math.max(0, worldZ - newElev)
+          vessel.elevation = newElev
+          vessel.z = newZ
+          vessel.supportId = clusterId
+          vessel.supportPlatform = platform
+
+          if newZ > 0 then
+              if not vessel.isAirborne then
+                  vessel.vz = 0
+                  vessel.isAirborne = true
+              end
+          else
+              vessel.vz = 0
+              vessel.isAirborne = false
+          end
+          height.wake(vessel)
+      end
+  end`}
+/>
+
+<Ladder>
+  <li><strong>Before physics.</strong> Update actors and integrate vertical velocity. On ascent, sample the lowest ceiling and clamp the body below it. A short hitstop frame updates the lens and returns early.</li>
+  <li><strong>After physics.</strong> Sync positions. Probe the center and four cardinal points for the highest allowed floor. Feet use 12% of collider dimensions as offsets; ceilings and post-edit lifts use 45%.</li>
+  <li><strong>Leaving a ledge.</strong> Preserve absolute height. Dropping from 32 to 8 makes elevation 8 and local z 24, and gravity consumes that 24. The support ID or platform reference updates even when height stays the same.</li>
+  <li><strong>Finish the frame.</strong> Sweep projectiles along the step they just took, resolve recorded combat hits, then retire the ones that struck something. Follow the player, check warps, and clean up removals.</li>
+</Ladder>
+
+<Fold summary="Bouncing off a prop">
+
+Solid props without a walkable top are springy by default. `Height.updateVertical` records `prevWorldZ` every tick, so `Height.tryTopBounce` can tell that a falling actor crossed the prop’s top during this step with its center over the prop. It ignores the pair for 0.25 seconds and queues a 152 px/s rebound, about 24 px high, to run once the physics step is over.
+
+</Fold>
+
+<Fold summary="Handling missing ground in footing queries">
+
+A query over void can return `nil`. `sampleFootSurface` initializes its best elevation at `0` rather than creating bottomless pits automatically; `NavGraph` separately omits void cells without a floor.
+
+</Fold>

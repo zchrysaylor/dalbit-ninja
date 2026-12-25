@@ -1,0 +1,122 @@
+---
+order: 13
+title: "The editor"
+topic: "Editing · invalidation"
+headlineHtml: "What changes <em>after a stroke?</em>"
+leadHtml: "Each editor tool invalidates only the derived structures its data can affect. Rebuilding overlays for terrain or stickers leaves geometry untouched, while block edits recompile the world and lift enclosed actors."
+labId: "13"
+refs:
+  - "src/state/game/EditorState.lua"
+  - "src/state/game/editor/blockTool.lua"
+  - "src/state/game/editor/terrainTool.lua"
+  - "src/state/game/editor/stickerTool.lua"
+  - "src/state/game/editor/spawnTool.lua"
+  - "src/realm/Realm.lua"
+---
+
+import CodeBlock from "../../components/CodeBlock.astro";
+import DataTable from "../../components/DataTable.astro";
+import Fold from "../../components/Fold.astro";
+import Ladder from "../../components/Ladder.astro";
+
+## Trace one stroke
+
+The editor sits above `PlayState` on `GStateStack`: the live room keeps rendering underneath while editor input updates on top. Picking a surface sets `workApex`, adding its pixel height back to the projected cursor Y to locate points on that working plane.
+
+<Ladder>
+  <li><strong>Resolve.</strong> The tool calculates a target descriptor shared by preview and commit. Blocks test each cell in the brush; terrain snaps to vertices; stickers snap to 2 px and spawns to 4 px. A spawn ghost enters the sorted scene for live preview.</li>
+  <li><strong>Commit.</strong> A changed target updates `MapData` and calls `Realm:refreshEdit`. Rebuilding blocks can lift an enclosed player or Soul onto the new top, whereas deleting support starts a fall.</li>
+  <li><strong>Undo or redo.</strong> Each mutating stroke saves a pre-edit `MapData:toTable()` snapshot and tool ID (up to 64 levels). Restoring reconstructs `MapData` and routes through the same `refreshEdit` path—so undoing a bridge removal restores its Husk, platform records, surface mask, footing, and nav binding together.</li>
+  <li><strong>Save.</strong> Dirty status compares deterministic serialized Lua against the last clean snapshot. Saves syntax-check with `loadstring`, write and close a temp file, rename it into place (under `maps/` in source checkouts or LÖVE’s save dir when packaged), and update the clean baseline.</li>
+</Ladder>
+
+<CodeBlock
+  file="src/realm/Realm.lua"
+  label="Realm:refreshEdit"
+  lang="lua"
+  code={`function Realm:refreshEdit(tool)
+      if tool == "block" then
+          self:rebuildMap()
+          return
+      end
+
+      local map = self.mapData
+      self.mapQuery.mapData = map
+      if tool == "terrain" or tool == "sticker" then
+          MapCompiler.refreshOverlay(map, self.compiledMap, tool)
+          self.tileRenderer:refreshOverlay(tool)
+      elseif tool == "soul" then
+          SoulSpawner.destroyAll(self.souls)
+          self.souls = spawnAll(SoulSpawner, self:getSoulSpawnContext(), map.spawns.souls, map)
+          for _, soul in ipairs(self.souls) do
+              Height.updateFooting(soul, self.mapQuery)
+          end
+      elseif tool == "husk" then
+          HuskSpawner.destroyAll(self.husks)
+          self.husks = spawnAll(HuskSpawner, self.physics, map.spawns.husks, map)
+          self.hanok:populate(self)
+          for _, husk in ipairs(self.husks) do
+              self:refreshVesselSupport(husk)
+          end
+          self.navGraph:bind(self.mapQuery, self.husks)
+          self:syncPlatforms()
+      end
+      self:refreshMapDirty()
+  end`}
+/>
+
+<Fold summary="Layer removal semantics for block erase">
+
+Block erase strips whole layers whose `top > workApex`. If none exceed `workApex` and the highest layer ends right at `workApex`, only that top layer is removed. Given `[0, 4)` and `[4, 6)`, working at apex 4 removes the upper layer, working at 3 removes both, and working above 6 removes neither.
+
+</Fold>
+
+<Fold summary="Default editor controls">
+
+<DataTable
+  headers={["Keys", "Action"]}
+  rows={[
+    [
+      "Tab",
+      "Open or close the editor",
+    ],
+    [
+      "P / middle click",
+      "Pick the visible plane",
+    ],
+    [
+      "Q / E",
+      "Lower or raise the working plane",
+    ],
+    [
+      "1 – 5",
+      "Block, sticker, Husk, Soul, terrain",
+    ],
+    [
+      "[ / ]",
+      "Cycle item",
+    ],
+    [
+      "− / =",
+      "Adjust thickness or tool option",
+    ],
+    [
+      "9 / 0",
+      "Change brush size",
+    ],
+    [
+      "F / G",
+      "Floating placement / grid",
+    ],
+    [
+      "Left / right click",
+      "Apply / remove. X toggles erase mode.",
+    ],
+    [
+      "Z / Y / F5",
+      "Undo / redo / save",
+    ],
+  ]}
+/>
+
+</Fold>

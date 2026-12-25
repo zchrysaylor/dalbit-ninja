@@ -1,0 +1,153 @@
+---
+order: 14
+title: "Debugging & reference"
+topic: "Architecture · diagnostics"
+headlineHtml: "Tracing the <em>whole system</em>"
+leadHtml: "Follow one structural edit across every layer, map runtime symptoms back to the responsible subsystem, and use the scenario runner and debug inspector to verify map changes in engine."
+labId: "14"
+refs:
+  - "src/engine/dbg.lua"
+  - "src/realm/Realm.lua"
+  - "src/tilemap/render/TileRenderer.lua"
+  - "dev/scenarios/navigation.lua"
+---
+
+import Callout from "../../components/Callout.astro";
+import CodeBlock from "../../components/CodeBlock.astro";
+import DataTable from "../../components/DataTable.astro";
+import Fold from "../../components/Fold.astro";
+
+## End-to-end trace: raising the bridge
+
+Suppose you raise the horizontal bridge by one step while both plateaus remain at 32 px. Its spawn anchor moves to `apex = 5`, putting the deck at `40 px` (underside `36 px`) and shifting the sprite at `y = 96` upward to `drawY = 56`. A grounded actor on a 32 px plateau steps onto it in one 8 px step, while the ground path at Z = 0 remains unobstructed. Because this is a Husk edit, `Realm:refreshEdit("husk")` leaves compiled block clusters intact, recreates the prop, updates `PlatformRecord`s, rebuilds the surface mask, resamples actor footing, and marks `NavGraph` dirty for on-demand rebuild.
+
+Raise the bridge one step further to `48 px`, and the 16 px step exceeds `STEP_UP` (8 px). Although the player’s open-air jump peaks at 21.6 px and can reach it, `NavGraph` builds walking/stepping edges only—so a walking NPC requires either another route or an intermediate 8 px block step (changing terrain paint or sticker priority cannot create a walkable node).
+
+<CodeBlock
+  file="src/engine/dbg.lua"
+  label="dbg.drawSortInspector"
+  lang="lua"
+  code={`local sortY = entry.sortY
+  local visualY = sortY - entry.worldZ
+  local line1 = string.format("#%d %s y%.0f z%.0f", i, entry.sortReason or "base", sortY, entry.worldZ)
+  local meta = { string.format("%.7g/%.7g", entry.effectiveSortY, entry.depthSortY) }
+  if entry.clusterId then
+      meta[#meta + 1] = "s" .. entry.clusterId
+  end
+  if entry.columnRun then
+      meta[#meta + 1] = string.format("c%d:%d", entry.columnRun.clusterId, entry.columnRun.col)
+  end
+  local line2 = table.concat(meta, " ")`}
+/>
+
+## Symptom to first check
+
+<DataTable
+  headers={["Symptom", "First observation", "Revisit"]}
+  rows={[
+    [
+      "A floor is missing",
+      "Check the cell’s layer intervals, explicit floor and query limit.",
+      "<a class=\"srcbtn\" href=\"/chapters/03-room-data\">Room data</a>",
+    ],
+    [
+      "A path has a hole",
+      "Check the four vertex values, layer, apex and receiver.",
+      "<a class=\"srcbtn\" href=\"/chapters/06-terrain-paint\">Paint</a>",
+    ],
+    [
+      "The player pops up",
+      "Log currentZ, maxZ and the chosen platform.",
+      "<a class=\"srcbtn\" href=\"/chapters/07-surface-queries\">Queries</a>",
+    ],
+    [
+      "A sprite disappears",
+      "Read supportId, floorTile, coverTile and the first different sort key.",
+      "<a class=\"srcbtn\" href=\"/chapters/09-y-sort\">Y-sort</a>",
+    ],
+    [
+      "Shadow leaks",
+      "Decode the receiver bytes and check the caster point.",
+      "<a class=\"srcbtn\" href=\"/chapters/10-shadows-and-batches\">Masks</a>",
+    ],
+    [
+      "NPC gets stuck",
+      "Check headroom, landing height, side neighbors, blocked nodes and cost budget.",
+      "<a class=\"srcbtn\" href=\"/chapters/11-navigation\">Routes</a>",
+    ],
+    [
+      "The shot skips a deck",
+      "Compare previous and new worldZ to the deck.",
+      "<a class=\"srcbtn\" href=\"/chapters/12-downhill-flight\">Flight</a>",
+    ],
+    [
+      "Undo leaves stale data",
+      "Trace the saved tool through refreshEdit.",
+      "<a class=\"srcbtn\" href=\"/chapters/13-the-editor\">Editor</a>",
+    ],
+  ]}
+/>
+
+## Module map
+
+<DataTable
+  headers={["Directory", "Owns", "Key modules"]}
+  rows={[
+    [
+      "<code>src/tilemap/</code>",
+      "Room data, spatial compilation, atlas quads, queries",
+      "<code>MapData</code>, <code>MapCompiler</code>, <code>mapGeometry</code>, <code>mapTileBuilder</code>, <code>tileRules</code>, <code>terrain</code>, <code>terrainTiles</code>, <code>TileAtlas</code>, <code>tileAtlasDefs</code>, <code>MapQuery</code>, <code>drawLayers</code>",
+    ],
+    [
+      "<code>src/tilemap/render/</code>",
+      "Depth sorting, occlusion bounds, batches, masks, shadows",
+      "<code>TileRenderer</code>, <code>DepthSorter</code>, <code>occlusion</code>, <code>SurfaceMask</code>, <code>shadowProjection</code>",
+    ],
+    [
+      "<code>src/realm/</code>",
+      "Room loading, spawners, edit invalidation, A* routing",
+      "<code>Realm</code>, <code>NavGraph</code>, <code>mapTransitions</code>, <code>spawners/*</code>",
+    ],
+    [
+      "<code>src/engine/</code>",
+      "Unit math, Box2D z-filtering, camera projection, shadow shader, inspector",
+      "<code>height</code>, <code>lens</code>, <code>physics</code>, <code>shaders</code>, <code>dbg</code>, <code>serialize</code>",
+    ],
+    [
+      "<code>src/state/game/editor/</code>",
+      "Editor state, brush target resolution, undo/redo",
+      "<code>EditorState</code>, <code>blockTool</code>, <code>terrainTool</code>, <code>stickerTool</code>, <code>spawnTool</code>",
+    ],
+    [
+      "<code>src/combat/</code>",
+      "Downhill aiming, rim clearance, quadratic projectile flight",
+      "<code>rangedAim</code>, <code>projectileFlight</code>",
+    ],
+  ]}
+/>
+
+<Callout title="Extension paths">
+
+To add a new block material or variant, register its cap and wall sheets in `tileAtlasDefs.lua`, expose it in the editor tool list, and inspect both cap and wall output. To add a bridge-like prop, declare its platform geometry on the Husk scantling and verify platform collection in `Realm:collectPlatforms`, surface queries, footing, nav nodes, and surface-mask encoding.
+
+</Callout>
+
+## Playtest scenarios &amp; verification
+
+```text
+love . --scenario navigation
+love . --scenario tilemap
+love . --scenario ysort
+love . --scenario terrain
+love . --scenario height
+love . --scenario editor
+./dev/check
+```
+
+Scenario runs write verification screenshots under `dev/out/<scenario>/`. The navigation scenario exercises the canyon crossing, routing around a crate and cliff-veto actor ordering.
+
+<Fold summary="About this document">
+
+This site embeds project sprites, compiled plateau layouts, tile selections, five Y-sort frame traces, eight A\* route outputs, and scenario screenshots. Interactive widgets illustrate individual engine rules directly in JavaScript without launching LÖVE, Box2D, or GPU shaders. Headings use Korean Calligraphy by hijoju, the font the game uses. OpenMono Kinky, OpenMono Nerd, Dokdo and Ma Shan Zheng are under the SIL Open Font License 1.1.
+
+</Fold>

@@ -47,24 +47,24 @@ A living checklist of engine, application, and authoring-tool work to complete b
 
 *Foundational app systems that make Dalbit Ninja feel like a complete, self-contained game.*
 
-### [ ] 2.1 Persistent Settings & Versioned Save System
+### [x] 2.1 Persistent Settings & Versioned Save System
 - **What it is:** Currently nothing persists across launches except `MapData:save()`. Volume, fullscreen, VSync, and `showFPS` reset every restart, and gameplay has no save slots, checkpoints, inventory, or world-state storage.
 - **Why it matters:** Required for real player progression, persistent chests/switches/triggers, and basic desktop-app expectations.
 - **Initial approach:** Start small with two separate modules under `src/engine/` (reusing `MapData:save`'s atomic temp-file-rename pattern via `love.filesystem` and `serialize.lua` or vendored JSON):
   - `Settings`: diff-only persistence (`diff(current, defaults)`) so future default changes flow cleanly to existing players; guard programmatic `love.window.setMode` calls so fullscreen toggles don't overwrite saved window size.
   - `Save`: versioned slot format (`format = 1` + sequential `migrations` table, refusing newer formats) storing checkpoint (`map`, `x`, `y`, `apex`), player stats/inventory, and generic `states` buckets (`chests`, `levers`, `triggers`, `visited`, `defeated`) keyed by entity `uid`.
 
-### [ ] 2.2 Audio Engine Upgrade (Pooling, Buses, Streaming Music, Pitch)
+### [x] 2.2 Audio Engine Upgrade (Pooling, Buses, Streaming Music, Pitch)
 - **What it is:** [audio.lua](src/engine/audio.lua) is currently 28 lines caching one static `Source` per path, so replaying an SFX cuts off the previous voice. There are no volume channels, streaming music support, pitch randomization, or UI cues.
 - **Why it matters:** Combat, footsteps, destructibles, menus, and ambient music all overlap continuously; single-source playback breaks immediately as soon as you add real sound design.
 - **Initial approach:** Expand `src/engine/audio.lua` with: (1) per-sound voice pool via `template:clone()` capped at `maxVoices` (e.g. 8, stealing oldest), (2) named volume buses (`master`, `sfx`, `music`, `ambience`, `ui`) synced live to `Settings`, (3) `pitch` + `pitchVariance` randomization (also closes the combat hit-sound TODO), (4) looping handle return + `stopAll(bus?)`, and (5) streaming music track player with clean fade-out/swap on map transitions. Skip 3D positional attenuation unless needed later.
 
-### [ ] 2.3 Configurable Input, Rebinding, Controller Support & Live Prompts
+### [x] 2.3 Configurable Input, Rebinding, Controller Support & Live Prompts
 - **What it is:** Keybinds are hardcoded globals in [constants.lua](src/constants.lua), `t.modules.joystick = false` in [conf.lua](conf.lua), arrow keys don't move the player (menus only), throw defaults to Command (`lgui`/`rgui`), the Controls menu is read-only, and on-screen prompts hardcode key strings.
 - **Why it matters:** Players expect remappable keys and gamepad support, and any tutorial/callout/interaction prompt should automatically display the player's actual binding (and active device: KBM vs. controller).
 - **Initial approach:** Keep `src/engine/input.lua`'s strong `GAMEPLAY`/`UI`/`EDITOR` context stack and virtual test hooks. Move bindings into a defaults table + diff-persisted user override table in `Settings`, clean up default bindings (add arrow movement option, move throw off Command), enable joystick in `conf.lua` with automatic KBM↔gamepad device detection, add a binding-capture modal in `MenuState`, and add a tiny `Input.getPromptLabel(action)` helper (supporting `{{input:action}}` tokens in dialogue/UI strings).
 
-### [ ] 2.4 Named Timers, Cooldowns & Multi-Action / Jump Buffering
+### [x] 2.4 Named Timers, Cooldowns & Multi-Action / Jump Buffering
 - **What it is:** `Player` currently manages timers as ad-hoc float fields (flagged as a TODO in [Player.lua:617](src/vessel/soul/player/Player.lua#L617)), buffers only a single melee/throw action (`bufferedAction`), drops jumps pressed a few frames before landing, and has no coyote time.
 - **Why it matters:** Adding dodge, dash, combos, invulnerability classes, and status timers with ad-hoc float fields becomes brittle fast, and jump buffering + coyote time make 2.5D platforming dramatically more forgiving and responsive.
 - **Initial approach:** Add a lightweight `Timer` / cooldown utility under `src/engine/` (supporting named countdowns, `onTrigger`, `onFinish`, and cooldown queries), upgrade `Player`'s buffer to a small keyed buffer with context-sensitive TTLs (including airborne jump buffering for ~`0.12s` before landing), and add a short coyote-time grace window (~`0.08–0.10s`) when walking off ledges.

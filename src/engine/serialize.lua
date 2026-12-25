@@ -1,5 +1,6 @@
 ---Deterministic Lua table serializer with optional preferred key ordering.
----Produces clean, diff-friendly Lua source (`return { ... }`) with 4-space indentation.
+---Produces clean, diff-friendly Lua source (`return { ... }`) with 4-space indentation, and parses
+---that same subset back into data without ever executing it.
 
 ---@class serialize
 local serialize = {}
@@ -11,16 +12,21 @@ local function formatScalar(value)
     local t = type(value)
     if t == "string" then
         return string.format("%q", value)
-    elseif t == "number" or t == "boolean" then
+    elseif t == "number" then
+        if value ~= value or value == math.huge or value == -math.huge then
+            error("Cannot serialize non-finite number: " .. tostring(value))
+        end
+        return tostring(value)
+    elseif t == "boolean" then
         return tostring(value)
     end
     error("Unsupported value type in serializer: " .. t)
 end
 
----Return true when a table is a contiguous 1..n array with no non-array keys.
+---Return true when a table is a contiguous 1..n array with no non-array keys (including `{}`).
 ---@param tbl table
 ---@return boolean
-local function isArray(tbl)
+function serialize.isArray(tbl)
     local n = #tbl
     local count = 0
     for k in pairs(tbl) do
@@ -99,7 +105,7 @@ local function formatValue(value, indent, compareKeys)
     end
 
     local nextIndent = indent .. "    "
-    if isArray(value) then
+    if serialize.isArray(value) then
         local lines = { "{" }
         for i = 1, #value do
             local item = value[i]
@@ -142,6 +148,216 @@ end
 ---@return string
 function serialize.lua(value, keyOrder)
     return "return " .. formatValue(value, "", makeKeyComparator(keyOrder)) .. "\n"
+end
+
+---Maximum table nesting depth accepted by `serialize.parse`.
+local MAX_DEPTH = 32
+
+---Escapes with a fixed meaning; `\ddd` is handled separately.
+local ESCAPES = { ["\\"] = "\\", ["\""] = "\"", ["\n"] = "\n", n = "\n", t = "\t", r = "\r" }
+
+local LITERALS = { ["true"] = true, ["false"] = false }
+
+-- Parse helpers take a start position and return the position after what they read plus its value,
+-- or nil plus an error message.
+
+---@param message string
+---@param pos integer
+---@return nil
+---@return string
+local function parseError(message, pos)
+    return nil, string.format("%s at byte %d", message, pos)
+end
+
+---Return the position of the next token, skipping whitespace and `--` line comments.
+---Block comments are left in place, so they fail as unexpected tokens.
+---@param text string
+---@param pos integer
+---@return integer
+local function skipSpace(text, pos)
+    pos = text:match("^%s*()", pos)
+    while text:find("^%-%-[^%[]", pos) do
+        pos = text:match("^[^\n]*%s*()", pos)
+    end
+    return pos
+end
+
+---Parse a double-quoted string whose opening quote is at `start`.
+---@param text string
+---@param start integer
+---@return integer? nextPos
+---@return string valueOrErr
+local function parseString(text, start)
+    local parts = {}
+    local pos = start + 1
+    while true do
+        local plain, stop = text:match("^([^\"\\\n]*)()", pos)
+        parts[#parts + 1] = plain
+        local char = text:sub(stop, stop)
+        if char == "\"" then
+            return stop + 1, table.concat(parts)
+        elseif char ~= "\\" then
+            return parseError("Unterminated string", start)
+        end
+
+        local digits = text:match("^%d%d?%d?", stop + 1)
+        if digits then
+            local byte = tonumber(digits)
+            if not byte or byte > 255 then
+                return parseError("Invalid string escape", stop)
+            end
+            parts[#parts + 1] = string.char(byte)
+            pos = stop + 1 + #digits
+        else
+            local escaped = ESCAPES[text:sub(stop + 1, stop + 1)]
+            if not escaped then
+                return parseError("Invalid string escape", stop)
+            end
+            parts[#parts + 1] = escaped
+            pos = stop + 2
+        end
+    end
+end
+
+---Parse a finite decimal number with an optional leading `-`, fraction, and exponent.
+---@param text string
+---@param pos integer
+---@return integer? nextPos
+---@return number|string valueOrErr
+local function parseNumber(text, pos)
+    local token = text:match("^%-?%d+%.?%d*", pos) or text:match("^%-?%.%d+", pos)
+    if not token then
+        return parseError("Unexpected token", pos)
+    end
+    token = token .. (text:match("^[eE][+-]?%d+", pos + #token) or "")
+    local value = tonumber(token)
+    if not value or text:find("^[%w_.]", pos + #token) then
+        return parseError("Malformed number", pos)
+    end
+    if value == math.huge or value == -math.huge then
+        return parseError("Number out of range", pos)
+    end
+    return pos + #token, value
+end
+
+---Parse a string, number, boolean, or nil.
+---@param text string
+---@param pos integer
+---@return integer? nextPos
+---@return any valueOrErr
+local function parseScalar(text, pos)
+    if text:sub(pos, pos) == "\"" then
+        return parseString(text, pos)
+    end
+    local word = text:match("^[%a_][%w_]*", pos)
+    if not word then
+        return parseNumber(text, pos)
+    end
+    if word ~= "nil" and LITERALS[word] == nil then
+        return parseError("Unexpected identifier '" .. word .. "'", pos)
+    end
+    return pos + #word, LITERALS[word]
+end
+
+---Parse a `name =` or `[scalar] =` table key. Returns `pos` and a nil key for a positional entry.
+---@param text string
+---@param pos integer
+---@return integer? nextPos
+---@return any keyOrErr
+local function parseKey(text, pos)
+    if text:sub(pos, pos) ~= "[" then
+        local name, afterName = text:match("^([%a_][%w_]*)()", pos)
+        if not name or keywords[name] then
+            return pos, nil
+        end
+        local equals = skipSpace(text, afterName)
+        if text:sub(equals, equals) ~= "=" then
+            return pos, nil
+        end
+        return equals + 1, name
+    end
+
+    local afterKey, key = parseScalar(text, skipSpace(text, pos + 1))
+    if not afterKey then
+        return nil, key
+    end
+    if key == nil then
+        return parseError("Table key is nil", pos)
+    end
+    local close = skipSpace(text, afterKey)
+    if text:sub(close, close) ~= "]" then
+        return parseError("Expected ']'", close)
+    end
+    local equals = skipSpace(text, close + 1)
+    if text:sub(equals, equals) ~= "=" then
+        return parseError("Expected '='", equals)
+    end
+    return equals + 1, key
+end
+
+---Parse a scalar or a table, where `depth` counts the tables already open.
+---@param text string
+---@param pos integer
+---@param depth integer
+---@return integer? nextPos
+---@return any valueOrErr
+local function parseValue(text, pos, depth)
+    if text:sub(pos, pos) ~= "{" then
+        return parseScalar(text, pos)
+    end
+    if depth >= MAX_DEPTH then
+        return parseError("Tables nested deeper than " .. MAX_DEPTH .. " levels", pos)
+    end
+
+    local tbl = {}
+    local index = 0
+    pos = skipSpace(text, pos + 1)
+    while text:sub(pos, pos) ~= "}" do
+        local afterKey, key = parseKey(text, pos)
+        if not afterKey then
+            return nil, key
+        end
+        if key == nil then
+            index = index + 1
+            key = index
+        end
+
+        local afterValue, value = parseValue(text, skipSpace(text, afterKey), depth + 1)
+        if not afterValue then
+            return nil, value
+        end
+        tbl[key] = value
+
+        pos = skipSpace(text, afterValue)
+        local separator = text:sub(pos, pos)
+        if separator == "," then
+            pos = skipSpace(text, pos + 1)
+        elseif separator ~= "}" then
+            return parseError("Expected ',' or '}'", pos)
+        end
+    end
+    return pos + 1, tbl
+end
+
+---Parse text produced by `serialize.lua` without executing it. Anything other than `return` followed by
+---one literal value is rejected. `nil` is a valid value, so check `err` to detect failure.
+---@param text string
+---@return any? value
+---@return string? err
+function serialize.parse(text)
+    local start = text:match("^return%f[^%w_]()", skipSpace(text, 1))
+    if not start then
+        return nil, "Expected 'return' at the start"
+    end
+    local pos, value = parseValue(text, skipSpace(text, start), 0)
+    if not pos then
+        return nil, value
+    end
+    pos = skipSpace(text, pos)
+    if pos <= #text then
+        return parseError("Unexpected text after the value", pos)
+    end
+    return value, nil
 end
 
 return serialize

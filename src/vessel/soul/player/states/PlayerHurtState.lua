@@ -14,11 +14,11 @@ function PlayerHurtState:enterState()
     self.player:playPose("hurt")
 end
 
----Transition the player to walk or idle state after stunTimer completes
+---Transition the player to walk or idle state once the stun timer ends
 ---@param dt number Delta time in seconds
 ---@return nil
 function PlayerHurtState:update(dt)
-    if self.player.stunTimer <= 0 then
+    if not self.player.timers:isActive("stun") then
         self.player:returnToMovement()
     end
 end

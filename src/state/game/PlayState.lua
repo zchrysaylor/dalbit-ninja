@@ -5,12 +5,82 @@ local BaseState = require("src.state.BaseState")
 ---@field inputContext InputContext
 ---@field realm Realm The active world/level controller
 ---@field heraldGroup HeraldMuster?
+---@field autosave boolean Whether entering an outdoor map commits a checkpoint.
+---@field needsCheckpoint boolean Whether play starts somewhere other than the saved checkpoint.
 local PlayState = {}
 PlayState.__index = PlayState
 setmetatable(PlayState, { __index = BaseState })
 
 ---@type string
 PlayState.STATE_NAME = "play"
+
+local START_MAP = "map-start"
+
+---Return the saved weapon for each attack slot, keeping the current one where the saved name is unknown.
+---@param slots table<InputAction, string> Currently equipped slots.
+---@param saved table
+---@return table<InputAction, string>
+local function restoreSlots(slots, saved)
+    local restored = {}
+    for slot, weaponName in pairs(slots) do
+        local savedName = saved[slot]
+        local isKnown = WeaponRegistry.melee[savedName] or WeaponRegistry.ranged[savedName]
+        restored[slot] = isKnown and savedName or weaponName
+    end
+    return restored
+end
+
+---Restore the player, Hanok, and map from a save.
+---Uses the start map when the save has no usable checkpoint map, and the default spawn when the
+---checkpoint is outside its map.
+---@param data SaveData
+---@return nil
+function PlayState:resume(data)
+    local realm, checkpoint = self.realm, data.checkpoint
+    local hanok = Util.shallowCopy(data.hanok or {})
+    if checkpoint and not love.filesystem.getInfo("maps/" .. checkpoint.map .. ".lua", "file") then
+        checkpoint = nil
+        hanok.berth = nil -- dock at the start map too, so the player is not stranded without the ship
+    end
+
+    realm.hanok:restore(hanok) -- before the map loads, which places the ship at its berth
+    local inventory = realm.player.inventory
+    inventory.slots = restoreSlots(inventory.slots, data.player.slots)
+
+    local map = MapData.load(checkpoint and checkpoint.map or START_MAP)
+    if checkpoint then
+        local x, y = checkpoint.x, checkpoint.y
+        -- the map may have shrunk since the save
+        if x > 0 and x < map.width * map.tileWidth and y > 0 and y < map.height * map.tileHeight then
+            realm:enterMap(map, x, y, checkpoint.apex)
+            self.needsCheckpoint = false
+            return
+        end
+    end
+    realm:enterMap(map)
+end
+
+---Commit the player's position, equipment, and ship to the active save.
+---Does nothing inside the Hanok, so its last outdoor checkpoint stands.
+---@return nil
+function PlayState:saveCheckpoint()
+    local realm = self.realm
+    if realm.hanok:isInterior() then
+        return
+    end
+
+    local player = realm.player
+    Save.commit({
+        checkpoint = {
+            map = realm.mapData.name,
+            x = player.x,
+            y = player.y,
+            apex = Height.fromPixels(player.elevation),
+        },
+        player = { slots = Util.shallowCopy(player.inventory.slots) },
+        hanok = realm.hanok:snapshot(),
+    })
+end
 
 ---Called when this state becomes active.
 ---@param opts? table Optional options.
@@ -25,6 +95,18 @@ function PlayState:enterState(opts)
             end)
         end)
     end)
+
+    if not self.autosave then
+        return
+    end
+    self.heraldGroup:hearken(Events.REALM_MAP_ENTERED, function(_, player)
+        if player == self.realm.player then
+            self:saveCheckpoint()
+        end
+    end)
+    if self.needsCheckpoint then
+        self:saveCheckpoint() -- the first map loaded before this subscription
+    end
 end
 
 ---Called when this state is deactivated.
@@ -102,15 +184,26 @@ function PlayState:draw()
     Transition.draw() -- must be drawn after realm's draw to take effect
 end
 
----Create a new PlayState
+---@class PlayStateOpts
+---@field save? boolean Resume the active save and commit checkpoints to it. Off by default.
+
+---Create a new PlayState.
+---@param opts? PlayStateOpts
 ---@return PlayState
-function PlayState.new()
+function PlayState.new(opts)
     local self = BaseState.new(PlayState)
     self.stateName = PlayState.STATE_NAME
     self.inputContext = Input.CONTEXT.GAMEPLAY
 
+    self.autosave = opts ~= nil and opts.save == true
+    self.needsCheckpoint = true
+
     self.realm = Realm.new()
-    self.realm:loadMap("map-start")
+    if self.autosave and Save.data then
+        self:resume(Save.data)
+    else
+        self.realm:loadMap(START_MAP)
+    end
 
     return self
 end

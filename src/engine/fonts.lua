@@ -9,6 +9,7 @@
 ---@field baseSize number Logical size in base UI pixels (scaled by `View.getScale()`).
 ---@field pixel? boolean True for pixel fonts (`"none"` hinting + `"nearest"` filter); false/nil for smooth vector fonts (`"normal"` hinting + `"linear"` filter).
 ---@field lineHeight? number Optional line-height multiplier applied to each rasterized font.
+---@field fallback? string Path to a font that supplies any character `path` does not map.
 
 ---@class FontPrintOpts
 ---@field scale? number Explicit scale override (defaults to the active graphics transform scale in `Fonts.print`, or `Fonts.scale` in `Fonts.printScreen`).
@@ -66,6 +67,7 @@ function fonts.register(role, def)
         baseSize = def.baseSize,
         pixel = def.pixel == true,
         lineHeight = def.lineHeight,
+        fallback = def.fallback,
     }
     cache[role] = {}
 end
@@ -86,6 +88,9 @@ function fonts.get(role, scale)
 
     local hinting = def.pixel and "none" or "normal"
     font = love.graphics.newFont(def.path, pixelSize, hinting)
+    if def.fallback then
+        font:setFallbacks(love.graphics.newFont(def.fallback, pixelSize, hinting))
+    end
     if def.pixel then
         font:setFilter("nearest", "nearest")
     else

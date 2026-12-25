@@ -333,11 +333,21 @@ return function(s)
     Lens.snapTo(player, realm.mapQuery)
     s.wait(2)
 
-    local hitsBefore = #s.events(Events.REALM_HIT_LANDED)
+    local function countPlayerHits()
+        local count = 0
+        for _, event in ipairs(s.events(Events.REALM_HIT_LANDED)) do
+            if event.args[1] and event.args[1].source == player then
+                count = count + 1
+            end
+        end
+        return count
+    end
+
+    local hitsBefore = countPlayerHits()
     s.aim(112, 212 - 16)
     s.tap(MOUSE_PRIMARY, 2)
     s.wait(25)
-    local hitsAfterMismatch = #s.events(Events.REALM_HIT_LANDED)
+    local hitsAfterMismatch = countPlayerHits()
     s.expect(
         hitsAfterMismatch == hitsBefore,
         string.format(
@@ -352,7 +362,7 @@ return function(s)
     s.aim(112, 212)
     s.tap(MOUSE_PRIMARY, 2)
     s.wait(25)
-    local hitsAfterSameHeight = #s.events(Events.REALM_HIT_LANDED)
+    local hitsAfterSameHeight = countPlayerHits()
     s.expect(
         hitsAfterSameHeight == hitsBefore + 1,
         string.format("melee swing at matching height lands a hit (hits=%d)", hitsAfterSameHeight - hitsBefore)

@@ -1,5 +1,29 @@
+local utf8 = require("utf8")
+
 local BaseState = require("src.state.BaseState")
 local widgets = require("src.ui.widgets")
+
+---Build every MenuState page, keyed by name, including the New Game variants.
+---@param menuState MenuState Created with `onNewGame`.
+---@return table<string, MenuPage>
+local function buildMenuPages(menuState)
+    local pages = {
+        main = menuState:buildMainPage(),
+        newGame = menuState:buildNewGamePage(),
+        settings = menuState:buildSettingsPage(),
+        audioMix = menuState:buildAudioMixPage(),
+        display = menuState:buildDisplayPage(),
+        controls = menuState:buildControlsPage(),
+        movement = menuState:buildMovementPage(),
+        actions = menuState:buildActionsPage(),
+    }
+    for name, title in pairs({ unreadable = "Save unreadable", newer = "Save from newer version" }) do
+        menuState.newGameTitle = title
+        pages[name] = menuState:buildNewGamePage()
+    end
+    menuState.newGameTitle = nil
+    return pages
+end
 
 ---@param t TestHarness
 return function(t)
@@ -117,51 +141,146 @@ return function(t)
     end)
 
     t.test("all MenuState pages fit inside the virtual UI viewport bounds", function()
-        local menuState = MenuState.new()
+        local menuState = MenuState.new({ onNewGame = function() end })
         menuState:enterState()
         local scale = View.getUiScale()
         local maxUiWidth = math.floor(View.getWidth() / scale)
         local maxUiHeight = math.floor(View.getHeight() / scale)
-        local pages = {
-            main = menuState:buildMainPage(),
-            settings = menuState:buildSettingsPage(),
-            controls = menuState:buildControlsPage(),
-        }
-        for name, page in pairs(pages) do
-            menuState.menu.pages = { { page = page, focusIndex = 1 } }
-            local layout = menuState.menu:layoutPage()
-            t.ok(
-                layout.banner.y >= 0 and layout.panel.y + layout.panel.h <= maxUiHeight,
-                string.format(
-                    "MenuState %s page vertical span [%d, %d] exceeds virtual height %d",
-                    name,
-                    layout.banner.y,
-                    layout.panel.y + layout.panel.h,
-                    maxUiHeight
+        local pages = buildMenuPages(menuState)
+        local origDevice = Input.activeDevice
+        for _, device in ipairs({ "kbm", "gamepad" }) do
+            Input.activeDevice = device
+            for name, page in pairs(pages) do
+                menuState.menu.pages = { { page = page, focusIndex = 1 } }
+                local layout = menuState.menu:layoutPage()
+                t.ok(
+                    layout.panel.h <= 140,
+                    ("MenuState %s page panel height %d exceeds 140"):format(name, layout.panel.h)
                 )
-            )
-            t.ok(
-                layout.banner.x >= 0 and layout.banner.x + layout.banner.w <= maxUiWidth,
-                string.format(
-                    "MenuState %s page banner horizontal span [%d, %d] exceeds virtual width %d",
-                    name,
-                    layout.banner.x,
-                    layout.banner.x + layout.banner.w,
-                    maxUiWidth
+                t.ok(
+                    layout.banner.y >= 0 and layout.panel.y + layout.panel.h <= maxUiHeight,
+                    string.format(
+                        "MenuState %s page vertical span [%d, %d] exceeds virtual height %d",
+                        name,
+                        layout.banner.y,
+                        layout.panel.y + layout.panel.h,
+                        maxUiHeight
+                    )
                 )
-            )
-            t.ok(
-                layout.panel.x >= 0 and layout.panel.x + layout.panel.w <= maxUiWidth,
-                string.format(
-                    "MenuState %s page panel horizontal span [%d, %d] exceeds virtual width %d",
-                    name,
-                    layout.panel.x,
-                    layout.panel.x + layout.panel.w,
-                    maxUiWidth
+                t.ok(
+                    layout.banner.x >= 0 and layout.banner.x + layout.banner.w <= maxUiWidth,
+                    string.format(
+                        "MenuState %s page banner horizontal span [%d, %d] exceeds virtual width %d",
+                        name,
+                        layout.banner.x,
+                        layout.banner.x + layout.banner.w,
+                        maxUiWidth
+                    )
                 )
-            )
+                t.ok(
+                    layout.panel.x >= 0 and layout.panel.x + layout.panel.w <= maxUiWidth,
+                    string.format(
+                        "MenuState %s page panel horizontal span [%d, %d] exceeds virtual width %d",
+                        name,
+                        layout.panel.x,
+                        layout.panel.x + layout.panel.w,
+                        maxUiWidth
+                    )
+                )
+            end
         end
+        Input.activeDevice = origDevice
         menuState:exitState()
+    end)
+
+    t.test("MenuState offers New Game only with onNewGame and opens directly on its confirmation", function()
+        local function labels(page)
+            local list = {}
+            for _, item in ipairs(page.items) do
+                table.insert(list, item.label)
+            end
+            return table.concat(list, ",")
+        end
+
+        local plain = MenuState.new()
+        t.eq(labels(plain:buildMainPage()), "Resume,Settings,Controls,Quit Game")
+
+        local started = 0
+        local menuState = MenuState.new({
+            newGameTitle = "Save unreadable",
+            onNewGame = function()
+                started = started + 1
+            end,
+        })
+        t.eq(labels(menuState:buildMainPage()), "Resume,Settings,Controls,New Game,Quit Game")
+        menuState:enterState()
+        t.eq(#menuState.menu.pages, 1, "the confirmation is the root page")
+        t.eq(menuState:currentEntry().page.title, "Save unreadable")
+        t.eq(menuState:focusedItem().label, "Cancel", "focus starts on the harmless choice")
+        menuState:handleInput(Input.ACTION.NAVIGATE_UP, Input.PHASE.PRESSED)
+        t.eq(started, 0)
+        menuState:handleInput(Input.ACTION.CONFIRM, Input.PHASE.PRESSED)
+        t.eq(started, 1, "Erase and Start calls onNewGame")
+        menuState:exitState()
+    end)
+
+    t.test("leaving MenuState mid-capture cancels the rebind without leaking input", function()
+        Input.resetState()
+        local menuState = MenuState.new()
+        menuState:enterState()
+        menuState.menu:openPage(menuState:buildActionsPage())
+        local before = Input.getPromptLabel(Input.ACTION.JUMP)
+        menuState.menu:activate(menuState:focusedItem())
+        t.eq(menuState:focusedItem().value(), "Press key...")
+        menuState:exitState()
+        t.eq(menuState:focusedItem().value(), before, "row shows its binding again")
+        t.eq(Input.activeDevice, "kbm", "cancelling keeps the active device")
+
+        Input:keyPressed("j")
+        t.eq(Input.getPromptLabel(Input.ACTION.JUMP), before, "the next key is not captured")
+        Input:keyReleased("j")
+        Input.resetState()
+    end)
+
+    t.test("keyboard and mouse adjustments all play the UI click", function()
+        local index = 1
+        local menu = MenuView.new()
+        menu:openPage({
+            title = "Choice",
+            items = {
+                {
+                    kind = "choice",
+                    label = "Mode",
+                    options = { "A", "B", "C" },
+                    get = function()
+                        return index
+                    end,
+                    set = function(new)
+                        index = new
+                    end,
+                },
+                { kind = "button", label = "Back", onSelect = function() end },
+            },
+        })
+        local placed = menu:layoutPage().items[1]
+        local clicks, play = 0, Audio.play
+        ---@diagnostic disable-next-line: duplicate-set-field
+        Audio.play = function(_, opts)
+            clicks = clicks + (opts.bus == "ui" and 1 or 0)
+        end
+        local ok, err = pcall(function()
+            menu:handleInput(Input.ACTION.NAVIGATE_RIGHT, Input.PHASE.PRESSED)
+            t.eq(index, 2)
+            t.eq(clicks, 1, "right")
+            local handler = widgets.getHandler(placed.item)
+            handler.pointerPressed(placed, placed.left.x, placed.left.y, menu)
+            t.eq(index, 1)
+            t.eq(clicks, 2, "mouse on the left arrow")
+            menu:adjust(menu:currentEntry().page.items[2], 1)
+            t.eq(clicks, 2, "buttons have nothing to adjust")
+        end)
+        Audio.play = play
+        t.ok(ok, err)
     end)
 
     t.test("clicking a slider knob center preserves its exact step across 0..10", function()
@@ -192,6 +311,20 @@ return function(t)
             local knobCenter = placed.knob.x0 + math.floor(placed.knob.travel * tFrac + 0.5)
             handler.pointerPressed(placed, knobCenter, placed.y + placed.h / 2, menu)
             t.eq(value, step, "clicking knob center at step " .. step .. " keeps step unchanged")
+        end
+    end)
+
+    t.test("calligraphy roles draw every character they lack with the fallback font", function()
+        local calligraphy = love.graphics.newFont(Fonts.defs.body.path, 24)
+        local mono = love.graphics.newFont(Fonts.defs.body.fallback, 24)
+        for _, role in ipairs({ "title", "body", "dialogue", "small", "startPrompt" }) do
+            local font = Fonts.get(role, 24 / Fonts.defs[role].baseSize)
+            for char in ("#$%&()*+/<=>@[\\]^_{|}~’“”—…→é"):gmatch(utf8.charpattern) do
+                t.ok(not calligraphy:hasGlyphs(char), "calligraphy font does not claim " .. char)
+                t.eq(font:getWidth(char), mono:getWidth(char), role .. " draws fallback " .. char)
+            end
+            t.eq(font:getWidth("Dalbit 5"), calligraphy:getWidth("Dalbit 5"), role .. " keeps its own letters")
+            t.eq(font:getHeight(), calligraphy:getHeight(), role .. " keeps its own line height")
         end
     end)
 
@@ -310,14 +443,10 @@ return function(t)
             t.ok(GTheme.colors[key], "shared GTheme.colors." .. key .. " remains")
         end
 
-        local menuState = MenuState.new()
+        local menuState = MenuState.new({ onNewGame = function() end })
         menuState:enterState()
         local canvas = love.graphics.newCanvas(320, 180)
-        local pages = {
-            main = menuState:buildMainPage(),
-            settings = menuState:buildSettingsPage(),
-            controls = menuState:buildControlsPage(),
-        }
+        local pages = buildMenuPages(menuState)
         for name, page in pairs(pages) do
             menuState.menu.pages = { { page = page, focusIndex = 1 } }
             love.graphics.setCanvas(canvas)

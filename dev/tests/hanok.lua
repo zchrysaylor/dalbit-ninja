@@ -1,4 +1,5 @@
 local Flight = require("src.game.hanok.Flight")
+local fittings = require("src.game.hanok.fittings")
 local interior = require("src.game.hanok.interior")
 local hanokView = require("src.ui.views.hanokView")
 
@@ -163,5 +164,182 @@ return function(t)
         draw("rooms panel", hanokView.panel, rooms)
         canvas:release()
         realm:destroy()
+    end)
+
+    t.test("snapshots restore the ship and ignore unknown values", function()
+        local source = Flight.new()
+        source.berth, source.skin, source.console = 3, 7, 2
+        local target = Flight.new()
+        target:restore(source:snapshot())
+        t.eq(target.berth, 3)
+        t.eq(target.skin, 7)
+        t.eq(target.console, 2)
+        t.ok(target.shells[7], "the restored disguise is on display")
+        t.eq(target.phase, "landed")
+
+        local defaults = Flight.new()
+        for _, bad in ipairs({ 0, -1, 1.5, 99, math.huge }) do
+            local flight = Flight.new()
+            flight:restore({ berth = bad, skin = bad, console = bad })
+            t.eq(flight.berth, defaults.berth, "berth " .. bad)
+            t.eq(flight.skin, defaults.skin, "skin " .. bad)
+            t.eq(flight.console, defaults.console, "console " .. bad)
+        end
+        defaults:restore({ skin = 6 })
+        t.eq(defaults.skin, 6, "fields restore independently")
+        t.eq(defaults.berth, 1, "a missing field keeps its default")
+    end)
+
+    ---Run `fn` with `device` active, recording every string drawn and the width of every HUD tag.
+    local function recordText(device, fn)
+        local texts, tagWidths = {}, {}
+        local tagSkin = GTheme.hologram.tag
+        local printText, drawTag, activeDevice = Fonts.print, rawget(tagSkin, "draw"), Input.activeDevice
+        Input.activeDevice = device
+        Fonts.print = function(_, text)
+            texts[#texts + 1] = text
+        end
+        tagSkin.draw = function(_, _, _, width)
+            tagWidths[#tagWidths + 1] = width
+        end
+        local ok, err = pcall(fn)
+        Fonts.print, Input.activeDevice = printText, activeDevice
+        tagSkin.draw = drawTag
+        t.ok(ok, err)
+        return texts, tagWidths
+    end
+
+    t.test("panels and tags name the active device's controls", function()
+        local realm = Realm.new()
+        local hanok = realm.hanok
+        realm:enterMap(interior.build(0))
+        local labels = {
+            kbm = {
+                confirm = "Enter",
+                interact = "E",
+                back = "Esc",
+                handbrake = "B",
+                navigate = "Arrows",
+                guide = "M  Guide",
+            },
+            gamepad = {
+                confirm = "A",
+                interact = "Y",
+                back = "B",
+                handbrake = "LB",
+                navigate = "D-pad",
+                guide = "Select  Guide",
+            },
+        }
+        for device, names in pairs(labels) do
+            local texts = recordText(device, function()
+                for _, mode in ipairs({ "designs", "map", "skins", "guide", "lift", "annexes", "lock", "survey" }) do
+                    hanokView.panel(HanokState.new(realm, mode))
+                end
+                hanokView.panel(HanokState.new(realm, "console", { kind = "console", primary = true }))
+            end)
+            local all = table.concat(texts, "\n")
+            t.ok(not all:find("{{", 1, true), device .. " leaves no raw tokens")
+            local help = ("%s  Use     %s  Move     %s  Close"):format(names.confirm, names.navigate, names.back)
+            t.ok(all:find(help, 1, true), device .. " console help")
+
+            hanok:interact(realm, { kind = "manual" })
+            local card = table.concat(
+                recordText(device, function()
+                    GStateStack:peek():draw()
+                end),
+                " "
+            )
+            GStateStack:pop()
+            local departure = ("Press %s, then %s by the desk"):format(names.back, names.handbrake)
+            t.ok(card:gsub("%s+", " "):find(departure, 1, true), device .. " pilot card")
+
+            local tags, widths = recordText(device, function()
+                hanokView.hud(realm)
+            end)
+            t.eq(#tags, #widths)
+            local hasGuide = false
+            local scale = math.floor(math.min(View.getScale(), View.getWidth() / 212))
+            for i, text in ipairs(tags) do
+                hasGuide = hasGuide or text == names.guide
+                t.eq(widths[i], math.ceil(Fonts.measureWidth("small", text, scale)) + 10, "width of " .. text)
+            end
+            t.ok(hasGuide, device .. " guide tag")
+        end
+        realm:destroy()
+    end)
+
+    t.test("panels name the fixed confirm control, and HUD tags follow rebinds", function()
+        local realm = Realm.new()
+        local hanok, flight = realm.hanok, realm.hanok.flight
+        realm:enterMap(interior.build(0))
+        flight:power()
+        flight:plot(2)
+        local onBrake, nearby = fittings.onBrake, hanok.nearby
+        fittings.onBrake = function()
+            return true
+        end
+        hanok.nearby = function()
+            return {
+                kind = "console",
+                label = "Console",
+                primary = true,
+                x = realm.player.x - 20,
+                y = realm.player.y - 20,
+            }
+        end
+        Input.setBindings(nil)
+        Input.rebind("gamepad", Input.ACTION.INTERACT, "button:b")
+        Input.rebind("kbm", Input.ACTION.PRIMARY_ATTACK, "mouse:3")
+        local ok, err = pcall(function()
+            local panel = table.concat(
+                recordText("gamepad", function()
+                    hanokView.panel(HanokState.new(realm, "skins"))
+                end),
+                "\n"
+            )
+            t.ok(panel:find("A  Apply", 1, true), "panel confirm")
+            local function hud(device)
+                return table.concat(
+                    recordText(device, function()
+                        hanokView.hud(realm)
+                    end),
+                    "\n"
+                )
+            end
+            t.ok(hud("gamepad"):find("B  ", 1, true), "HUD interact")
+            t.ok(hud("kbm"):find("MMB to release", 1, true), "lever click")
+        end)
+        fittings.onBrake, hanok.nearby = onBrake, nearby
+        Input.setBindings(nil)
+        realm:destroy()
+        t.ok(ok, err)
+    end)
+
+    t.test("a gamepad attack never clicks the handbrake under a parked cursor", function()
+        local realm = Realm.new()
+        local hanok, flight = realm.hanok, realm.hanok.flight
+        realm:enterMap(interior.build(0))
+        flight:power()
+        flight:plot(2)
+        local onBrake, activeDevice = fittings.onBrake, Input.activeDevice
+        local nearby = hanok.nearby
+        fittings.onBrake = function()
+            return true
+        end
+        hanok.nearby = function()
+            return { primary = true }
+        end
+        local function attack(device)
+            Input.activeDevice = device
+            return hanok:handleInput(realm, Input.ACTION.PRIMARY_ATTACK, Input.PHASE.PRESSED)
+        end
+        local usedByGamepad, brakeAfterGamepad = attack("gamepad"), flight.brake
+        local usedByMouse, brakeAfterMouse = attack("kbm"), flight.brake
+        fittings.onBrake, Input.activeDevice = onBrake, activeDevice
+        hanok.nearby = nearby
+        realm:destroy()
+        t.ok(not usedByGamepad and brakeAfterGamepad, "the gamepad attack reaches the player")
+        t.ok(usedByMouse and not brakeAfterMouse, "the mouse still works the lever")
     end)
 end

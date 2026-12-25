@@ -18,9 +18,10 @@
 local height = {}
 
 local GRAVITY = 480
+height.GRAVITY = GRAVITY
 -- Peak jump height: v^2 / (2g) = 144^2 / 960 = 21.6px (clears a 2-step 16px ledge, not a 3-step 24px cliff).
-local DEFAULT_JUMP_SPEED = 144
-height.JUMP_PEAK = DEFAULT_JUMP_SPEED * DEFAULT_JUMP_SPEED / (2 * GRAVITY)
+height.JUMP_VELOCITY = 144
+height.JUMP_PEAK = height.JUMP_VELOCITY * height.JUMP_VELOCITY / (2 * GRAVITY)
 -- Tight stance diamond for footing checks so actors cannot stand past a cliff edge with their feet in mid-air.
 local FOOT_SAMPLE_RATIO = 0.12
 -- Full collider-footprint diamond for overhead ceiling clamps and lifting actors out of newly placed blocks.
@@ -407,22 +408,33 @@ local function sampleOverheadCeiling(vessel, mapQuery, floorZ)
     return ceiling
 end
 
----Launch a grounded Vessel into a jump. Returns true when a jump started.
+---Launch a Vessel into a jump from its current height. Returns true when a jump started.
 ---@param vessel Vessel
----@param jumpSpeed? number Upward launch speed in pixels/sec (defaults to `DEFAULT_JUMP_SPEED`).
+---@param fromAir? boolean Also allow the jump while airborne (e.g. coyote time).
 ---@return boolean jumped
-function height.jump(vessel, jumpSpeed)
+function height.jump(vessel, fromAir)
     if not vessel or vessel:isRemoved() then
         return false
     end
-    if vessel.isAirborne or (vessel.z or 0) > 0 then
+    if not fromAir and (vessel.isAirborne or (vessel.z or 0) > 0) then
         return false
     end
 
-    vessel.vz = jumpSpeed or DEFAULT_JUMP_SPEED
+    vessel.vz = height.JUMP_VELOCITY
     vessel.isAirborne = true
     height.wake(vessel)
     return true
+end
+
+---Return the seconds until an airborne Vessel falls back to its current `elevation`, or 0 when grounded.
+---@param vessel Vessel
+---@return number
+function height.timeToLand(vessel)
+    local z, vz = vessel.z or 0, vessel.vz or 0
+    if not vessel.isAirborne or z <= 0 then
+        return 0
+    end
+    return math.max(0, (vz + math.sqrt(vz * vz + 2 * GRAVITY * z)) / GRAVITY)
 end
 
 ---Raise a jump's apex by a fixed distance without moving the vessel or bypassing ceilings.

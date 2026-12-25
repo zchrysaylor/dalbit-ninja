@@ -19,7 +19,7 @@ Start the game with `love .` and press **Enter**. At Moon Camp, look just above 
 
 **Recall** plots your previous stop after you awaken the altar. On the original console, use **Ignition** and **Fast return**. You still control the brake.
 
-Flight history, the current berth, disguises, console design and room guidance belong to the current game session. Starting a new game resets the ship. The ship uses fixed berths and has no crafting, growth, damage, repair or exterior piloting system.
+The berth, disguise and console design are saved each time you enter an outdoor map. Quitting inside the Hanok keeps the last outdoor checkpoint, so later changes to the ship are lost. Flight history and room guidance last only for the current session. Starting a new game resets the ship. The ship uses fixed berths and has no crafting, growth, damage, repair or exterior piloting system.
 
 ## Disguises
 
@@ -255,7 +255,7 @@ The last seven cells of each main console row show the handbrake moving from upr
 
 The first five rows of the [disguise sheet](../art/sprites/hanok/disguises.aseprite) keep the original three poses. Each new row has five door positions at three light levels. The selector shows the same poses against a [garden backdrop](../art/ui/hanok/disguise-garden.aseprite). The [miniatures](../art/sprites/hanok/shell-models.aseprite) occupy two rows in the hall.
 
-The nine [audio cues](../audio/hanok/) are lossless renders of the original synthesized instruments at 22,050 Hz, 16-bit mono. The game loads each cue on first use and replays it from the start.
+The nine [audio cues](../audio/hanok/) are lossless renders of the original synthesized instruments at 22,050 Hz, 16-bit mono. The game loads each cue on first use and plays every repeat on its own pooled voice, so cues can overlap.
 
 Run `./dev/check` for static checks, palette verification and unit tests. The Hanok tests cover flight rules, the scroll loft and the return paths through both stores.
 

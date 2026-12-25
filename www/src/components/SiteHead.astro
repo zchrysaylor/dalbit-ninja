@@ -1,0 +1,46 @@
+---
+interface Props {
+  title: string;
+  /** Meta description. Pages without one (such as the 404) are marked `noindex`. */
+  description?: string | undefined;
+}
+
+const { title, description } = Astro.props;
+
+const speculationRules = JSON.stringify(
+  Object.fromEntries(
+    ["prefetch", "prerender"].map((action) => [
+      action,
+      [
+        {
+          where: {
+            and: [{ href_matches: ["/", "/chapters/*"] }, { not: { href_matches: "/chapters/*.md" } }],
+          },
+          eagerness: "conservative",
+        },
+      ],
+    ]),
+  ),
+);
+---
+
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<script is:inline>try{if(JSON.parse(localStorage.getItem('dalbit.guide.theme'))==='light')document.documentElement.dataset.theme='light'}catch(e){}</script>
+<slot />
+<title>{title}</title>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+<link rel="preload" href="/fonts/openmono-kinky-regular.woff2?v=1" as="font" type="font/woff2" crossorigin />
+<link rel="preload" href="/fonts/korean-calligraphy.woff2?v=1" as="font" type="font/woff2" crossorigin />
+{
+  description ? (
+    <>
+      <meta name="description" content={description} />
+      <link rel="canonical" href={new URL(Astro.url.pathname, Astro.site)} />
+    </>
+  ) : (
+    <meta name="robots" content="noindex" />
+  )
+}
+<link rel="describedby" href="/llms.txt" />
+<script is:inline type="speculationrules" set:html={speculationRules} />

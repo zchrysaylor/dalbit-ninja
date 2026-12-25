@@ -1,0 +1,9 @@
+---
+interface Props {
+  title: string;
+}
+
+const { title } = Astro.props;
+---
+
+<aside class="callout"><span class="eyebrow">{title}</span><slot /></aside>

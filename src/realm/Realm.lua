@@ -348,6 +348,9 @@ function Realm:enterMap(map, destX, destY, destApex)
 
     self:replaceMapData(map, { markClean = not map.properties.hanok })
     Lens.snapTo(self.player, self.mapQuery, self.hanok:getCameraFocus(self.player))
+
+    Audio.playMusic(map.properties.music)
+    Herald.decree(Events.REALM_MAP_ENTERED, self.mapData, self.player)
 end
 
 ---Destroy and remove souls marked pending removal.
@@ -465,7 +468,6 @@ function Realm:update(dt)
     self.navGraph.frame = self.navGraph.frame + 1
 
     self.player:update(dt)
-    self.player:updateDamageTimers(dt)
     Height.updateVertical(self.player, dt, mapQuery)
 
     for _, soul in pairs(self.souls) do

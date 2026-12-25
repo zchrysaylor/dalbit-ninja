@@ -27,9 +27,7 @@ KEY_NAV_UP = "up"
 KEY_NAV_DOWN = "down"
 KEY_NAV_LEFT = "left"
 KEY_NAV_RIGHT = "right"
--- "lgui"/"rgui" are the left/right Command keys on macOS (Windows key elsewhere)
-KEY_SECONDARY_ATTACK = "lgui"
-KEY_SECONDARY_ATTACK_ALT = "rgui"
+KEY_SECONDARY_ATTACK = "f"
 
 -- mouse button constants (LOVE numbering: 1 = left, 2 = right, 3 = middle)
 MOUSE_PRIMARY = 1

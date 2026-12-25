@@ -1,0 +1,17 @@
+---
+import { getCollection, render } from "astro:content";
+import type { GetStaticPaths } from "astro";
+import MonographLayout from "../../layouts/MonographLayout.astro";
+
+export const getStaticPaths = (async () => {
+  const entries = await getCollection("chapters");
+  return entries.map((entry) => ({ params: { slug: entry.id }, props: { entry } }));
+}) satisfies GetStaticPaths;
+
+const { entry } = Astro.props;
+const { Content } = await render(entry);
+---
+
+<MonographLayout chapter={entry.data}>
+  <Content />
+</MonographLayout>

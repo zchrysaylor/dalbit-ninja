@@ -741,23 +741,9 @@ function MapData:save(mapName)
         love.filesystem.createDirectory("maps")
         root = love.filesystem.getSaveDirectory()
     end
-    -- Replace the previous map only after the new file is fully written and closed.
-    local path = root .. "/" .. relPath
-    local tmp = path .. ".tmp"
-    local file, err = io.open(tmp, "wb")
-    if not file then
-        return false, tostring(err)
-    end
-    local written, writeError = file:write(content)
-    local closed, closeError = file:close()
-    if not written or not closed then
-        os.remove(tmp)
-        return false, tostring(writeError or closeError)
-    end
-    local ok, renameError = os.rename(tmp, path)
+    local ok, err = Util.writeFileAtomic(root .. "/" .. relPath, content)
     if not ok then
-        os.remove(tmp)
-        return false, tostring(renameError)
+        return false, tostring(err)
     end
     return true, relPath
 end

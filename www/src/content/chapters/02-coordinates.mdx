@@ -1,0 +1,94 @@
+---
+order: 2
+title: "Coordinates"
+topic: "Space & units"
+headlineHtml: "Where are the <em>feet?</em>"
+leadHtml: "Map authors count cells and height steps. Physics simulates pixels on a flat ground plane. Drawing lifts the sprite above its footprint. Keeping those three coordinate views separate prevents off-by-one and sorting drift."
+labId: "02"
+refs:
+  - "src/tilemap/MapData.lua"
+  - "src/engine/height.lua"
+  - "src/vessel/Vessel.lua"
+  - "src/engine/lens.lua"
+---
+
+import CodeBlock from "../../components/CodeBlock.astro";
+import DataTable from "../../components/DataTable.astro";
+
+## Write the units first
+
+```text
+col = floor(x / tileWidth)  + 1
+row = floor(y / tileHeight) + 1
+worldZ = elevation + z
+drawY  = y + drawOffsetY − worldZ
+sortY  = y + sortOffsetY
+```
+
+In this room, cell (9, 7) covers x from 128 up to 144 and y from 96 up to 112. Each interval includes its lower bound and excludes its upper bound, so `y = 96` is already in row 7. Y increases southward; Z increases upward.
+
+<DataTable
+  headers={["Quantity", "Meaning", "At the bridge"]}
+  rows={[
+    [
+      "apex",
+      "Top in height steps",
+      "4",
+    ],
+    [
+      "elevation",
+      "Supporting floor in pixels",
+      "32",
+    ],
+    [
+      "z",
+      "Feet above support",
+      "0 at rest",
+    ],
+    [
+      "zHeight",
+      "Physical body height",
+      "14 for the player",
+    ],
+    [
+      "sortY",
+      "Initial depth key",
+      "96 + 4 = 100",
+    ],
+  ]}
+/>
+
+For a concrete example, jumping `z = 12 px` above a `32 px` deck at `y = 96` gives `worldZ = 44` and `drawY = 52`, while the ground-plane depth key stays `sortY = 100` until occlusion rules run.
+
+## One sprite, two origins
+
+The player’s sprite cell is 24 × 24 with origin (12, 19), which leaves blank margin around the body. With no drawing offset the bridge anchor is (136, 64), so the cell’s top left is (124, 45). A cap tile uses its own top left, `((col−1) × 16, (row−1) × 16 − apex × 8)`. The camera transforms these projected positions afterward.
+
+Height conversions intentionally split into two helpers: `Height.fromPixels` rounds half-up to snap an existing surface or platform to its discrete step, whereas `Height.floorSteps` floors so an upper-bound query (such as searching up to 31 px, which reaches step 3 rather than snapping up to 4) never exceeds its limit.
+
+<CodeBlock
+  file="src/vessel/Vessel.lua & src/engine/height.lua"
+  label="Projection & step conversion"
+  lang="lua"
+  code={`-- Vessel.lua: ground-plane sort key vs lifted draw position
+  function Vessel:getSortY()
+      return self.y + self.sortOffsetY
+  end
+
+  function Vessel:getDrawPosition()
+      return self.x + self.drawOffsetX, self.y + self.drawOffsetY - self.elevation - self.z
+  end
+
+  -- height.lua: snapping surfaces (round) vs upper-bound queries (floor)
+  function height.toPixels(steps)
+      return (steps or 0) * TILE_Z
+  end
+
+  function height.fromPixels(px)
+      return math.floor((px or 0) / TILE_Z + 0.5)
+  end
+
+  function height.floorSteps(px)
+      return math.floor((px or 0) / TILE_Z)
+  end`}
+/>

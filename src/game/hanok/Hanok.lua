@@ -35,6 +35,19 @@ function Hanok.new()
     return setmetatable({ flight = Flight.new(), clock = 0, stations = {}, door = 0 }, Hanok)
 end
 
+---Return the ship state kept in a save file.
+---@return SaveHanok
+function Hanok:snapshot()
+    return self.flight:snapshot()
+end
+
+---Apply saved ship state, ignoring unknown values. Call before loading a map.
+---@param saved { berth: number?, skin: number?, console: number? }
+---@return nil
+function Hanok:restore(saved)
+    self.flight:restore(saved)
+end
+
 ---Return whether the player is currently inside a generated Hanok interior.
 ---@return boolean
 function Hanok:isInterior()
@@ -269,7 +282,8 @@ function Hanok:handleInput(realm, action, phase)
     elseif action == Input.ACTION.DIRECTORY and self.area then
         GStateStack:push(HanokState.new(realm, "guide"))
         return true
-    elseif action == Input.ACTION.PRIMARY_ATTACK then
+    elseif action == Input.ACTION.PRIMARY_ATTACK and Input.activeDevice ~= "gamepad" then
+        -- A gamepad attack has no cursor, so a parked pointer must not work the lever.
         return self:useLever(player, Lens.getMouseWorldPosition())
     end
     return false
@@ -278,7 +292,7 @@ end
 local recipes = { "hot guksu", "honey yakgwa", "yuja tea", "pine-scented songpyeon", "steamed rice" }
 local passages = { link = true, shaft = true, trail = true, loft = true, exit = true }
 
--- Context-sensitive notes use the same panel as room descriptions.
+-- Context-sensitive notes use the same panel as room descriptions, which resolves prompt tokens.
 local function notes(hanok, kind)
     local f = hanok.flight
     if kind == "food" then
@@ -291,7 +305,7 @@ local function notes(hanok, kind)
         local start = element and "Awaken the altar." or "Turn on the ignition."
         local launch = element and element:lower() .. " seal" or "throttle"
         local card =
-            "%s Plot a stop on the star map. Press Esc, then B by the desk to depart. Press B in flight to land. The %s can also launch you."
+            "%s Plot a stop on the star map. Press {{input:back}}, then {{input:handbrake}} by the desk to depart. Press {{input:handbrake}} in flight to land. The %s can also launch you."
         return "Pilot card", card:format(start, launch)
     elseif kind == "status" then
         local brake = f.brake and "Brake set" or "Brake free"

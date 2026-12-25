@@ -1,0 +1,25 @@
+---
+import { wbrCode } from "../lib/highlight";
+import { plainText } from "../lib/markdown";
+
+interface Props {
+  /** Column headings as HTML. */
+  headers: readonly string[];
+  /** Body cells as HTML. */
+  rows: ReadonlyArray<readonly string[]>;
+}
+
+const { headers, rows } = Astro.props;
+const labels = headers.map((header) => plainText(header));
+---
+
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr>{headers.map((header) => <th set:html={header} />)}</tr>
+    </thead>
+    <tbody>
+      {rows.map((row) => <tr>{row.map((cell, column) => <td data-label={labels[column] ?? ""} set:html={wbrCode(cell)} />)}</tr>)}
+    </tbody>
+  </table>
+</div>

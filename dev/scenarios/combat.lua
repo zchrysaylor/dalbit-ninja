@@ -49,7 +49,7 @@ return function(s)
     s.tap(MOUSE_PRIMARY)
     s.waitForEvent(Events.REALM_HIT_LANDED, 20) -- mid-swing
     s.tap(MOUSE_PRIMARY)
-    s.expect(player.bufferedAction ~= nil, "a click during a swing is buffered")
+    s.expect(player.buffer.attack ~= nil, "a click during a swing is buffered")
     local comboCount = player.comboCount
     s.expect(
         s.waitUntil(function()

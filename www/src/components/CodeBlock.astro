@@ -1,0 +1,14 @@
+---
+import { highlight, type CodeLang } from "../lib/highlight";
+
+interface Props {
+  file: string;
+  label: string;
+  code: string;
+  lang?: CodeLang;
+}
+
+const { file, label, code, lang = "lua" } = Astro.props;
+---
+
+<div class="codeblock"><div class="codeHead"><span>{file}</span><span>{label}</span></div><pre tabindex="0" role="region" aria-label={label}><code set:html={highlight(code, lang)} /></pre></div>

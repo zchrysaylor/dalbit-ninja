@@ -1,0 +1,73 @@
+---
+order: 12
+title: "Downhill flight"
+topic: "Runtime · targeting"
+headlineHtml: "From a click to <em>an arc</em>"
+leadHtml: "The same surface queries let a projectile pass the edge of a plateau, descend toward a lower target, and cast a shadow on the floor beneath it without catching on its own cliff rim."
+labId: "12"
+refs:
+  - "src/combat/rangedAim.lua"
+  - "src/combat/projectileFlight.lua"
+  - "src/vessel/husk/Projectile.lua"
+  - "src/realm/spawners/ProjectileSpawner.lua"
+---
+
+import CodeBlock from "../../components/CodeBlock.astro";
+import Fold from "../../components/Fold.astro";
+import Ladder from "../../components/Ladder.astro";
+import Shot from "../../components/Shot.astro";
+
+## Follow a downhill shot
+
+<Ladder>
+  <li><strong>Aim.</strong> Begin with the cursor projected onto the launch plane. From an elevated floor, prefer a visible, lower actor under the cursor; otherwise inspect the picked surface. A lower torso, a deck, and a cliff face can each yield a different target height.</li>
+  <li><strong>Clear the rim.</strong> Clamp the forward spawn offset to at most half the distance for a close downhill target. Sample along the ray every 4 px, checking the hit radius, then bisect the crossing to find `dropStartDist` where the projectile clears the launch plateau.</li>
+  <li><strong>Fit the drop.</strong> For positive distance remaining, compute `dropCoeff` as required height loss divided by remaining distance squared. Keep the projectile level until it clears the rim; without a downhill run `dropCoeff` stays zero.</li>
+  <li><strong>Detect a crossing.</strong> Accumulate actual travel after physics. While descending, pass `prevWorldZ`—not the lower new Z—as the search ceiling to `surfaceAtPoint` so a descending shot crossing through a 32 px deck from Z = 34 to 30 still detects the deck and triggers a ground hit.</li>
+</Ladder>
+
+```text
+launchZ = 32 + 3 = 35 px
+dropCoeff = (35 − 5) / 40²
+worldZ = 35 − dropCoeff × s²
+```
+
+Here `s` is distance past the rim. At 8 px the drop is 1.2 px. A level shot preserves its absolute height as ground falls away, widening the vertical gap to its shadow. Side walls are checked along the way too: near cover, `Projectile:advance` walks the last step 1 px at a time, so a fast shot cannot skip through a thin wall between two frames.
+
+<CodeBlock
+  file="src/combat/projectileFlight.lua"
+  label="projectileFlight.updateSurface"
+  lang="lua"
+  code={`    local dropStart = projectile.dropStartDist or 0
+      local dropS = travel - dropStart
+      if dropS > 0 then
+          hasDropped = true
+          worldZ = projectile.launchWorldZ - dropCoeff * dropS * dropS
+      else
+          worldZ = projectile.launchWorldZ
+      end
+  end
+
+  -- Query at prevWorldZ once descending so crossing downward through a cap
+  -- or bridge deck registers a surface impact instead of tunneling under it.
+  local queryZ = hasDropped and math.max(0, prevWorldZ) or math.max(0, worldZ)
+  local newElev, clusterId, platform = mapQuery:surfaceAtPoint(projectile.x, projectile.y, queryZ, queryZ)
+
+  newElev = newElev or 0
+  if hasDropped and worldZ <= newElev then
+      projectile.elevation = newElev
+      projectile.z = 0
+      projectile.supportId = clusterId
+      projectile.supportPlatform = platform
+      projectile.hitGround = true
+      return
+  end`}
+/>
+
+<Fold summary="Wall-face clicks and lower-actor aiming">
+
+When targeting the shooter’s own south cliff face, the aim point shifts 8 px past the wall base at the lower floor plus launch offset. On other cliff faces, the cursor’s vertical position interpolates along the visible span, while visible lower actors target a torso offset clamped to half their body height.
+
+<Shot name="downhill-shuriken-arc" alt="Downhill shot in the height scenario" />
+
+</Fold>

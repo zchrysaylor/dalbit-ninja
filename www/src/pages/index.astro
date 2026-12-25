@@ -1,0 +1,209 @@
+---
+import SiteHead from "../components/SiteHead.astro";
+import ThemeIcons from "../components/ThemeIcons.astro";
+import Wash from "../components/Wash.astro";
+import { CHAPTERS, chapterHref, hanNumeral, PART_HEADINGS } from "../lib/chapters";
+import "../styles/fonts.css";
+import "../styles/monograph.css";
+
+const hrefs = JSON.stringify(CHAPTERS.map((chapter) => chapterHref(chapter.order)));
+---
+
+<!doctype html>
+<html lang="en" data-theme="night">
+  <head>
+    <SiteHead
+      title="Dalbit Ninja"
+      description="A GBA-inspired top-down game built with LÖVE 11.5, with an interactive field guide to its tilemap engine."
+    >
+      <script is:inline data-hrefs={hrefs}>
+        // The single-file guide addressed chapters as #chapter-N.
+        (() => {
+          const legacy = /^#chapter-(\d+)$/.exec(location.hash);
+          const href = legacy && JSON.parse(document.currentScript.dataset.hrefs)[legacy[1] - 1];
+          if (href) location.replace(href);
+        })();
+      </script>
+    </SiteHead>
+  </head>
+  <body class="landing-body">
+    <div class="page-grain" aria-hidden="true"></div>
+    <Wash class="landing-wash" />
+    <main class="landing">
+      <header>
+        <p class="landing-hangul" lang="ko">달빛 닌자</p>
+        <h1>Dalbit <em>Ninja</em></h1>
+        <p class="landing-gloss"><span lang="ko">달빛</span> /dal.bit/ <i>n.</i> moonlight</p>
+        <p class="landing-lead">A GBA-inspired top-down game built with LÖVE 11.5.</p>
+      </header>
+
+      <figure class="landing-shot">
+        <a href={chapterHref(1)}>
+          <img
+            src="/images/bridge-over-and-under.png"
+            width="648"
+            height="432"
+            alt="Two ninjas at a canyon crossing, one standing on a wooden bridge and the other on the dirt path beneath it"
+          />
+        </a>
+        <figcaption>
+          One patch of ground, two floors. <a href={chapterHref(1)}>The field guide</a> explains how the
+          engine keeps both ninjas apart.
+        </figcaption>
+      </figure>
+
+      <h2>How the tilemap works</h2>
+      <nav class="landing-parts" aria-label="Chapters">
+        {
+          PART_HEADINGS.map((heading, partIndex) => (
+            <section>
+              <h3><span class="han">{hanNumeral(partIndex + 1)}</span> · {heading}</h3>
+              <ul>
+                {CHAPTERS.filter((c) => c.partIndex === partIndex).map((c) => (
+                  <li><a href={chapterHref(c.order)}>{c.title}</a></li>
+                ))}
+              </ul>
+            </section>
+          ))
+        }
+      </nav>
+
+      <h2>Run the game</h2>
+      <p>Install <a href="https://love2d.org">LÖVE 11.5</a>, then start the game from a clone of the repository.</p>
+      <pre tabindex="0" role="region" aria-label="Commands to run the game"><code>git clone https://github.com/zchrysaylor/dalbit-ninja.git
+cd dalbit-ninja
+love .</code></pre>
+
+      <footer class="landing-footer">
+        <button id="theme" type="button" aria-label="Switch to light grey edition" title="Toggle edition"><ThemeIcons /></button>
+        <p>
+          <a href="https://github.com/zchrysaylor/dalbit-ninja">Source on GitHub</a>, MIT license. Tileset and sprites by
+          <a href="https://gibbongl.itch.io">GibbonGL</a>.
+        </p>
+      </footer>
+    </main>
+
+    <script>
+      import { applyPaperTextures, initTheme } from "../lib/monograph-client";
+
+      applyPaperTextures();
+      initTheme();
+    </script>
+  </body>
+</html>
+
+<style>
+  .landing-body {
+    position: relative;
+    padding: 4rem 1.5rem 3rem;
+  }
+
+  .landing {
+    position: relative;
+    z-index: 1;
+    max-width: 640px;
+    margin-inline: auto;
+  }
+
+  header {
+    text-align: center;
+  }
+
+  .landing-hangul {
+    font: 400 64px/1 var(--hangul);
+    color: var(--accent);
+  }
+
+  h1 {
+    margin-top: 10px;
+  }
+
+  .landing-gloss {
+    margin-top: 12px;
+    font: 400 13px/1.7 var(--body);
+    color: var(--faint);
+  }
+
+  .landing-gloss [lang="ko"] {
+    font: 24px/1 var(--hangul);
+  }
+
+  .landing-lead {
+    margin-top: 6px;
+    text-wrap: balance;
+  }
+
+  .landing-shot {
+    margin: 2rem 0 0;
+  }
+
+  .landing-shot img {
+    width: 100%;
+    height: auto;
+    border: 1px solid var(--line);
+    border-radius: 2px;
+  }
+
+  .landing-shot figcaption {
+    margin-top: 10px;
+    font: 400 13px/1.7 var(--body);
+    color: var(--faint);
+  }
+
+  h2 {
+    margin: 2.4em 0 0.8em;
+    font-size: 23px;
+    line-height: 1.45;
+    text-align: center;
+  }
+
+  .landing-parts {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    gap: 1.6rem 2.5rem;
+  }
+
+  h3 {
+    margin: 0 0 4px;
+    font: italic 400 16px/1.4 var(--display);
+    color: var(--faint);
+  }
+
+  ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  a {
+    color: var(--accent);
+    text-decoration-thickness: 1px;
+    text-underline-offset: 3px;
+  }
+
+  li a {
+    font-family: var(--display);
+    text-decoration: none;
+  }
+
+  li a:hover {
+    text-decoration: underline;
+  }
+
+  .landing-footer {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 3rem;
+    padding-top: 14px;
+    border-top: 1px solid var(--line);
+    font: 400 13px/1.7 var(--body);
+    color: var(--faint);
+  }
+
+  @media (max-width: 640px) {
+    .landing-body {
+      padding: 2rem 14px;
+    }
+  }
+</style>

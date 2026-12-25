@@ -1,0 +1,99 @@
+---
+order: 7
+title: "Surface queries"
+topic: "Runtime · picking"
+headlineHtml: "Which floor <em>counts?</em>"
+leadHtml: "Stand in the canyon at (136, 96). A search limit of 40 px reaches above the 32 px bridge, yet an actor walking underneath at Z = 0 stays on the dirt path because <code>maxZ</code> and <code>currentZ</code> answer two distinct questions."
+labId: "07"
+refs:
+  - "src/tilemap/MapQuery.lua"
+  - "src/realm/Realm.lua"
+  - "src/vessel/husk/huskFactory.lua"
+  - "src/vessel/husk/scantlings/props.lua"
+---
+
+import CodeBlock from "../../components/CodeBlock.astro";
+import DataTable from "../../components/DataTable.astro";
+import Fold from "../../components/Fold.astro";
+
+## Four query operations
+
+<DataTable
+  headers={["Call", "Input", "Result"]}
+  rows={[
+    [
+      "surfaceAt",
+      "Cell and maximum step",
+      "Highest eligible block top or ground, plus cluster ID if present.",
+    ],
+    [
+      "surfaceAtPoint",
+      "World pixels, maxZ, currentZ",
+      "Best floor in pixels, cluster ID or platform record. Includes live decks.",
+    ],
+    [
+      "ceilingAt",
+      "World pixels and feet Z",
+      "Lowest overhead base or underside, plus a separate inside-solid flag. Infinity means open sky.",
+    ],
+    [
+      "pickSurfaceAt",
+      "Projected point in the room",
+      "Visible cell, apex and optional wall face or deck.",
+    ],
+  ]}
+/>
+
+## Reconstruct the crossing
+
+The horizontal bridge’s spawn anchor is (136, 112) at apex 4. The Husk factory shifts the anchor north by half the collider height (16 px), centering its body at (136, 96). The deck spans `x ∈ [112, 160)` and `y ∈ [80, 112)`, and `Realm:collectPlatforms` records `elevation = 32` and `underside = 28`.
+
+`surfaceAtPoint` begins with the best cell floor at or below `Height.floorSteps(maxZ)`, then checks higher eligible decks. Because the bridge sets `surfaceOnly = true`, a character at `currentZ = 0` fails `curZ >= 32 - STEP_UP` (24 px) even when `maxZ = 40`, leaving them safely on ground `0`.
+
+Props with a walkable top, such as tree stumps, join the same platform list with `noStepUp = true`. They ignore `maxZ` and compare against `currentZ` alone, so feet must already be at or above the top. You can jump onto a stump, but you never climb it by walking into it.
+
+<CodeBlock
+  file="src/tilemap/MapQuery.lua"
+  label="MapQuery:surfaceAtPoint"
+  lang="lua"
+  code={`function MapQuery:surfaceAtPoint(worldX, worldY, maxZ, currentZ)
+      local curZ = currentZ ~= nil and currentZ or maxZ
+      local col, row = self.mapData:worldToCell(worldX, worldY)
+      local cellApex, cellClusterId = self:surfaceAt(col, row, Height.floorSteps(maxZ))
+      local bestElev = cellApex and Height.toPixels(cellApex)
+      local bestClusterId = cellClusterId
+      local bestPlatform = nil
+
+      local platforms = self.platforms
+      for i = 1, #platforms do
+          local plat = platforms[i]
+          local reachable
+          if plat.noStepUp then
+              reachable = plat.elevation <= curZ
+          else
+              reachable = plat.elevation <= maxZ and (not plat.surfaceOnly or curZ >= plat.elevation - STEP_UP)
+          end
+          if reachable and contains(plat, worldX, worldY) then
+              if not bestElev or plat.elevation > bestElev then
+                  bestElev = plat.elevation
+                  bestClusterId = nil
+                  bestPlatform = plat
+              end
+          end
+      end
+
+      return bestElev, bestClusterId, bestPlatform
+  end`}
+/>
+
+<Fold summary="Reverse-projecting screen picks in pickSurfaceAt">
+
+`Lens` first maps the pointer into projected room coordinates. At (136, 64), adding 32 px to Y maps back onto the bridge deck at (136, 96). `pickSurfaceAt` scans cell tops from `maxApex` down to `0`, checks whether a higher platform deck beats that hit, and then scans south cliff faces front-to-back so a face farther south (or higher on the same row) wins.
+
+</Fold>
+
+<Fold summary="Why a stump has no ceiling">
+
+A walkable prop rests on the ground, so there is no space beneath it to stand in. `Realm:collectPlatforms` marks its record `isSolidTop`, and `ceilingAt` skips it. Only floating decks like the bridge can stop a jump from below. Ordinary Box2D contacts keep actors out of the stump’s sides.
+
+</Fold>

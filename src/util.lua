@@ -80,4 +80,34 @@ function util.sortedKeys(tbl)
     return keys
 end
 
+---Write `content` to `path` through `<path>.tmp`, so an interrupted write never leaves a partial file.
+---@param path string Absolute file path in an existing directory.
+---@param content string
+---@return boolean ok
+---@return string? err
+function util.writeFileAtomic(path, content)
+    local tmp = path .. ".tmp"
+    local file, openError = io.open(tmp, "wb")
+    if not file then
+        return false, tostring(openError)
+    end
+    local written, writeError = file:write(content)
+    local closed, closeError = file:close()
+    if not written or not closed then
+        os.remove(tmp)
+        return false, tostring(writeError or closeError)
+    end
+
+    -- os.rename replaces an existing file everywhere except Windows.
+    if love.system.getOS() == "Windows" then
+        os.remove(path)
+    end
+    local renamed, renameError = os.rename(tmp, path)
+    if not renamed then
+        os.remove(tmp)
+        return false, tostring(renameError)
+    end
+    return true, nil
+end
+
 return util
