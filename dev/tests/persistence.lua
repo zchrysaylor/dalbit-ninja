@@ -22,13 +22,13 @@ return function(t)
             stub(Save, "FORMAT", Save.FORMAT)
             stub(Debug, "showFPS", false)
             stub(Audio, "setVolume", function() end)
-            stub(Input, "setBindings", function() end)
 
             local ok, err = xpcall(fn, debug.traceback)
             for i = #stubs, 1, -1 do
                 stubs[i].owner[stubs[i].name] = stubs[i].original
                 stubs[i] = nil
             end
+            Input.setBindings(Settings.values.bindings)
             if not ok then
                 error(err, 0)
             end
@@ -447,6 +447,32 @@ return function(t)
         Storage.files["settings.lua"] = "return { volumes = "
         Settings.load()
         same(Settings.values, Settings.DEFAULTS, "corrupt file gives defaults")
+    end)
+
+    isolated("a non-table settings file recovers from its backup without replacing it", function()
+        local backup = "return { showFps = true }"
+        for _, text in ipairs({ "return 5", "return nil" }) do
+            Storage.files = { ["settings.lua"] = text, ["settings.lua.bak"] = backup }
+            Settings.load()
+            t.eq(Settings.values.showFps, true, text)
+
+            Settings.setVolume("music", 0.5)
+            Settings.save()
+            t.eq(Storage.files["settings.lua.bak"], backup, text)
+            t.eq(serialize.parse(Storage.files["settings.lua"]).volumes.music, 0.5, text)
+        end
+    end)
+
+    isolated("rebinds are saved without a prior load and after Input drops its bindings", function()
+        local jump = Input.ACTION.JUMP
+        for _, key in ipairs({ "j", "k" }) do
+            Input.setBindings(nil)
+            t.eq(Settings.rebind("kbm", jump, "key:" .. key), true)
+            t.eq(Input.getPromptLabel(jump, "kbm"), key:upper(), "applied to live input")
+            Settings.save()
+            same(serialize.parse(Storage.files["settings.lua"]).bindings, { kbm = { jump = { "key:" .. key } } })
+        end
+        t.eq(Settings.rebind("kbm", jump, "key:escape"), false, "reserved key")
     end)
 
     isolated("malformed bindings fall back to that action's defaults", function()

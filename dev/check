@@ -1,39 +1,87 @@
 #!/usr/bin/env bash
+# Runs every check at once and prints each one's output in order. Fails if any check fails.
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
-echo "==> 1/5 Formatting (stylua)"
-stylua --check src dev/*.lua dev/viz dev/tests dev/scenarios/*.lua main.lua conf.lua
+LOGS="$(mktemp -d)"
+LABELS=()
+PIDS=()
 
-echo "==> 2/5 Static repo lints + syntax (dev/lint.lua)"
-lua dev/lint.lua
+cleanup() {
+    # Bash 3.2 (macOS) treats an empty array as unbound under `set -u`.
+    (( ${#PIDS[@]} > 0 )) && kill "${PIDS[@]}" 2>/dev/null || true
+    rm -rf "$LOGS"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
-echo "==> 3/5 LuaLS type check (lua-language-server)"
-LUALS_LOG="$(mktemp -d)"
-trap 'rm -rf "$LUALS_LOG"' EXIT
-lua-language-server --check . --checklevel=Error --logpath="$LUALS_LOG"
+# Checks end in `exec` so that the recorded PID is the tool itself and cleanup can stop it.
+start() {
+    LABELS+=("$1")
+    "$2" >"$LOGS/${#PIDS[@]}.log" 2>&1 &
+    PIDS+=("$!")
+}
 
-echo "==> 4/5 Art & Apollo palette check (dev/check_art.py)"
-COMMON_GIT_DIR="$(git rev-parse --git-common-dir 2>/dev/null || true)"
-COMMON_ROOT=""
-if [ -n "$COMMON_GIT_DIR" ]; then
-    COMMON_ROOT="$(cd "$COMMON_GIT_DIR/.." 2>/dev/null && pwd || true)"
-fi
+check_format() {
+    exec stylua --check src dev/*.lua dev/viz dev/tests dev/scenarios/*.lua main.lua conf.lua
+}
 
-if [ -x ".venv/bin/python" ]; then
-    .venv/bin/python dev/check_art.py
-elif [ -n "$COMMON_ROOT" ] && [ -x "$COMMON_ROOT/.venv/bin/python" ]; then
-    "$COMMON_ROOT/.venv/bin/python" dev/check_art.py
-elif command -v uv >/dev/null 2>&1; then
-    uv run --with pillow python3 dev/check_art.py
-else
-    python3 dev/check_art.py
-fi
+check_lint() {
+    exec lua dev/lint.lua
+}
 
-echo "==> 5/5 Automated unit & data/asset tests (love . --test)"
-love . --test
+check_types() {
+    exec lua-language-server --check . --checklevel=Error --logpath="$LOGS/luals"
+}
+
+check_art() {
+    COMMON_GIT_DIR="$(git rev-parse --git-common-dir 2>/dev/null || true)"
+    COMMON_ROOT=""
+    if [ -n "$COMMON_GIT_DIR" ]; then
+        COMMON_ROOT="$(cd "$COMMON_GIT_DIR/.." 2>/dev/null && pwd || true)"
+    fi
+
+    if [ -x ".venv/bin/python" ]; then
+        exec .venv/bin/python dev/check_art.py
+    elif [ -n "$COMMON_ROOT" ] && [ -x "$COMMON_ROOT/.venv/bin/python" ]; then
+        exec "$COMMON_ROOT/.venv/bin/python" dev/check_art.py
+    elif command -v uv >/dev/null 2>&1; then
+        exec uv run --with pillow python3 dev/check_art.py
+    else
+        exec python3 dev/check_art.py
+    fi
+}
+
+check_tests() {
+    exec love . --test
+}
+
+start "Formatting (stylua)" check_format
+start "Static repo lints + syntax (dev/lint.lua)" check_lint
+start "LuaLS type check (lua-language-server)" check_types
+start "Art & Apollo palette check (dev/check_art.py)" check_art
+start "Automated unit & data/asset tests (love . --test)" check_tests
+
+FAILED=()
+for i in "${!PIDS[@]}"; do
+    status=0
+    wait "${PIDS[$i]}" || status=$?
+    echo "==> $((i + 1))/${#LABELS[@]} ${LABELS[$i]}"
+    cat "$LOGS/$i.log"
+    if [ "$status" -ne 0 ]; then
+        echo "FAILED (exit $status)"
+        FAILED+=("${LABELS[$i]}")
+    fi
+done
+PIDS=() # all reaped, so cleanup must not signal them
 
 echo ""
+if [ "${#FAILED[@]}" -gt 0 ]; then
+    echo "${#FAILED[@]} of ${#LABELS[@]} checks failed:"
+    printf '  %s\n' "${FAILED[@]}"
+    exit 1
+fi
 echo "All deterministic checks passed."

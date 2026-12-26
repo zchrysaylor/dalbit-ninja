@@ -100,10 +100,10 @@ input.PHASE = {
 ---@type InputBindings
 input.DEFAULT_BINDINGS = {
     kbm = {
-        [input.ACTION.MOVE_UP] = { "key:" .. KEY_UP, "key:up" },
-        [input.ACTION.MOVE_DOWN] = { "key:" .. KEY_DOWN, "key:down" },
-        [input.ACTION.MOVE_LEFT] = { "key:" .. KEY_LEFT, "key:left" },
-        [input.ACTION.MOVE_RIGHT] = { "key:" .. KEY_RIGHT, "key:right" },
+        [input.ACTION.MOVE_UP] = { "key:" .. KEY_UP, "key:" .. KEY_NAV_UP },
+        [input.ACTION.MOVE_DOWN] = { "key:" .. KEY_DOWN, "key:" .. KEY_NAV_DOWN },
+        [input.ACTION.MOVE_LEFT] = { "key:" .. KEY_LEFT, "key:" .. KEY_NAV_LEFT },
+        [input.ACTION.MOVE_RIGHT] = { "key:" .. KEY_RIGHT, "key:" .. KEY_NAV_RIGHT },
         [input.ACTION.JUMP] = { "key:" .. KEY_JUMP },
         [input.ACTION.PRIMARY_ATTACK] = { "mouse:" .. MOUSE_PRIMARY },
         [input.ACTION.SECONDARY_ATTACK] = { "mouse:" .. MOUSE_SECONDARY, "key:" .. KEY_SECONDARY_ATTACK },

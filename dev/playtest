@@ -96,7 +96,7 @@ def run_one(name: str, options: argparse.Namespace, available: set[str], hz_over
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("names", nargs="*", help="Scenario names (default: all top-level scenarios)")
-    parser.add_argument("-j", "--jobs", type=int, default=4, help="Maximum concurrent processes (default 4)")
+    parser.add_argument("-j", "--jobs", type=int, default=8, help="Maximum concurrent processes (default 8)")
     parser.add_argument("-t", "--timeout", type=float, default=45, help="Seconds per scenario (default 45)")
     parser.add_argument("--hz", help="Override the 60 Hz simulation rate")
     parser.add_argument("--sheet", action="store_true", help="Save a labeled sheet for each scenario")

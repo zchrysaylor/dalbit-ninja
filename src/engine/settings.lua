@@ -47,6 +47,13 @@ local function clamp(value, low, high)
     return math.max(low, math.min(high, value))
 end
 
+---Storage validator: stored settings are always a table.
+---@param value any
+---@return boolean
+local function isTable(value)
+    return type(value) == "table"
+end
+
 ---Return whether `value` is a table merged key by key. Arrays, including `{}`, are replaced whole.
 ---@param value any
 ---@return boolean
@@ -138,10 +145,7 @@ end
 ---Missing or corrupt settings fall back to the defaults. The caller applies the window mode.
 ---@return nil
 function settings.load()
-    local _, overrides = Storage.read(PATH)
-    if type(overrides) ~= "table" then
-        overrides = nil
-    end
+    local _, overrides = Storage.read(PATH, isTable)
 
     ---@type SettingsValues
     local values = settings.patch(settings.DEFAULTS, overrides)
@@ -173,7 +177,7 @@ function settings.save()
     if text == savedText then
         return
     end
-    local ok, err = Storage.write(PATH, overrides)
+    local ok, err = Storage.write(PATH, overrides, isTable)
     if ok then
         savedText = text
     else
@@ -228,6 +232,17 @@ end
 function settings.setShowFps(on)
     settings.values.showFps = on
     Debug.showFPS = on
+end
+
+---Set and apply the primary binding of an action. See `Input.rebind` for how conflicts are resolved.
+---@param device InputDevice
+---@param action InputAction
+---@param binding string
+---@return boolean changed False when the action, binding, or their device is not allowed.
+function settings.rebind(device, action, binding)
+    -- Input changes the table it was given, so make sure that is the one that gets saved.
+    Input.setBindings(settings.values.bindings)
+    return Input.rebind(device, action, binding)
 end
 
 ---Restore and apply the default input bindings.

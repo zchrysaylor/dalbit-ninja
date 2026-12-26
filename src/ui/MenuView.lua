@@ -161,7 +161,7 @@ function MenuView:moveFocus(step)
     entry.focusIndex = findFocusable(entry.page.items, start, step)
 end
 
----Adjust a focusable item (e.g. slider step or choice option).
+---Adjust a focusable item (e.g. slider step or choice option), clicking only if its value changed.
 ---@param item MenuItem?
 ---@param delta integer
 ---@return nil
@@ -172,8 +172,12 @@ function MenuView:adjust(item, delta)
 
     local handler = widgets.getHandler(item)
     if handler.adjust then
-        Audio.play(CLICK_SOUND, { bus = "ui" })
+        local adjustable = item --[[@as MenuSlider|MenuChoice]]
+        local before = adjustable.get()
         handler.adjust(item, delta)
+        if adjustable.get() ~= before then
+            Audio.play(CLICK_SOUND, { bus = "ui" })
+        end
     end
 end
 

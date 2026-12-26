@@ -12,7 +12,17 @@
         "dev/scenarios/scratch",
         "dev/viz",
         "java-codebase-viz",
-        "research"
+        "research",
+        "www/dist",
+        "www/node_modules",
+        "www/public",
+        "www/src",
+        "complete-ui-essential-pack",
+        "ninja-adventure-asset-pack",
+        "art",
+        "audio",
+        "fonts",
+        "docs"
     ],
     "workspace.checkThirdParty": false,
     "diagnostics.globals": [

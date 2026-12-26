@@ -11,6 +11,8 @@ love . --scenario <name> [--hz N] [--sheet] # Single scenario (`-` reads stdin t
 love .                                     # Run game
 ```
 
+Run several scenarios with one `./dev/playtest a b c`, not a shell loop over `love .`. Advance long simulations with `s.skip(frames)`. Wrap one-off LÖVE projects outside this harness in `timeout 60`, because the LÖVE error screen never exits.
+
 See [AGENT_TESTING.md](AGENT_TESTING.md) for a runnable stdin probe, screenshot options and how to read the current run's log.
 
 ## Guidelines
@@ -21,4 +23,4 @@ See [AGENT_TESTING.md](AGENT_TESTING.md) for a runnable stdin probe, screenshot 
 - Tween gameplay with `GWorldFlux:to` (frozen by pause, transitions, and hitstop; dropped on map load) and UI with `GUiFlux:to`.
 - Extend `GTheme.colors` with semantic Apollo-palette keys rather than reusing unrelated theme entries (like slider colors for HUDs).
 - For runtime or game-loaded asset changes, run the matching `love . --scenario <name>` and inspect screenshots in `dev/out/<scenario>/`; skip launching LÖVE for drafts or unloaded files.
-- Author art through the Aseprite MCP using `art/apollo.gpl` (OKLab perceptual mapping when recoloring).
+- Author art through the Aseprite MCP using `art/apollo.gpl` (OKLab perceptual mapping when recoloring). Send about five or more edits, or the same edit to several files, as one `apply_ops` call.

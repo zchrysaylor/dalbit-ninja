@@ -243,7 +243,7 @@ return function(t)
     end)
 
     t.test("keyboard and mouse adjustments all play the UI click", function()
-        local index = 1
+        local index, step = 1, 1
         local menu = MenuView.new()
         menu:openPage({
             title = "Choice",
@@ -260,6 +260,17 @@ return function(t)
                     end,
                 },
                 { kind = "button", label = "Back", onSelect = function() end },
+                {
+                    kind = "slider",
+                    label = "Volume",
+                    steps = 2,
+                    get = function()
+                        return step
+                    end,
+                    set = function(new)
+                        step = new
+                    end,
+                },
             },
         })
         local placed = menu:layoutPage().items[1]
@@ -278,6 +289,15 @@ return function(t)
             t.eq(clicks, 2, "mouse on the left arrow")
             menu:adjust(menu:currentEntry().page.items[2], 1)
             t.eq(clicks, 2, "buttons have nothing to adjust")
+
+            local slider = menu:currentEntry().page.items[3]
+            menu:adjust(slider, 1)
+            t.eq(clicks, 3, "slider reaches its maximum")
+            menu:adjust(slider, 1)
+            t.eq(clicks, 3, "clamped at the maximum")
+            step = 0
+            menu:adjust(slider, -1)
+            t.eq(clicks, 3, "clamped at the minimum")
         end)
         Audio.play = play
         t.ok(ok, err)

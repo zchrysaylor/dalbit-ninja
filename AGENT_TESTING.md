@@ -16,7 +16,7 @@ Identical runs should produce identical images. The [scenario runner](dev/scenar
 
 ## 2. Trust the exit status and the current run's log
 
-Handwritten scenario lists can miss additions, and piping a loop through `tail` can hide failures. [Playtest](dev/playtest) discovers top-level scripts in [dev/scenarios](dev/scenarios/) and skips scratch scripts unless named. Each runs in a separate LÖVE process. Defaults are four workers and 45 seconds per scenario. Use `./dev/playtest -j 1 -t 90 hanok` to adjust them. `combat` and `navigation` run a second time at 30 Hz unless you pass `--hz`. Unknown names, failed checks, crashes, timeouts and missing completion all fail the command.
+Handwritten scenario lists can miss additions, and piping a loop through `tail` can hide failures. [Playtest](dev/playtest) discovers top-level scripts in [dev/scenarios](dev/scenarios/) and skips scratch scripts unless named. Each runs in a separate LÖVE process. Defaults are eight workers and 45 seconds per scenario. To run several scenarios, name them all in one `./dev/playtest` command instead of looping over `love .`. Use `./dev/playtest -j 1 -t 90 hanok` to adjust them. `combat` and `navigation` run a second time at 30 Hz unless you pass `--hz`. Unknown names, failed checks, crashes, timeouts and missing completion all fail the command.
 
 Read `dev/out/<name>/log.txt` first. **Use its `shot` entries as the list of current images.** Old PNGs stay in the directory after a scenario stops capturing them. The fresh log records frame numbers, presses and releases including held directions, aim points, state changes and events. A failed `s.expect` includes the active state, map, player coordinates and height. The batch runner also saves stdout and stderr in `output.log`.
 
@@ -44,6 +44,7 @@ LUA
 
 - `--sheet` labels images in capture order. Omit `focus` for the whole frame. Add `cursor = true` to mark a world aim or screen hover.
 - `--hz` defaults to 60 and must be at least 30, because `love.update` clamps longer steps. Compare rates with `s.waitSeconds(0.5)` or `s.waitUntil(predicate, maxFrames)`. A fixed frame count changes the duration at other rates. Inspect `s.frame()`, `s.hz()` and `s.dt()` when diagnosing timing.
+- Use `s.skip(frames)` instead of `s.wait(frames)` to get through a long simulation quickly. It runs every update but draws only the last frame. Keep `s.wait` when the code under test does its work while drawing, such as depth sorting.
 - Use `s.aimAt(vessel)` for the visible sprite and `s.aim(x, y)` for a ground point. Use `s.place(vessel, x, y, elevation)` to reset height and footing.
 - Use `s.spawn(name, opts)` and `s.spawnHusk(name, opts)` to add actors, `s.waitForEvent(name, maxFrames)` to stop on a `Herald` event, and `s.gamepadAxis(axis, value)` for analog sticks.
 - For pixel checks without overlays, pair `s.captureRealm()` with `s.worldToPixel(x, y)` as in [terrain](dev/scenarios/terrain.lua). Use a full screenshot to check what the player sees.

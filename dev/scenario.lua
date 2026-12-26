@@ -36,6 +36,7 @@ local scenario = {}
 ---@field checks integer Total checks recorded.
 ---@field failures integer Failed checks recorded.
 ---@field done boolean Whether the scenario coroutine has finished.
+---@field skipping boolean Whether `skip` is advancing the game without drawing it.
 ---@field frame integer Current fixed-step frame number.
 ---@field events ScenarioEvent[] Logged Herald events.
 ---@field held table<string|integer, boolean> Bindings held by `press` or `gamepadAxis`.
@@ -296,6 +297,20 @@ function scenario.wait(frames)
     for _ = 1, frames or 1 do
         coroutine.yield()
     end
+end
+
+---Advance like `wait`, but draw only the last frame. For long simulations where nobody looks at the
+---frames in between. Use `wait` when the code under test does its work while drawing.
+---@param frames? integer Does nothing when nil, zero or negative.
+---@return nil
+function scenario.skip(frames)
+    if not frames or frames <= 0 then
+        return
+    end
+    run.skipping = true
+    scenario.wait(frames - 1)
+    run.skipping = false
+    scenario.wait(1)
 end
 
 ---Advance the game by `seconds` using the active `--hz` simulation rate.
@@ -632,6 +647,7 @@ function scenario.start(name, opts)
         checks = 0,
         failures = 0,
         done = false,
+        skipping = false,
         frame = 0,
         events = {},
         held = {},
@@ -648,6 +664,14 @@ function scenario.start(name, opts)
     love.timer.getDelta = scenario.dt
     ---@diagnostic disable-next-line: duplicate-set-field
     love.timer.getFPS = scenario.hz
+    -- `love.run` sleeps 1ms per frame to spare the CPU, and draws only while the window is active.
+    ---@diagnostic disable-next-line: duplicate-set-field
+    love.timer.sleep = function() end
+    local isActive = love.graphics.isActive
+    ---@diagnostic disable-next-line: duplicate-set-field
+    love.graphics.isActive = function()
+        return not run.skipping and isActive()
+    end
     Input.setHardwareInputEnabled(false)
     for _, callback in ipairs({
         "keypressed",

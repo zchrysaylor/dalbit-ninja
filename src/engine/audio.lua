@@ -81,26 +81,32 @@ local function getPool(path)
     return pools[path]
 end
 
----Pick an idle slot, else a new one, else the oldest one-shot. Nil when loops fill the pool.
+---Pick an idle or new slot, or the oldest one-shot once `maxVoices` are playing.
+---Nil when only loops are playing at the limit.
 ---@param pool AudioPool
 ---@param maxVoices integer
 ---@return AudioSlot?
 local function claimSlot(pool, maxVoices)
-    local oldest
+    local idle, oldest
+    local playing = 0
     for _, slot in ipairs(pool.slots) do
         if not slot.source:isPlaying() then
-            return slot
-        end
-        if not slot.voice.loop and (not oldest or slot.voice.sequence < oldest.voice.sequence) then
-            oldest = slot
+            idle = slot
+        else
+            playing = playing + 1
+            if not slot.voice.loop and (not oldest or slot.voice.sequence < oldest.voice.sequence) then
+                oldest = slot
+            end
         end
     end
-    if #pool.slots < maxVoices then
-        local slot = { source = pool.template:clone() }
-        table.insert(pool.slots, slot)
-        return slot
+    if playing >= maxVoices then
+        return oldest
     end
-    return oldest
+    if not idle then
+        idle = { source = pool.template:clone() }
+        table.insert(pool.slots, idle)
+    end
+    return idle
 end
 
 ---Play a static sound on its own voice, reusing or stealing one when the path is at its voice limit.
@@ -251,8 +257,11 @@ function audio.setVolume(bus, volume)
         end
     end
     if bus == "music" then
-        for _, slot in pairs({ current = current, outgoing = outgoing }) do
-            applyMusicVolume(slot)
+        if current then
+            applyMusicVolume(current)
+        end
+        if outgoing then
+            applyMusicVolume(outgoing)
         end
     end
 end

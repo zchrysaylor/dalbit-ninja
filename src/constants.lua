@@ -5,13 +5,13 @@
 WINDOW_WIDTH = 1080
 WINDOW_HEIGHT = 720
 
--- keyboard constants for configurability
+-- default movement keys; players can rebind them
 KEY_UP = "w"
 KEY_DOWN = "s"
 KEY_LEFT = "a"
 KEY_RIGHT = "d"
 
--- TODO: move key constants to input.lua?
+-- default action, menu, and debug keys; `Input` decides which ones players can rebind
 KEY_DEBUG_COLLIDERS = "."
 KEY_DEBUG_MENU = ","
 KEY_INTERACT = "e"

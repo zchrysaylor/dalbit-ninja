@@ -306,8 +306,10 @@ function MenuState:beginRebind(action)
     self.capturing = { action = action, device = device }
     Input.beginCapture(device, function(binding)
         self.capturing = nil
+        -- mouse movement during the capture must not move focus afterwards
+        self.menu:syncMousePosition()
         if binding then
-            Input.rebind(device, action, binding)
+            Settings.rebind(device, action, binding)
         end
     end)
 end
@@ -350,11 +352,13 @@ function MenuState:handleInput(action, phase)
     self.menu:handleInput(action, phase)
 end
 
----Update menu pointer hover, drag, and held-click recovery.
+---Update menu pointer hover, drag, and held-click recovery. Focus stays put while capturing a binding.
 ---@param dt number Delta time in seconds
 ---@return nil
 function MenuState:update(dt)
-    self.menu:update(dt)
+    if not self.capturing then
+        self.menu:update(dt)
+    end
 end
 
 ---Render the active menu page.

@@ -21,9 +21,6 @@ return function(s)
         return menu():currentEntry().page.title
     end
 
-    -- Storage stays in memory here; loading makes menu changes land in the values that get saved.
-    Settings.load()
-
     -- Enter through the title menu so a fresh PlayState replaces the scenario arena.
     s.resetToTitle()
     s.tap(KEY_MENU)

@@ -51,9 +51,6 @@ return function(s)
         end, 120)
     end
 
-    -- Storage stays in memory here; loading makes rebinds land in the settings that get saved.
-    Settings.load()
-
     -- rebind Jump to J on the keyboard
     s.tap(KEY_MENU)
     select({ "Controls", "Actions" }, KEY_DOWN, KEY_CONFIRM)
@@ -62,10 +59,15 @@ return function(s)
     s.tap(KEY_CONFIRM)
     s.expect(rowValue("Jump") == "Press key...", "selecting Jump waits for a key")
     s.screenshot("capture-key")
+    s.aimScreen(menu():getItemScreenCenter("Throw"))
+    s.wait()
+    s.expect(menu():focusedItem().label == "Jump", "hovering during a capture keeps focus on Jump")
     s.tap(KEY_CONFIRM)
     s.expect(rowValue("Jump") == "Press key...", "reserved Enter does not bind")
     s.tap("j")
     s.expect(rowValue("Jump") == "J", "Jump is now J")
+    s.wait()
+    s.expect(menu():focusedItem().label == "Jump", "focus stays on Jump after the capture")
     s.screenshot("rebound")
     s.tap(KEY_MENU)
     s.expect(rowValue("Flip") == "Press J in air", "the Flip hint follows the rebind")

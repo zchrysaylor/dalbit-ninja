@@ -92,6 +92,19 @@ return function(t)
         Audio.stop(nil)
     end)
 
+    audioTest("a smaller maxVoices steals even when the pool has idle slots", function()
+        local voices = {}
+        for i = 1, 4 do
+            voices[i] = assert(Audio.play(BELL))
+        end
+        Audio.stop(voices[1])
+        Audio.stop(voices[2])
+
+        assert(Audio.play(BELL, { maxVoices = 2 }))
+        t.eq(voices[3].source, nil, "oldest playing voice is stolen")
+        t.eq(voices[4].source:isPlaying(), true, "newer voice keeps playing")
+    end)
+
     audioTest("a stopped voice is reused before any is stolen", function()
         local first = assert(Audio.play(BELL))
         local second = assert(Audio.play(BELL))
