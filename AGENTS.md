@@ -24,3 +24,4 @@ See [AGENT_TESTING.md](AGENT_TESTING.md) for a runnable stdin probe, screenshot 
 - Extend `GTheme.colors` with semantic Apollo-palette keys rather than reusing unrelated theme entries (like slider colors for HUDs).
 - For runtime or game-loaded asset changes, run the matching `love . --scenario <name>` and inspect screenshots in `dev/out/<scenario>/`; skip launching LÖVE for drafts or unloaded files.
 - Author art through the Aseprite MCP using `art/apollo.gpl` (OKLab perceptual mapping when recoloring). Send about five or more edits, or the same edit to several files, as one `apply_ops` call.
+- Start art file names with `joseon-` (Joseon-era) or `ninja-` (Ninja Adventure pack); leave other custom art unprefixed. After adding, changing or renaming art, push it to the gallery and tag it: see [sprite-gallery](.agents/skills/sprite-gallery/SKILL.md).

@@ -2,24 +2,24 @@
 name: extract-object-sprites
 description: >-
   Extracts individual prop/object sprites from a multi-object asset sheet or tileset into
-  Joseon-Apollo-themed `.aseprite` and `.png` files under `art/sprites/objects/`, then regenerates the
-  HTML object gallery. Use when the user asks to slice, extract, or convert an asset sheet or
+  Joseon-Apollo-themed `.aseprite` and `.png` files under `art/sprites/objects/`, then pushes them
+  to the sprite gallery. Use when the user asks to slice, extract, or convert an asset sheet or
   tileset page into individual object sprites.
 ---
 
 # Extract Object Sprites
 
 Converts a multi-object sprite sheet or tileset PNG into individual Joseon-Apollo-paletted `.aseprite`
-sources and exported `.png` sprites under `art/sprites/objects/`, then updates the HTML object
-preview gallery.
+sources and exported `.png` sprites under `art/sprites/objects/`, then pushes them to the
+sprite gallery.
 
 Read `art/apollo-joseon-64.gpl` before starting.
 
 ## 1. Confirm Prefix & Scope Before Writing Files
 
 - **Never assume `ninja-` or any other pack prefix.**
-- If the user did not specify a filename prefix in their prompt (e.g. `ninja-`, `dungeon-`, or no
-  prefix for custom art), ask them before generating output files.
+- If the user did not specify a filename prefix in their prompt (e.g. `ninja-`, `joseon-`, or no
+  prefix for other custom art), ask them before generating output files.
 - Use lowercase kebab-case filenames: `<prefix><descriptive-name>.{aseprite,png}` (or
   `<descriptive-name>.{aseprite,png}` when no prefix is wanted).
 - Check `art/sprites/objects/` for naming collisions before writing; ask how to handle any overlap.
@@ -78,7 +78,7 @@ source (never ship PNG-only edits):
 4. For large sheets (~20+ sprites), fan out step 3 across parallel batches using `run_workflow`
    (splitting sprites into disjoint batches so workers never touch the same file).
 
-## 6. Verify Output & Regenerate Gallery
+## 6. Verify Output & Push to the Gallery
 
 1. Run a programmatic audit over all generated files in `art/sprites/objects/`:
    - Every sprite has both `<name>.aseprite` and `<name>.png`.
@@ -89,14 +89,8 @@ source (never ship PNG-only edits):
    sizes to confirm single-layer RGB structure and the 64-color Joseon-Apollo palette.
 3. Render and visually inspect a final contact sheet built directly from the exported PNGs in
    `art/sprites/objects/`.
-4. Update and regenerate the HTML preview gallery:
-   - If a new pack prefix is introduced that does not yet have a filter button in
-     `dev/objectsGallery.lua`, update `dev/objectsGallery.lua` to add a dedicated filter pill for
-     that prefix (keeping `All`, `Custom` for unprefixed sprites, and one pill per pack prefix),
-     and run `luac -p dev/objectsGallery.lua`.
-   - Regenerate `dev/out/objects-gallery.html`:
-     ```bash
-     lua dev/objectsGallery.lua
-     ```
+4. Push the new sprites to the gallery with the [sprite-gallery](../sprite-gallery/SKILL.md) skill:
+   `dev/gallery/push art/sprites/objects`. If a new pack prefix is introduced, add it to `origin_of` in
+   `dev/gallery/push` and to `ORIGINS` in `dev/gallery/app/ui/main.tsx`, then deploy the app.
 5. Do **not** launch `love . --scenario ...` for newly extracted sprites that are not yet wired into
    `src/deps.lua` or maps.

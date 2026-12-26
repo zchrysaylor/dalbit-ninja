@@ -11,6 +11,7 @@
 local runner = {}
 
 local SUITES = {
+    "loaded_art",
     "herald",
     "vessel_and_registries",
     "combat",

@@ -56,3 +56,6 @@ dev/__pycache__
 
 research/
 complete-ui-essential-pack/
+
+# Gallery app type-check dependencies
+node_modules/

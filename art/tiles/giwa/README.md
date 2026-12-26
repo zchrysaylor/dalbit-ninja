@@ -15,13 +15,13 @@ Use the **one-based** upper-left cell of each rectangle. `c5r1` means column 5, 
 | Anchae 안채 · inner quarters | 7 × 4 | `c8r4` | `c8r11` | 3 | Anbang 안방 · main room | `c10r8` |
 | Optional workshop | | | | | Weaving room | `c19r8` |
 
-- [Exteriors](exteriors.png) use `tiles.giwaExteriors`. Add seven to the source row to open the door without moving the building. Hide **Household** in [Aseprite](exteriors.aseprite) to remove signs, pots and other accessories.
-- [Interiors](interiors.png) use `tiles.giwaInteriors`. Each room is **9 × 7** with its entrance in column 5 on the south wall. Local pixel (72, 91) is a clear spot just inside the entrance. For an empty room, hide all layers above **Architecture** in [Aseprite](interiors.aseprite).
+- [Exteriors](joseon-giwa-exteriors.png) use `tiles.giwaExteriors`. Add seven to the source row to open the door without moving the building. Hide **Household** in [Aseprite](joseon-giwa-exteriors.aseprite) to remove signs, pots and other accessories.
+- [Interiors](joseon-giwa-interiors.png) use `tiles.giwaInteriors`. Each room is **9 × 7** with its entrance in column 5 on the south wall. Local pixel (72, 91) is a clear spot just inside the entrance. For an empty room, hide all layers above **Architecture** in [Aseprite](joseon-giwa-interiors.aseprite).
 - The atlas supplies artwork. Set barriers, room transitions and draw order on the destination map. The doors are two static poses.
 
 ## Soft exteriors
 
-[exteriors-soft.png](exteriors-soft.png) (`tiles.giwaExteriorsSoft`, [source](exteriors-soft.aseprite)) redraws the village in the proportions of the Ninja Adventure houses: a tall roof seen from above, straight eaves, a wall one tile high, lit side faces, rounded feet and no black line at the ground. See the [comparison](../../reference/giwa/studies/soft-lineup.png).
+[joseon-giwa-exteriors-soft.png](joseon-giwa-exteriors-soft.png) (`tiles.giwaExteriorsSoft`, [source](joseon-giwa-exteriors-soft.aseprite)) redraws the village in the proportions of the Ninja Adventure houses: a tall roof seen from above, straight eaves, a wall one tile high, lit side faces, rounded feet and no black line at the ground. See the [comparison](../../reference/giwa/studies/soft-lineup.png).
 
 The first five buildings keep the footprints, cells and door columns in the table above, so a map can swap `tiles.giwaExteriors` for `tiles.giwaExteriorsSoft`. The one difference is the Anchae door, which now ends at the bottom of the building’s third row instead of partway into the fourth. Check its warp and barriers after a swap.
 
@@ -38,7 +38,7 @@ Add seven to the source row to open a door, as on the original sheet. Hide **Hou
 
 ## Build a courtyard
 
-Use [courtyard.png](courtyard.png) with `tiles.giwaCourtyard`. Select whole named slices in [courtyard.aseprite](courtyard.aseprite).
+Use [joseon-giwa-courtyard.png](joseon-giwa-courtyard.png) with `tiles.giwaCourtyard`. Select whole named slices in [joseon-giwa-courtyard.aseprite](joseon-giwa-courtyard.aseprite).
 
 | Rows | Pieces |
 | --- | --- |
@@ -51,7 +51,7 @@ For example, columns **1, 2, 4, 6, 5, 13, 14** make a seven-tile house with a wi
 
 ## Furnish a custom room
 
-Use [interior-kit.png](interior-kit.png) with `tiles.giwaInteriorKit`. The [source](interior-kit.aseprite) contains 84 slices.
+Use [joseon-giwa-interior-kit.png](joseon-giwa-interior-kit.png) with `tiles.giwaInteriorKit`. The [source](joseon-giwa-interior-kit.aseprite) contains 84 slices.
 
 1. Make a two-tile-high back wall with the corners in columns 1 and 8 of rows 1–2. Insert panels between them. The five-tile-wide garden view starts at `c11r3`.
 2. Repeat `c1r3` and `c2r3` down the sides. Finish the south edge with the two corners, beam and threshold in columns 3–6 of row 3. Fill only **inside** this frame. The trim already covers the edges.

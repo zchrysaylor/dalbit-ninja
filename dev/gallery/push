@@ -1,0 +1,200 @@
+#!/usr/bin/env python3
+"""Push art/ PNGs and their Aseprite slices to the Dalbit Gallery Executor app.
+
+    dev/gallery/push                      # everything new or changed under art/
+    dev/gallery/push art/sprites/joseon   # only these files or folders
+    dev/gallery/push --dry-run            # show what would change
+    dev/gallery/push --prune              # also remove sheets whose PNG no longer exists here
+
+Needs the `executor` CLI, signed in once with `executor login`. Python standard library only.
+"""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import hashlib
+import json
+import struct
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+ART_ROOTS = ("art/sprites", "art/tiles", "art/ui")
+HOST = "https://api.executor.sh"
+TOOLS = 'tools["dalbit-gallery"].'
+URL = "https://dalbit-gallery.saylor.executor.website"
+MAX_BATCH_BYTES = 600_000
+
+# Ninja Adventure pack art whose file names predate the `ninja-` prefix.
+UNPREFIXED_NINJA = {
+    "art/tiles/" + name + ".png"
+    for name in (
+        "bed",
+        "camp",
+        "elements",
+        "field",
+        "floor",
+        "floor-detail",
+        "house",
+        "nature",
+        "relief",
+        "water",
+    )
+}
+
+
+def origin_of(path: str) -> str:
+    name = Path(path).name
+    if name.startswith("joseon-"):
+        return "joseon"
+    if name.startswith("ninja-") or path in UNPREFIXED_NINJA or path.startswith("art/ui/wood/"):
+        return "ninja"
+    return "custom"
+
+
+def read_slices(path: Path) -> list[dict]:
+    """Read named slices from an .aseprite file (chunk 0x2022 of the published file format)."""
+    if not path.is_file():
+        return []
+    data = path.read_bytes()
+    frames = struct.unpack_from("<H", data, 6)[0]
+    slices = []
+    frame_at = 128
+    for _ in range(frames):
+        frame_size, _, old_chunks, _, _, chunks = struct.unpack_from("<IHHHHI", data, frame_at)
+        chunk_at = frame_at + 16
+        for _ in range(chunks or old_chunks):
+            size, kind = struct.unpack_from("<IH", data, chunk_at)
+            if kind == 0x2022:
+                keys, _, _, length = struct.unpack_from("<IIIH", data, chunk_at + 6)
+                name_at = chunk_at + 20
+                name = data[name_at : name_at + length].decode("utf-8")
+                if keys:
+                    _, x, y, w, h = struct.unpack_from("<IiiII", data, name_at + length)
+                    slices.append({"name": name, "x": x, "y": y, "w": w, "h": h})
+            chunk_at += size
+        frame_at += frame_size
+    return sorted(slices, key=lambda s: (s["y"], s["x"], s["name"]))
+
+
+def changed_times() -> tuple[dict[str, int], set[str]]:
+    """Last commit time (ms) per art file, and the files with uncommitted changes."""
+    log = subprocess.run(
+        ["git", "log", "--format=%x00%ct", "--name-only", "--", "art"],
+        cwd=ROOT, capture_output=True, text=True, check=True,
+    ).stdout
+    times: dict[str, int] = {}
+    for commit in log.split("\0")[1:]:
+        stamp, *files = commit.split("\n")
+        for file in files:
+            if file:
+                times.setdefault(file, int(stamp) * 1000)
+    status = subprocess.run(
+        ["git", "status", "--porcelain", "-z", "--untracked-files=all", "--", "art"],
+        cwd=ROOT, capture_output=True, text=True, check=True,
+    ).stdout
+    return times, {entry[3:] for entry in status.split("\0") if len(entry) > 3}
+
+
+def read_sheet(path: str, times: dict[str, int], dirty: set[str]) -> dict:
+    png = (ROOT / path).read_bytes()
+    width, height = struct.unpack_from(">II", png, 16)
+    sheet = {
+        "path": path,
+        "origin": origin_of(path),
+        "width": width,
+        "height": height,
+        "pieces": read_slices((ROOT / path).with_suffix(".aseprite")),
+    }
+    digest = hashlib.sha256(png)
+    digest.update(json.dumps(sheet, sort_keys=True).encode())
+    sheet["hash"] = digest.hexdigest()[:16]
+    sheet["png"] = base64.b64encode(png).decode()
+    now = int(time.time() * 1000)
+    sheet["updatedAt"] = now if path in dirty else times.get(path, now)
+    return sheet
+
+
+def call(tool: str, payload: dict):
+    result = subprocess.run(
+        ["executor", "call", TOOLS + tool, "--host", HOST, "--input-file", "-"],
+        input=json.dumps(payload), capture_output=True, text=True,
+    )
+    try:
+        outcome = json.loads(result.stdout)["execution"]["value"]
+    except (ValueError, KeyError, TypeError):
+        outcome = None
+    if result.returncode != 0 or not outcome or not outcome.get("ok"):
+        sys.exit(f"dev/gallery/push: {tool} failed\n{result.stderr or result.stdout}")
+    return outcome["value"]
+
+
+def selected_paths(args: list[str]) -> tuple[list[str], list[str]]:
+    """Repo-relative PNG paths to push, and the scopes they came from."""
+    scopes = []
+    for arg in args or ART_ROOTS:
+        full = (Path.cwd() / arg) if (Path.cwd() / arg).exists() else (ROOT / arg)
+        try:
+            scope = full.resolve().relative_to(ROOT).as_posix()
+        except ValueError:
+            sys.exit(f"dev/gallery/push: {arg} is outside the repo")
+        if scope.endswith(".aseprite"):
+            scope = scope[: -len(".aseprite")] + ".png"
+        if not any(scope == root or scope.startswith(root + "/") for root in ART_ROOTS):
+            sys.exit(f"dev/gallery/push: {arg} is not under {', '.join(ART_ROOTS)}")
+        scopes.append(scope)
+    found = set()
+    for scope in scopes:
+        full = ROOT / scope
+        files = full.rglob("*.png") if full.is_dir() else [full] if full.is_file() else []
+        found.update(file.relative_to(ROOT).as_posix() for file in files)
+    return sorted(found), scopes
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("paths", nargs="*", help="files or folders under art/ (default: all)")
+    parser.add_argument("--dry-run", action="store_true", help="list changes without sending them")
+    parser.add_argument("--prune", action="store_true", help="remove sheets whose PNG is gone from this checkout")
+    options = parser.parse_args()
+
+    paths, scopes = selected_paths(options.paths)
+    live = {sheet["path"]: sheet["hash"] for sheet in call("catalog", {})}
+    times, dirty = changed_times()
+    changed = [s for s in (read_sheet(p, times, dirty) for p in paths) if live.get(s["path"]) != s["hash"]]
+    gone = sorted(
+        path
+        for path in live
+        if path not in paths and any(path == scope or path.startswith(scope + "/") for scope in scopes)
+    )
+
+    for sheet in changed:
+        pieces = f" ({len(sheet['pieces'])} pieces)" if sheet["pieces"] else ""
+        print(f"{'~' if sheet['path'] in live else '+'} {sheet['path']}{pieces}")
+    for path in gone:
+        print(f"{'-' if options.prune else '?'} {path}{'' if options.prune else ' (not in this checkout; --prune removes it)'}")
+
+    if not options.dry_run:
+        batch: list[dict] = []
+        size = 0
+        for sheet in changed:
+            if batch and size + len(sheet["png"]) > MAX_BATCH_BYTES:
+                call("push", {"sheets": batch})
+                batch, size = [], 0
+            batch.append(sheet)
+            size += len(sheet["png"])
+        if batch:
+            call("push", {"sheets": batch})
+        if gone and options.prune:
+            call("remove", {"paths": gone})
+
+    verb = "Would push" if options.dry_run else "Pushed"
+    print(f"{verb} {len(changed)} of {len(paths)} sheets. {URL}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

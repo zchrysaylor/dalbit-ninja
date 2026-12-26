@@ -1,7 +1,5 @@
 love.graphics.setDefaultFilter("nearest", "nearest", 1)
 
-require("src.deps")
-
 ---Return a flag's value (separate or after `=`), an empty string for a trailing flag, or nil if absent.
 ---@param args string[]
 ---@param flag string
@@ -19,6 +17,13 @@ local function getArgValue(args, flag)
 
     return nil
 end
+
+-- dev-only: tests keep art/loaded.txt in step with the art that src.deps opens
+if getArgValue(arg, "--test") then
+    require("dev.loadedArt").record()
+end
+
+require("src.deps")
 
 ---Initialize the window, state stack, or dev runners on startup.
 ---@param args string[] Command-line arguments after the game path.

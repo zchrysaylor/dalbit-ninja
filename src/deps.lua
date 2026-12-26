@@ -143,11 +143,20 @@ GArt = {
     ["tiles-nature"] = love.graphics.newImage("art/tiles/nature.png"),
     ["tiles-camp"] = love.graphics.newImage("art/tiles/camp.png"),
     ["tiles-floor-detail"] = love.graphics.newImage("art/tiles/floor-detail.png"),
-    ["giwa-courtyard"] = love.graphics.newImage("art/tiles/giwa/courtyard.png"),
-    ["giwa-exteriors"] = love.graphics.newImage("art/tiles/giwa/exteriors.png"),
-    ["giwa-exteriors-soft"] = love.graphics.newImage("art/tiles/giwa/exteriors-soft.png"),
-    ["giwa-interiors"] = love.graphics.newImage("art/tiles/giwa/interiors.png"),
-    ["giwa-interior-kit"] = love.graphics.newImage("art/tiles/giwa/interior-kit.png"),
+    ["joseon-giwa-courtyard"] = love.graphics.newImage("art/tiles/giwa/joseon-giwa-courtyard.png"),
+    ["joseon-giwa-exteriors"] = love.graphics.newImage("art/tiles/giwa/joseon-giwa-exteriors.png"),
+    ["joseon-giwa-exteriors-soft"] = love.graphics.newImage("art/tiles/giwa/joseon-giwa-exteriors-soft.png"),
+    ["joseon-giwa-interiors"] = love.graphics.newImage("art/tiles/giwa/joseon-giwa-interiors.png"),
+    ["joseon-giwa-interior-kit"] = love.graphics.newImage("art/tiles/giwa/joseon-giwa-interior-kit.png"),
+    ["joseon-exteriors"] = love.graphics.newImage("art/tiles/joseon/joseon-exteriors.png"),
+    ["joseon-furniture"] = love.graphics.newImage("art/tiles/joseon/joseon-furniture.png"),
+    ["joseon-landmarks"] = love.graphics.newImage("art/tiles/joseon/joseon-landmarks.png"),
+    ["joseon-props"] = love.graphics.newImage("art/tiles/joseon/joseon-props.png"),
+    ["joseon-rooms"] = love.graphics.newImage("art/tiles/joseon/joseon-rooms.png"),
+    ["joseon-town"] = love.graphics.newImage("art/tiles/joseon/joseon-town.png"),
+    ["joseon-equipment"] = love.graphics.newImage("art/sprites/joseon/joseon-equipment.png"),
+    ["joseon-items"] = love.graphics.newImage("art/sprites/joseon/joseon-items.png"),
+    ["joseon-weapons"] = love.graphics.newImage("art/sprites/joseon/joseon-weapons.png"),
 }
 
 ---Load `art/ui/<theme>/<name>.png` files into `GArt["ui-<theme>-<name>"]`.
@@ -198,12 +207,13 @@ local function hanokArt(dir, names)
         GArt["hanok-" .. name] = love.graphics.newImage("art/" .. dir .. name .. ".png")
     end
 end
-hanokArt("tiles/hanok-", { "bridge", "shaft", "tower", "grounds", "library", "lofts", "landings" })
+hanokArt("tiles/hanok-", { "shaft", "tower", "grounds", "library", "landings" })
+hanokArt("tiles/joseon-hanok-", { "bridge", "lofts" })
 hanokArt("sprites/hanok/", { "disguises", "console", "altars", "relay", "fittings", "motes", "scanner", "landmarks" })
 hanokArt("ui/hanok/", { "controls", "seals" })
 GArt["hanok-models"] = love.graphics.newImage("art/sprites/hanok/shell-models.png")
 GArt["hanok-seal"] = love.graphics.newImage("art/sprites/hanok/door-seal.png")
-GArt["hanok-trim"] = love.graphics.newImage("art/tiles/hanok.png")
+GArt["hanok-trim"] = love.graphics.newImage("art/tiles/joseon-hanok.png")
 GArt["hanok-rings"] = love.graphics.newImage("art/ui/hanok/coordinate-rings.png")
 GArt["hanok-stand"] = love.graphics.newImage("art/ui/hanok/console-stand.png")
 GArt["hanok-garden"] = love.graphics.newImage("art/ui/hanok/disguise-garden.png")
