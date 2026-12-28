@@ -15,13 +15,15 @@ function StateStack:push(state, opts)
 end
 
 ---Exit and remove the top state from the stack.
+---Removes the state before calling `exitState()` so an exit callback (e.g. DialogueState `onClose`)
+---can push a follow-up state without `pop()` removing the newly pushed state.
 ---@return nil
 function StateStack:pop()
     if #self.states == 0 then
         return
     end
-    self.states[#self.states]:exitState()
-    table.remove(self.states)
+    local state = table.remove(self.states)
+    state:exitState()
 end
 
 ---Peek at the top-most state without removing it.

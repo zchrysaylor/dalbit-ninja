@@ -50,6 +50,7 @@ local playerAnimations = require("src.vessel.soul.player.playerAnimations")
 ---@field impulseX number Action-driven velocity X (lunge/recoil), layered on top of steering.
 ---@field impulseY number Action-driven velocity Y (lunge/recoil), layered on top of steering.
 ---@field aimResolver? RangedAimResolver Optional callback resolving visible lower targets/surfaces for ranged aim.
+---@field locked boolean Whether gameplay input is locked (e.g. by a cutscene).
 local Player = {}
 Player.__index = Player
 setmetatable(Player, { __index = Soul })
@@ -60,8 +61,6 @@ Player.SPRITE = playerAnimations.SPRITE
 ---aimed weapons, melee slash arcs, and projectile launch z).
 Player.CHEST_OFFSET_Y = -3
 
-local INTERACT_RADIUS = 8
-local INTERACT_OFFSET = 6
 local DIAGONAL_UNIT = 1 / math.sqrt(2)
 local FACING_OFFSETS = {
     up = { x = 0, y = -1 },
@@ -76,9 +75,6 @@ local FACING_OFFSETS = {
 local DAMAGED_INVINCIBLE_DURATION = 2.0
 local FLASH_INTERVAL = 0.05
 local PLAYER_LINEAR_DAMPING = 7
--- Velocity response times in seconds. Releasing at full speed coasts speed * STOP_RESPONSE (~3px).
-local WALK_RESPONSE = 1 / 30
-local STOP_RESPONSE = 0.06
 local STOP_SPEED = 1
 local FLIP_WINDOW = 0.6
 -- walking off a ledge still allows a full jump for this long
@@ -223,8 +219,9 @@ end
 ---@param x number
 ---@param y number
 ---@param elevation number Supporting surface height in pixels.
+---@param facing? PlayerDirection Optional arrival facing direction.
 ---@return nil
-function Player:resetForMap(x, y, elevation)
+function Player:resetForMap(x, y, elevation, facing)
     self:setPosition(x, y)
     self:syncPosition()
     self.elevation = elevation
@@ -235,6 +232,13 @@ function Player:resetForMap(x, y, elevation)
     self.supportId = nil
     self.supportPlatform = nil
     self.drawOffsetY = 0
+    self.locked = false
+    self.surfaceKind = "ground"
+    self.immersionDepth = 0
+    self.immersionBobY = 0
+    self.shadowAlphaFactor = 1
+    self.zHeight = self.baseZHeight or self.zHeight
+    self.surfaceTracker = SurfaceProfile.newTracker()
     self:setLinearVelocity(0, 0)
     self:setImpulse(0, 0)
     self.timers:clear()
@@ -242,8 +246,36 @@ function Player:resetForMap(x, y, elevation)
     self.aim = nil
     self.comboCount = 0
     self.flashTimer = 0
+    if facing then
+        self.direction = facing
+    end
     self:playPose("idle")
     self:changeState(PlayerIdleState.STATE_NAME)
+end
+
+---Lock or unlock gameplay input (e.g. while a cutscene owns the player).
+---Locking cancels aim, clears movement/velocity, and returns a walking player to idle.
+---@param locked boolean
+---@return nil
+function Player:setLocked(locked)
+    self.locked = locked == true
+    if not self.locked then
+        return
+    end
+    self:cancelAim()
+    self.buffer = {}
+    self.dirX = 0
+    self.dirY = 0
+    self:setLinearVelocity(0, 0)
+    if self.stateMachine and self.stateMachine.currentState.stateName == PlayerWalkState.STATE_NAME then
+        self:changeState(PlayerIdleState.STATE_NAME)
+    end
+end
+
+---Return whether gameplay input is currently locked.
+---@return boolean
+function Player:isLocked()
+    return self.locked == true
 end
 
 ---Update the player's persisted facing direction to the nearest of 8 directions.
@@ -292,9 +324,17 @@ local function moveVelocity(speed, dirX, dirY)
 end
 
 ---Ease from the actual post-collision velocity, including on the first frame of a press or release.
+---Uses the active `SurfaceTracker` profile for speed and response tuning.
 ---@param dt number
 ---@return boolean moving Whether input is steering the player.
 function Player:steerMovement(dt)
+    if self.locked then
+        self.dirX = 0
+        self.dirY = 0
+        self:setLinearVelocity(0, 0)
+        return false
+    end
+
     local moving = self:applyInputDirection()
     local vx, vy = self:getLinearVelocity()
     if not moving and vx * vx + vy * vy < STOP_SPEED * STOP_SPEED then
@@ -302,8 +342,9 @@ function Player:steerMovement(dt)
         return false
     end
 
-    local targetX, targetY = moveVelocity(self.speed, self.dirX, self.dirY)
-    local response = moving and WALK_RESPONSE or STOP_RESPONSE
+    local profile = self.surfaceTracker.profile
+    local targetX, targetY = moveVelocity(self:getEffectiveSpeed(), self.dirX, self.dirY)
+    local response = moving and profile.walkResponse or profile.stopResponse
     local blend = dt / (response + dt)
     -- Cancel Box2D's upcoming drag for steering only. Knockback and action impulses keep their damping.
     local scale = 1 + PLAYER_LINEAR_DAMPING * dt
@@ -314,7 +355,7 @@ end
 ---Enter walk when directional input is held, otherwise idle. Used when an action state ends.
 ---@return nil
 function Player:returnToMovement()
-    if self:applyInputDirection() then
+    if not self.locked and self:applyInputDirection() then
         self:changeState(PlayerWalkState.STATE_NAME)
         return
     end
@@ -350,7 +391,11 @@ end
 ---@param dt number Delta time in seconds.
 ---@return nil
 function Player:steerDuringAction(dt)
-    local steerX, steerY = moveVelocity(self.speed * ACTION_MOVE_SPEED_FACTOR, Input.getDirection())
+    local dirX, dirY = 0, 0
+    if not self.locked then
+        dirX, dirY = Input.getDirection()
+    end
+    local steerX, steerY = moveVelocity(self:getEffectiveSpeed() * ACTION_MOVE_SPEED_FACTOR, dirX, dirY)
     self:setLinearVelocity(self.impulseX + steerX, self.impulseY + steerY)
 
     local decay = 1 / (1 + dt * IMPULSE_DAMPING)
@@ -425,7 +470,7 @@ end
 ---Only states flagged `ACCEPTS_ACTIONS` (idle, walk) can; hurt and attack states cannot.
 ---@return boolean
 function Player:canAct()
-    return self.stateMachine.currentState.ACCEPTS_ACTIONS == true and not self:isDead()
+    return not self.locked and self.stateMachine.currentState.ACCEPTS_ACTIONS == true and not self:isDead()
 end
 
 ---Enter an attack state aimed at the cursor now if possible, otherwise buffer it
@@ -541,29 +586,32 @@ function Player:onPropBounce()
     beginJump(self)
 end
 
----Query nearby interactables in front of the player's persisted facing direction.
+---Interact with `target` directly, or resolve and invoke the single best nearby target.
+---@param target? table Optional resolved interaction target from the Realm.
 ---@return nil
-function Player:interact()
-    local world = self.collider.body:getWorld()
-    local px, py = self.collider:getPosition()
+function Player:interact(target)
+    if self:isRemoved() or self:isDead() or self.isAirborne or not self:canAct() then
+        return
+    end
 
-    local facing = FACING_OFFSETS[self.direction or "down"] or FACING_OFFSETS.down
-    local offX = facing.x * INTERACT_OFFSET
-    local offY = facing.y * INTERACT_OFFSET
-
-    local x = px + offX
-    local y = py + offY
-    local interactables = Collision.queryCircleArea(world, x, y, INTERACT_RADIUS, function(collider)
-        if not collider:hasTag("interactable") then
-            return false
+    if target then
+        if
+            target.interact
+            and not (target.isRemoved and target:isRemoved())
+            and (not target.canInteract or target:canInteract(self))
+        then
+            target:interact(self)
         end
-        return not collider.owner or Height.vesselsOverlapZ(self, collider.owner)
-    end)
+        return
+    end
 
-    for _, c in ipairs(interactables) do
-        if c.owner and c.owner.interact then
-            c.owner:interact(self)
-        end
+    local collider = self.collider
+    if not collider or collider:isDestroyed() then
+        return
+    end
+    local resolved = InteractionResolver.resolve(self, collider.body:getWorld())
+    if resolved and resolved.interact then
+        resolved:interact(self)
     end
 end
 
@@ -665,7 +713,11 @@ end
 ---Return whether the player can currently take damage.
 ---@return boolean
 function Player:canTakeDamage()
-    return not self.timers:isActive("invincible")
+    return not self:isRemoved()
+        and not self:isDead()
+        and not self.locked
+        and not self.timers:isActive("invincible")
+        and not self.timers:isActive("grace")
 end
 
 ---Apply damage, knock the player away from the hit source, and enter the hurt state.
@@ -717,7 +769,7 @@ end
 ---@return number drawY
 function Player:getWeaponDrawPosition()
     local drawX, drawY = self:getDrawPosition()
-    return drawX, drawY + Player.CHEST_OFFSET_Y
+    return drawX, drawY + Player.CHEST_OFFSET_Y + (self.immersionDepth or 0) + (self.immersionBobY or 0)
 end
 
 ---Draw the held ranged weapon's aim sprite between the player and the cursor.
@@ -801,6 +853,7 @@ function Player:init(def)
     self.comboCount = 0
     self.impulseX = 0
     self.impulseY = 0
+    self.locked = false
     self.aimResolver = def.aimResolver
 
     -- TODO: we shouldn't hardcode weapons here, we should pass in the def

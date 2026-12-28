@@ -13,12 +13,14 @@ art/sprites/joseon/joseon-equipment.png
 art/sprites/joseon/joseon-items.png
 art/sprites/joseon/joseon-weapons.png
 art/sprites/ninja-mage-black.png
+art/sprites/objects/ninja-amber-orb.png
 art/sprites/objects/ninja-blue-vase.png
 art/sprites/objects/ninja-bookshelf-narrow.png
 art/sprites/objects/ninja-bookshelf-wide-empty.png
 art/sprites/objects/ninja-bookshelf-wide.png
 art/sprites/objects/ninja-boots.png
 art/sprites/objects/ninja-boulder-large.png
+art/sprites/objects/ninja-brazier.png
 art/sprites/objects/ninja-cabinet-round.png
 art/sprites/objects/ninja-cabinet-small.png
 art/sprites/objects/ninja-camp-log.png
@@ -33,6 +35,7 @@ art/sprites/objects/ninja-chest-little-blue-closed.png
 art/sprites/objects/ninja-chest-little-blue-open.png
 art/sprites/objects/ninja-chest-open.png
 art/sprites/objects/ninja-chopping-stump.png
+art/sprites/objects/ninja-clay-pot.png
 art/sprites/objects/ninja-clay-vase.png
 art/sprites/objects/ninja-cloth-crate.png
 art/sprites/objects/ninja-clothesline-full.png
@@ -72,6 +75,7 @@ art/sprites/objects/ninja-tanuki-statue.png
 art/sprites/objects/ninja-tent-overhang.png
 art/sprites/objects/ninja-tent.png
 art/sprites/objects/ninja-training-dummy.png
+art/sprites/objects/ninja-trapdoor-wood.png
 art/sprites/objects/ninja-water-bucket.png
 art/sprites/objects/ninja-water-tray.png
 art/sprites/objects/ninja-well-roofed.png

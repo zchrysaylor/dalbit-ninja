@@ -1,3 +1,8 @@
+---Vessel combat hooks used by `Combat` when resolving a HurtBox's owner.
+---@class Vessel
+---@field hurt fun(self: Vessel, hit: DamageHit): nil
+---@field nudge fun(self: Vessel, hit: DamageHit): nil
+
 ---@class HurtBoxConfig
 ---@field radius? number Hurt radius in pixels. Defaults to 5.
 ---@field offsetX? number Horizontal offset from the owner's body center.
@@ -9,7 +14,7 @@
 ---Damage-receiving circle sensor attached to its owner's physics body.
 ---Allegiance comes from the owner's team, so a team change applies immediately.
 ---@class HurtBox
----@field owner Soul Owning soul; only Souls can receive damage.
+---@field owner Vessel Owning vessel that receives damage through this hurtbox.
 ---@field fixture love.Fixture Sensor fixture on the owner's body.
 ---@field damageTypes? table<string, boolean> Accepted damage types; nil accepts every type.
 ---@field damageable boolean Whether hits deal damage and trigger hit effects.
@@ -31,7 +36,7 @@ function HurtBox:acceptsType(damageType)
 end
 
 ---Create a new hurtbox on the owner's body.
----@param owner Soul
+---@param owner Vessel
 ---@param opts HurtBoxConfig
 ---@return HurtBox
 function HurtBox.new(owner, opts)

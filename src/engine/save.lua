@@ -3,7 +3,7 @@
 local serialize = require("src.engine.serialize")
 
 ---@alias SaveStatus "ok"|"missing"|"corrupt"|"newer"
----@alias SaveBucket "chests"|"levers"|"triggers"|"visited"|"defeated"
+---@alias SaveBucket "chests"|"levers"|"triggers"|"visited"|"defeated"|"callouts"|"items"
 
 ---@class SaveCheckpoint
 ---@field map string
@@ -51,7 +51,7 @@ save.slot = nil
 save.dirty = false
 
 ---@type SaveBucket[]
-local BUCKETS = { "chests", "levers", "triggers", "visited", "defeated" }
+local BUCKETS = { "chests", "levers", "triggers", "visited", "defeated", "callouts", "items" }
 
 ---@param slot integer
 ---@return string

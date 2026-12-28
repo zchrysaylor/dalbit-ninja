@@ -17,6 +17,7 @@
 ---@field team? string Allegiance; defaults to the owner's team. No team damages every team.
 ---@field ignore? Vessel Entity this hitbox never damages (e.g. a projectile's thrower).
 ---@field hitOnce? boolean Hit each target at most once over this hitbox's lifetime; also gates nudging non-damageable hurtboxes.
+---@field repeatInterval? number Optional per-target cooldown in seconds between repeated hits (ticked by `tickCooldowns`).
 ---@field requiresLineOfSight? boolean Whether static geometry between owner and target blocks the hit.
 ---@field onHit? fun(hitbox: Hitbox, target: Vessel) Called after damage is applied.
 
@@ -29,9 +30,11 @@
 ---@field team? string Allegiance used for friendly-fire checks.
 ---@field ignore? Vessel Entity this hitbox never damages.
 ---@field hitOnce boolean Hit each target at most once over this hitbox's lifetime; also gates nudging non-damageable hurtboxes.
+---@field repeatInterval? number Optional per-target cooldown in seconds between repeated hits.
 ---@field requiresLineOfSight boolean Whether static geometry between owner and target blocks the hit.
 ---@field onHit? fun(hitbox: Hitbox, target: Vessel) Called after damage is applied.
 ---@field hitTargets table<Vessel, boolean> Targets already damaged (tracked when hitOnce is set).
+---@field targetCooldowns table<Vessel, number> Per-target repeat cooldowns (tracked when repeatInterval is set).
 local Hitbox = {}
 Hitbox.__index = Hitbox
 
@@ -41,11 +44,34 @@ function Hitbox:isActive()
     return not self.fixture:isDestroyed()
 end
 
----Return whether this hitbox may still damage the target under its hit-once rule.
+---Return whether this hitbox may still damage the target under its hit-once and repeat-interval rules.
 ---@param target Vessel
 ---@return boolean
 function Hitbox:canHitAgain(target)
-    return not (self.hitOnce and self.hitTargets[target])
+    if self.hitOnce and self.hitTargets[target] then
+        return false
+    end
+    if self.repeatInterval and (self.targetCooldowns[target] or 0) > 0 then
+        return false
+    end
+    return true
+end
+
+---Advance per-target repeat cooldowns by `dt` seconds.
+---@param dt number Delta time in seconds.
+---@return nil
+function Hitbox:tickCooldowns(dt)
+    if not self.repeatInterval or dt <= 0 then
+        return
+    end
+    for target, remaining in pairs(self.targetCooldowns) do
+        local nextRemaining = remaining - dt
+        if nextRemaining <= 0 then
+            self.targetCooldowns[target] = nil
+        else
+            self.targetCooldowns[target] = nextRemaining
+        end
+    end
 end
 
 ---Record a landed hit and notify the onHit callback.
@@ -54,6 +80,9 @@ end
 function Hitbox:recordHit(target)
     if self.hitOnce then
         self.hitTargets[target] = true
+    end
+    if self.repeatInterval then
+        self.targetCooldowns[target] = self.repeatInterval
     end
 
     if self.onHit then
@@ -85,9 +114,11 @@ function Hitbox.new(owner, opts)
     end
     self.ignore = opts.ignore
     self.hitOnce = opts.hitOnce == true
+    self.repeatInterval = opts.repeatInterval and opts.repeatInterval > 0 and opts.repeatInterval or nil
     self.requiresLineOfSight = opts.requiresLineOfSight == true
     self.onHit = opts.onHit
     self.hitTargets = {}
+    self.targetCooldowns = setmetatable({}, { __mode = "k" })
 
     local arc = opts.arc
     if arc then

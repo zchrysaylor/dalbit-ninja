@@ -126,6 +126,15 @@
 ---@field hologramOn ThemeColor
 ---@field hologramWarning ThemeColor
 ---@field hologramBackdrop ThemeColor
+---@field promptBg ThemeColor
+---@field promptBorder ThemeColor
+---@field promptText ThemeColor
+---@field promptKey ThemeColor
+---@field dialogueBg ThemeColor
+---@field dialogueBorder ThemeColor
+---@field dialogueSpeaker ThemeColor
+---@field dialogueText ThemeColor
+---@field dialogueHint ThemeColor
 
 ---@class theme
 ---@field paper PaperTheme
@@ -185,6 +194,17 @@ theme.colors = {
     hologramOn = rgb(159, 197, 111), -- #9fc56f
     hologramWarning = rgb(255, 163, 75), -- #ffa34b
     hologramBackdrop = rgb(16, 20, 31, 0.22), -- #10141f
+    -- interaction prompt pill: warm paper text over deep ink, gold key accent
+    promptBg = rgb(21, 29, 40, 0.88), -- #151d28
+    promptBorder = rgb(238, 219, 154), -- #eedb9a
+    promptText = rgb(235, 237, 233), -- #ebede9
+    promptKey = rgb(238, 219, 154), -- #eedb9a
+    -- dialogue box: dimmed world backdrop with dark ink on parchment panels
+    dialogueBg = rgb(16, 20, 31, 0.35), -- #10141f
+    dialogueBorder = rgb(160, 101, 73), -- #a06549
+    dialogueSpeaker = rgb(86, 24, 50), -- #561832
+    dialogueText = rgb(52, 28, 39), -- #341c27
+    dialogueHint = rgb(134, 83, 78), -- #86534e
 }
 
 local c = theme.colors

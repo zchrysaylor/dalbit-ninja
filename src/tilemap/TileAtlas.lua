@@ -40,6 +40,8 @@ local materials = {}
 local stickers = {}
 ---@type table<string, string>
 local terrainTypes = {}
+---@type table<string, TerrainFieldProfile>
+local terrainFieldProfiles = {}
 local nextTilesetOrder = 0
 local initialized = false
 
@@ -79,15 +81,54 @@ local function offsetSlots(template, colOffset, rowOffset)
     return out
 end
 
+---Parse a `#rrggbb` (or `rrggbb`) palette color into normalized `[0, 1]` RGB components.
+---@param hex string
+---@return number r
+---@return number g
+---@return number b
+local function parseHexColor(hex)
+    local r, g, b = tostring(hex):match("^#?(%x%x)(%x%x)(%x%x)$")
+    assert(r and g and b, "Invalid palette color: " .. tostring(hex))
+    return tonumber(r, 16) / 255, tonumber(g, 16) / 255, tonumber(b, 16) / 255
+end
+
+---Compile a `colorRemap` table (`["#old"] = "#new"`) into normalized replacement pairs.
+---@param colorRemap? table<string, string>
+---@return {srcR: number, srcG: number, srcB: number, dstR: number, dstG: number, dstB: number}[]
+local function parseColorRemap(colorRemap)
+    local entries = {}
+    if not colorRemap then
+        return entries
+    end
+    for from, to in pairs(colorRemap) do
+        local sr, sg, sb = parseHexColor(from)
+        local dr, dg, db = parseHexColor(to)
+        entries[#entries + 1] = { srcR = sr, srcG = sg, srcB = sb, dstR = dr, dstG = dg, dstB = db }
+    end
+    table.sort(entries, function(a, b)
+        if a.srcR ~= b.srcR then
+            return a.srcR < b.srcR
+        end
+        if a.srcG ~= b.srcG then
+            return a.srcG < b.srcG
+        end
+        return a.srcB < b.srcB
+    end)
+    return entries
+end
+
 ---Build a `love.Image` for a 10x3 dual-grid band in `sourceData`, keying out its flat background color.
 ---Samples the background color dynamically from the band's `groundSE` top-left pixel (verified against `groundSW`)
----so recoloring `art/tiles/floor.png` never silently turns paint into opaque squares.
+---so recoloring a terrain sheet never silently turns paint into opaque squares. An optional `colorRemap`
+---shifts palette colors (e.g. shallow-water cyan to deeper blue) without touching the source art.
 ---@param sourceData love.ImageData
 ---@param colOffset integer 0-based column offset in tiles.
 ---@param rowOffset integer 0-based row offset in tiles.
 ---@param label string
+---@param sourcePath string Source sheet path for error messages.
+---@param colorRemap? table<string, string> Optional `["#from"] = "#to"` palette color replacements.
 ---@return love.Image
-local function buildColorKeyedTerrainImage(sourceData, colOffset, rowOffset, label)
+local function buildColorKeyedTerrainImage(sourceData, colOffset, rowOffset, label, sourcePath, colorRemap)
     local bandW = 10 * TILE_SIZE
     local bandH = 3 * TILE_SIZE
     local srcX = colOffset * TILE_SIZE
@@ -97,18 +138,38 @@ local function buildColorKeyedTerrainImage(sourceData, colOffset, rowOffset, lab
     local eps = 0.5 / 255
     assert(
         ka > 0.5 and ka2 > 0.5 and math.abs(kr - kr2) <= eps and math.abs(kg - kg2) <= eps and math.abs(kb - kb2) <= eps,
-        string.format("Terrain band '%s' background key mismatch in art/tiles/floor.png", label)
+        string.format("Terrain band '%s' background key mismatch in %s", label, sourcePath)
     )
+
+    local remap = parseColorRemap(colorRemap)
+    local function remapped(r, g, b)
+        for i = 1, #remap do
+            local entry = remap[i]
+            if
+                math.abs(r - entry.srcR) <= eps
+                and math.abs(g - entry.srcG) <= eps
+                and math.abs(b - entry.srcB) <= eps
+            then
+                return entry.dstR, entry.dstG, entry.dstB
+            end
+        end
+        return r, g, b
+    end
 
     local bandData = love.image.newImageData(bandW, bandH)
     bandData:paste(sourceData, 0, 0, srcX, srcY, bandW, bandH)
     bandData:mapPixel(function(_, _, r, g, b, a)
-        if a > 0 and math.abs(r - kr) <= eps and math.abs(g - kg) <= eps and math.abs(b - kb) <= eps then
+        if a <= 0 then
             return 0, 0, 0, 0
         end
-        return r, g, b, a
+        if math.abs(r - kr) <= eps and math.abs(g - kg) <= eps and math.abs(b - kb) <= eps then
+            return 0, 0, 0, 0
+        end
+        local nr, ng, nb = remapped(r, g, b)
+        return nr, ng, nb, a
     end)
     local img = love.graphics.newImage(bandData)
+    bandData:release()
     img:setFilter("nearest", "nearest")
     return img
 end
@@ -231,15 +292,34 @@ function tileAtlas.init()
     end
 
     local terrainTemplate = assert(templates.dualGridTerrain, "Missing dualGridTerrain template")
-    local floorData = love.image.newImageData(tileAtlasDefs.terrainSourcePath)
+
+    local sourceDataCache = {}
     for i = 1, #tileAtlasDefs.terrainBands do
         local band = tileAtlasDefs.terrainBands[i]
-        local image = buildColorKeyedTerrainImage(floorData, band.colOffset, band.rowOffset, band.id)
+        local sourcePath = band.sourcePath or tileAtlasDefs.terrainSourcePath
+        local sourceData = sourceDataCache[sourcePath]
+        if not sourceData then
+            sourceData = love.image.newImageData(sourcePath)
+            sourceDataCache[sourcePath] = sourceData
+        end
+        local image = buildColorKeyedTerrainImage(
+            sourceData,
+            band.colOffset,
+            band.rowOffset,
+            band.id,
+            sourcePath,
+            band.colorRemap
+        )
         local tilesetId = "terrain." .. band.id
         registerTileset(tilesetId, image, terrainTemplate)
         terrainTypes[band.id] = tilesetId
+        if band.field then
+            terrainFieldProfiles[band.id] = band.field
+        end
     end
-    floorData:release()
+    for _, sourceData in pairs(sourceDataCache) do
+        sourceData:release()
+    end
 
     for i = 1, #tileAtlasDefs.gridTilesets do
         local def = tileAtlasDefs.gridTilesets[i]
@@ -353,6 +433,14 @@ end
 function tileAtlas.getTerrainTileset(terrainType)
     assert(initialized, "TileAtlas.init() must be called before querying terrain types")
     return assert(terrainTypes[terrainType], "Unknown terrain type: " .. tostring(terrainType))
+end
+
+---Return the gameplay field profile for `terrainType`, or nil for purely visual materials (`dirt`, `sand`).
+---@param terrainType string
+---@return TerrainFieldProfile?
+function tileAtlas.getTerrainFieldProfile(terrainType)
+    assert(initialized, "TileAtlas.init() must be called before querying terrain field profiles")
+    return terrainFieldProfiles[terrainType]
 end
 
 ---Return a sorted list of all registered dual-grid terrain type IDs for editor palettes.

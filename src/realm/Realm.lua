@@ -1,6 +1,12 @@
 local drawLayers = require("src.tilemap.drawLayers")
 local Hanok = require("src.game.hanok.Hanok")
 
+---@class TriggerBinding
+---@field kind "husks"|"souls" Spawn list this record came from.
+---@field record SpawnPointSpec Resolved spawn record (with stable uid).
+---@field triggerId? string Parsed trigger id gating this record.
+---@field vessel? Vessel Live spawned vessel when currently allowed.
+
 ---Active game world container for the current map, physics simulation, entities, combat,
 ---navigation, weather, and rendering. Owns map lifecycle (`enterMap`/`replaceMapData`/`destroyAll`)
 ---while persisting the player and Hanok across map loads.
@@ -33,6 +39,15 @@ local Hanok = require("src.game.hanok.Hanok")
 ---@field rangedTargetGroups Vessel[][] Reused candidate target list passed to `RangedAim.resolve`.
 ---@field heraldGroup HeraldMuster Realm-scoped event subscriptions.
 ---@field hitstopTimer number Seconds left of the post-hit freeze; the world does not advance meanwhile.
+---@field sensorSystem SensorSystem Cell-grid trigger sensor system for the current map.
+---@field calloutSystem CalloutSystem World-space proximity callout marker system.
+---@field cutscene Cutscene Step-based cutscene sequencer owned by this Realm.
+---@field triggerBindings TriggerBinding[] Trigger-gated husk/soul records and their live vessels.
+---@field transientHusks Husk[] Runtime transient Husks tracked for oldest-first cap eviction.
+---@field interactTarget table? Single resolved interaction target in front of the player.
+---@field interactLabel string? Prompt label for `interactTarget`.
+---@field dialogueOpener? fun(opts: table) Optional dialogue opener installed by PlayState.
+---@field huskBehaviorCtx HuskBehaviorContext Cached behavior callback context shared by all Husks in this Realm.
 local Realm = {}
 Realm.__index = Realm
 
@@ -43,6 +58,71 @@ local PRIORITY = drawLayers.PRIORITY
 local IMPACT_SHAKE_DURATION = 0.1
 local IMPACT_SHAKE_INTENSITY = 1
 local IMPACT_SHAKE_SPEED = 0.02
+local MAX_TRANSIENT_HUSKS = 24
+local STICKER_COMPILE_OPTS = {
+    allowSticker = function(spec)
+        return Triggers.allows(spec)
+    end,
+}
+
+---Return the top-level trigger expression gating `record`, if any.
+---@param record any
+---@return string?
+local function recordTriggerExpr(record)
+    return type(record) == "table" and record.trigger or nil
+end
+
+---Return whether any sticker on `map` is gated by `triggerId`.
+---@param map MapData
+---@param triggerId string
+---@return boolean
+local function hasTriggeredSticker(map, triggerId)
+    for i = 1, #map.stickers do
+        local expr = recordTriggerExpr(map.stickers[i])
+        if expr ~= nil and Triggers.parseCondition(expr) == triggerId then
+            return true
+        end
+    end
+    return false
+end
+
+---Keep the cutscene context pointing at this Realm's live `souls`, `husks`, and `mapQuery`.
+---@param realm Realm
+---@return nil
+local function syncCutsceneActors(realm)
+    if realm.cutscene and realm.cutscene.ctx then
+        realm.cutscene.ctx.souls = realm.souls
+        realm.cutscene.ctx.husks = realm.husks
+        realm.cutscene.ctx.mapQuery = realm.mapQuery
+    end
+end
+
+---Clear any `triggerBindings` entry pointing at `vessel`.
+---@param realm Realm
+---@param vessel Vessel
+---@return nil
+local function clearTriggerBindingVessel(realm, vessel)
+    for i = 1, #realm.triggerBindings do
+        local binding = realm.triggerBindings[i]
+        if binding.vessel == vessel then
+            binding.vessel = nil
+        end
+    end
+end
+
+---Drop removed husks from `realm.transientHusks` so the transient cap counts only live husks.
+---@param realm Realm
+---@return nil
+local function pruneTransientHusks(realm)
+    local live = {}
+    for i = 1, #realm.transientHusks do
+        local husk = realm.transientHusks[i]
+        if not husk:isRemoved() then
+            live[#live + 1] = husk
+        end
+    end
+    realm.transientHusks = live
+end
 
 ---Build the `SoulSpawnContext` passed to `SoulSpawner.spawn` for this Realm.
 ---@return SoulSpawnContext
@@ -51,7 +131,34 @@ function Realm:getSoulSpawnContext()
         physics = self.physics,
         player = self.player,
         navGraph = self.navGraph,
+        openDialogue = function(opts)
+            self:openDialogue(opts)
+        end,
     }
+end
+
+---Return the cached `HuskBehaviorContext` shared by husk behaviors in this Realm.
+---@return HuskBehaviorContext
+function Realm:getHuskBehaviorContext()
+    return self.huskBehaviorCtx
+end
+
+---Install the dialogue opener used by `Realm:openDialogue` (wired by `PlayState`).
+---@param fn? fun(opts: table)
+---@return nil
+function Realm:setDialogueOpener(fn)
+    self.dialogueOpener = fn
+end
+
+---Open a dialogue through the installed opener, or push a `DialogueState` directly.
+---@param opts table Dialogue options (pages, speaker, portrait, onClose, etc.).
+---@return nil
+function Realm:openDialogue(opts)
+    if self.dialogueOpener then
+        self.dialogueOpener(opts)
+    else
+        GStateStack:push(DialogueState.new(opts))
+    end
 end
 
 ---Refresh a single Vessel's `supportId` against the active `MapQuery`.
@@ -191,6 +298,43 @@ local function spawnAll(spawner, context, records, map)
     return list
 end
 
+---Spawn every record of `kind` that is currently allowed by its trigger condition, returning bindings
+---for trigger-gated records so later trigger changes can spawn or despawn them.
+---@param realm Realm
+---@param kind "husks"|"souls"
+---@param map MapData
+---@return TriggerBinding[]
+local function spawnTriggerKind(realm, kind, map)
+    local bindings = {}
+    local records = map.spawns[kind] or {}
+    for i = 1, #records do
+        local record = map:withUid(records[i])
+        local expr = recordTriggerExpr(record)
+        if expr ~= nil then
+            local triggerId = Triggers.parseCondition(expr)
+            if triggerId ~= nil then
+                ---@type TriggerBinding
+                local binding = {
+                    kind = kind,
+                    record = record,
+                    triggerId = triggerId,
+                    vessel = nil,
+                }
+                if Triggers.allows(record) then
+                    local vessel = realm:spawnMapRecord(kind, record, true)
+                    if vessel and not vessel:isRemoved() then
+                        binding.vessel = vessel
+                    end
+                end
+                bindings[#bindings + 1] = binding
+            end
+        else
+            realm:spawnMapRecord(kind, record, true)
+        end
+    end
+    return bindings
+end
+
 ---Install a map's spawns, weather, and compiled geometry. Destroys existing map entities first
 ---and leaves player placement and camera reset to `enterMap`. Edits and undo use `refreshEdit`.
 ---@param map MapData
@@ -203,8 +347,31 @@ function Realm:replaceMapData(map, opts)
     local spawns = map.spawns
     self.walls = spawnAll(WallSpawner, self.physics, spawns.barriers)
     self.warps = spawnAll(WarpSpawner, self.physics, spawns.warps, map)
-    self.souls = spawnAll(SoulSpawner, self:getSoulSpawnContext(), spawns.souls, map)
-    self.husks = spawnAll(HuskSpawner, self.physics, spawns.husks, map)
+
+    self.souls = {}
+    self.husks = {}
+    syncCutsceneActors(self)
+    self.triggerBindings = {}
+    local bindings = {}
+    local function appendBindings(list)
+        for i = 1, #list do
+            bindings[#bindings + 1] = list[i]
+        end
+    end
+    appendBindings(spawnTriggerKind(self, "souls", map))
+    appendBindings(spawnTriggerKind(self, "husks", map))
+    self.triggerBindings = bindings
+
+    self.sensorSystem = SensorSystem.new(map.sensors, map)
+    local markers = {}
+    for i = 1, #map.markers do
+        markers[i] = map:withUid(map.markers[i])
+    end
+    self.calloutSystem = CalloutSystem.new(markers)
+    self.transientHusks = {}
+    self.interactTarget = nil
+    self.interactLabel = nil
+
     local mapW, mapH = map:getPixelDimensions()
     self.weather = map.properties.weather
         and {
@@ -244,11 +411,11 @@ function Realm:syncPlatforms()
     self.navGraph:invalidate()
 end
 
----Return whether `husk` contributes a walkable deck to `collectPlatforms()`.
----@param husk Husk
+---Return whether `vessel` contributes a walkable deck to `collectPlatforms()`.
+---@param vessel Vessel
 ---@return boolean
-local function isDeckHusk(husk)
-    return husk.platform ~= nil or husk.walkableTop
+local function isDeckHusk(vessel)
+    return vessel.platform ~= nil or vessel.walkableTop == true
 end
 
 ---Register a Husk spawned during play, keeping `supportId`, platform decks, and `NavGraph` synced.
@@ -261,6 +428,140 @@ function Realm:addHusk(husk)
         self:syncPlatforms()
     end
     self.navGraph:markObstaclesChanged()
+end
+
+---Spawn a single map spawn record of `kind` using the current Realm contexts and register it.
+---Pass `deferSync = true` during bulk spawns or trigger batches when the caller syncs platforms/nav once.
+---@param kind "husks"|"souls"
+---@param record SpawnPointSpec
+---@param deferSync? boolean
+---@return Vessel?
+function Realm:spawnMapRecord(kind, record, deferSync)
+    if kind == "souls" then
+        local soul = SoulSpawner.spawn(self:getSoulSpawnContext(), record)
+        if soul then
+            table.insert(self.souls, soul)
+            if self.mapQuery then
+                Height.updateFooting(soul, self.mapQuery)
+            end
+        end
+        return soul
+    end
+
+    local husk = HuskSpawner.spawn({
+        physics = self.physics,
+        behaviorCtx = self:getHuskBehaviorContext(),
+    }, record)
+    if husk then
+        if deferSync then
+            table.insert(self.husks, husk)
+            self:refreshVesselSupport(husk)
+        else
+            self:addHusk(husk)
+        end
+    end
+    return husk
+end
+
+---Spawn a runtime Husk (e.g. behavior cargo or an event request), with optional transient cap eviction.
+---@param spec HuskMapObject Spawn spec (`id`, `x`, `y`, optional `props`).
+---@param opts? {transient?: boolean}
+---@return Husk?
+function Realm:spawnRuntimeHusk(spec, opts)
+    if type(spec) ~= "table" then
+        return nil
+    end
+    opts = opts or {}
+
+    if opts.transient then
+        pruneTransientHusks(self)
+        while #self.transientHusks >= MAX_TRANSIENT_HUSKS do
+            local oldest = table.remove(self.transientHusks, 1)
+            if oldest and not oldest:isRemoved() then
+                oldest:markForRemoval()
+            end
+        end
+    end
+
+    local husk = HuskSpawner.spawn({
+        physics = self.physics,
+        behaviorCtx = self:getHuskBehaviorContext(),
+    }, spec)
+    if not husk then
+        return nil
+    end
+    self:addHusk(husk)
+    if opts.transient and not husk:isRemoved() then
+        self.transientHusks[#self.transientHusks + 1] = husk
+    end
+    return husk
+end
+
+---React to a trigger change: spawn/despawn gated records, notify husks, and refresh gated stickers.
+---@param triggerId string
+---@param value boolean
+---@return nil
+function Realm:onTriggerChanged(triggerId, value)
+    local map = self.mapData
+    if not map then
+        return
+    end
+
+    local deckChanged = false
+    local obstacleChanged = false
+    for i = 1, #self.triggerBindings do
+        local binding = self.triggerBindings[i]
+        if binding.triggerId == triggerId then
+            if binding.vessel and binding.vessel:isRemoved() then
+                binding.vessel = nil
+            end
+            local allowed = Triggers.allows(binding.record)
+            if allowed and binding.vessel == nil then
+                local vessel = self:spawnMapRecord(binding.kind, binding.record, true)
+                if vessel and not vessel:isRemoved() then
+                    binding.vessel = vessel
+                    if binding.kind == "husks" then
+                        if isDeckHusk(vessel) then
+                            deckChanged = true
+                        else
+                            obstacleChanged = true
+                        end
+                    end
+                end
+            elseif not allowed and binding.vessel ~= nil then
+                local vessel = binding.vessel
+                binding.vessel = nil
+                if vessel and not vessel:isRemoved() then
+                    vessel:markForRemoval()
+                    if binding.kind == "husks" then
+                        if isDeckHusk(vessel) then
+                            deckChanged = true
+                        else
+                            obstacleChanged = true
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    for i = 1, #self.husks do
+        local husk = self.husks[i]
+        if not husk:isRemoved() and husk.onTriggerChanged then
+            husk:onTriggerChanged(triggerId, value)
+        end
+    end
+
+    if hasTriggeredSticker(map, triggerId) and self.compiledMap then
+        MapCompiler.refreshOverlay(map, self.compiledMap, "sticker", STICKER_COMPILE_OPTS)
+        self.tileRenderer:refreshOverlay("sticker")
+    end
+
+    if deckChanged and self.mapQuery then
+        self:syncPlatforms()
+    elseif deckChanged or obstacleChanged then
+        self.navGraph:markObstaclesChanged()
+    end
 end
 
 ---Apply the same invalidation rules to an editor stroke, its undo, and its redo.
@@ -277,17 +578,48 @@ function Realm:refreshEdit(tool)
     mapQuery.mapData = map
     if tool == "terrain" or tool == "sticker" then
         local overlayTool = tool == "terrain" and "terrain" or "sticker"
-        MapCompiler.refreshOverlay(map, assert(self.compiledMap, "Realm:refreshEdit requires compiledMap"), overlayTool)
+        MapCompiler.refreshOverlay(
+            map,
+            assert(self.compiledMap, "Realm:refreshEdit requires compiledMap"),
+            overlayTool,
+            STICKER_COMPILE_OPTS
+        )
         self.tileRenderer:refreshOverlay(overlayTool)
     elseif tool == "soul" then
         SoulSpawner.destroyAll(self.souls)
-        self.souls = spawnAll(SoulSpawner, self:getSoulSpawnContext(), map.spawns.souls, map)
-        for _, soul in ipairs(self.souls) do
-            Height.updateFooting(soul, mapQuery)
+        self.souls = {}
+        self.interactTarget = nil
+        self.interactLabel = nil
+        syncCutsceneActors(self)
+        local bindings = {}
+        for i = 1, #self.triggerBindings do
+            local binding = self.triggerBindings[i]
+            if binding.kind ~= "souls" then
+                bindings[#bindings + 1] = binding
+            end
         end
+        for _, binding in ipairs(spawnTriggerKind(self, "souls", map)) do
+            bindings[#bindings + 1] = binding
+        end
+        self.triggerBindings = bindings
     elseif tool == "husk" then
         HuskSpawner.destroyAll(self.husks)
-        self.husks = spawnAll(HuskSpawner, self.physics, map.spawns.husks, map)
+        self.husks = {}
+        self.transientHusks = {}
+        self.interactTarget = nil
+        self.interactLabel = nil
+        syncCutsceneActors(self)
+        local bindings = {}
+        for i = 1, #self.triggerBindings do
+            local binding = self.triggerBindings[i]
+            if binding.kind ~= "husks" then
+                bindings[#bindings + 1] = binding
+            end
+        end
+        for _, binding in ipairs(spawnTriggerKind(self, "husks", map)) do
+            bindings[#bindings + 1] = binding
+        end
+        self.triggerBindings = bindings
         self.hanok:populate(self)
         for _, husk in ipairs(self.husks) do
             self:refreshVesselSupport(husk)
@@ -304,7 +636,7 @@ end
 function Realm:rebuildMap()
     assert(self.mapData, "Realm:rebuildMap requires a loaded MapData")
 
-    local compiled = MapCompiler.compile(self.mapData)
+    local compiled = MapCompiler.compile(self.mapData, STICKER_COMPILE_OPTS)
     self.compiledMap = compiled
 
     WallSpawner.destroyAll(self.blockColliders)
@@ -315,6 +647,7 @@ function Realm:rebuildMap()
 
     local platforms = self:collectPlatforms()
     self.mapQuery = MapQuery.new(self.mapData, compiled, platforms)
+    syncCutsceneActors(self)
     self.navGraph:bind(self.mapQuery, self.husks)
     self.tileRenderer:build(compiled, self.mapData.groundBlock, platforms)
 
@@ -337,9 +670,10 @@ end
 ---@param destX? number Player spawn X in pixels (optional)
 ---@param destY? number Player spawn Y in pixels (optional)
 ---@param destApex? integer Player spawn surface height in `TILE_Z` steps (optional)
+---@param facing? SpawnFacing Optional player arrival facing direction.
 ---@return nil
-function Realm:loadMap(mapName, destX, destY, destApex)
-    self:enterMap(MapData.load(mapName), destX, destY, destApex)
+function Realm:loadMap(mapName, destX, destY, destApex, facing)
+    self:enterMap(MapData.load(mapName), destX, destY, destApex, facing)
 end
 
 ---Install an authored map or a generated deck through the same physics and camera reset.
@@ -348,12 +682,16 @@ end
 ---@param destX? number
 ---@param destY? number
 ---@param destApex? integer
+---@param facing? SpawnFacing Optional player arrival facing direction.
 ---@return nil
-function Realm:enterMap(map, destX, destY, destApex)
+function Realm:enterMap(map, destX, destY, destApex, facing)
+    if self.cutscene then
+        self.cutscene:cancel()
+    end
     local spawnX = destX or map.defaultSpawn.x
     local spawnY = destY or map.defaultSpawn.y
     local spawnApex = destApex or ((destX and destY) and 0 or (map.defaultSpawn.apex or 0))
-    self.player:resetForMap(spawnX, spawnY, Height.toPixels(spawnApex))
+    self.player:resetForMap(spawnX, spawnY, Height.toPixels(spawnApex), facing)
 
     self:replaceMapData(map, { markClean = not map.properties.hanok })
     Lens.snapTo(self.player, self.mapQuery, self.hanok:getCameraFocus(self.player))
@@ -362,12 +700,27 @@ function Realm:enterMap(map, destX, destY, destApex)
     Herald.decree(Events.REALM_MAP_ENTERED, self.mapData, self.player)
 end
 
+---Resolve `warp` against its destination map's named spawn or coordinates, then enter that map.
+---@param warp WarpDestination Warp destination record.
+---@return nil
+function Realm:loadWarp(warp)
+    assert(warp and warp.mapName, "Realm:loadWarp requires a destination map")
+    local targetMap = MapData.load(warp.mapName)
+    local dest = WorldGraph.resolveDestination(warp, targetMap)
+    self:enterMap(targetMap, dest.x, dest.y, dest.apex, dest.facing)
+end
+
 ---Destroy and remove souls marked pending removal.
 ---@return nil
 function Realm:flushRemovedSouls()
     for i = #self.souls, 1, -1 do
         local soul = self.souls[i]
         if soul.pendingRemoval then
+            clearTriggerBindingVessel(self, soul)
+            if self.interactTarget == soul then
+                self.interactTarget = nil
+                self.interactLabel = nil
+            end
             soul:destroy()
             table.remove(self.souls, i)
         end
@@ -383,9 +736,17 @@ function Realm:flushRemovedHusks()
         if husk.pendingRemoval then
             removed = true
             removedDeck = removedDeck or isDeckHusk(husk)
+            clearTriggerBindingVessel(self, husk)
+            if self.interactTarget == husk then
+                self.interactTarget = nil
+                self.interactLabel = nil
+            end
             husk:destroy()
             table.remove(self.husks, i)
         end
+    end
+    if removed then
+        pruneTransientHusks(self)
     end
     if removedDeck then
         self:syncPlatforms()
@@ -436,7 +797,9 @@ end
 ---Staying on the warp (e.g. after cancelling the unsaved-map prompt) does not trigger it again.
 ---@return nil
 function Realm:checkWarps()
-    local warp = WarpSpawner.check(self.player, self.warps)
+    local warp = WarpSpawner.check(self.player, self.warps, function(expr)
+        return Triggers.allows({ trigger = expr })
+    end)
     if warp == self.touchedWarp then
         return
     end
@@ -445,6 +808,19 @@ function Realm:checkWarps()
     if warp then
         Herald.decree(Events.REALM_WARP_TRIGGERED, warp)
     end
+end
+
+---Update the single interaction target resolved in front of the player.
+---Cleared during cutscenes, inside the Hanok interior, or near a Hanok interaction point.
+---@return nil
+function Realm:updateInteraction()
+    if (self.cutscene and self.cutscene:isActive()) or self.hanok:isInterior() or self.hanok:nearby(self.player) then
+        self.interactTarget = nil
+        self.interactLabel = nil
+        return
+    end
+
+    self.interactTarget, self.interactLabel = InteractionResolver.resolve(self.player, self.world, self.interactTarget)
 end
 
 ---React to a landed hit: impactful hits (non-zero hitstop) freeze the realm and kick the camera.
@@ -472,6 +848,7 @@ function Realm:update(dt)
     end
 
     GWorldFlux:update(dt) -- before caching mapQuery: a tween callback may load another map
+    self.cutscene:update(dt) -- also before caching mapQuery: a cutscene callback may load another map
 
     local mapQuery = self.mapQuery
     if not mapQuery then
@@ -504,11 +881,13 @@ function Realm:update(dt)
 
     self.player:syncPosition()
     Height.updateFooting(self.player, mapQuery)
+    self.player.surfaceTracker:update(self.player, mapQuery, dt)
     self.player:postPhysicsUpdate(dt)
 
     for _, soul in pairs(self.souls) do
         soul:syncPosition()
         Height.updateFooting(soul, mapQuery)
+        soul.surfaceTracker:update(soul, mapQuery, dt)
         soul:postPhysicsUpdate(dt)
     end
 
@@ -530,10 +909,20 @@ function Realm:update(dt)
         projectile:postPhysicsUpdate(dt)
     end
 
+    if self.sensorSystem then
+        self.sensorSystem:update(self.player)
+    end
+    if self.calloutSystem then
+        self.calloutSystem:update(self.player, dt)
+    end
+    self:updateInteraction()
+
     Lens.follow(self.player, mapQuery, dt, self.hanok:getCameraFocus(self.player))
     Lens.update(dt)
 
-    self:checkWarps()
+    if not self.cutscene:isActive() then
+        self:checkWarps()
+    end
     if self.weather then
         self.weatherClock = self.weatherClock + dt
     end
@@ -571,21 +960,45 @@ function Realm:draw()
             Weather.draw(self.weather, self.weatherClock)
         end
         self.hanok:drawOverlays(self.player)
+        if self.calloutSystem then
+            self.calloutSystem:draw()
+        end
 
         if Debug.showColliders then
             Debug.drawAll(self.world, 0.7)
             local entries, count = self.tileRenderer:getMergedEntries()
             Debug.drawSortInspector(entries, count, 0.9)
+            if self.sensorSystem then
+                self.sensorSystem:drawDebug()
+            end
         end
     end
 
     Lens.detach()
 end
 
+---Draw the world-anchored interaction prompt badge when a target is resolved outside a cutscene.
+---@return nil
+function Realm:drawHudPrompt()
+    local target = self.interactTarget
+    if
+        target
+        and not (target.isRemoved and target:isRemoved())
+        and not self.hanok:isInterior()
+        and not self.hanok:nearby(self.player)
+        and not (self.cutscene and self.cutscene:isActive())
+    then
+        InteractionResolver.drawPrompt(target, self.interactLabel)
+    end
+end
+
 ---Destroy all map-scoped entities (walls, warps, souls, husks, projectiles), drop world tweens, and reset
 ---map references.
 ---@return nil
 function Realm:destroyAll()
+    if self.cutscene then
+        self.cutscene:cancel()
+    end
     -- swap rather than drain: a tween callback may load a map while the old group is still iterating
     GWorldFlux = Flux.group()
     self.physics:clearTemporaryIgnores()
@@ -610,11 +1023,25 @@ function Realm:destroyAll()
     ProjectileSpawner.destroyAll(self.projectiles)
     self.projectiles = {}
 
+    syncCutsceneActors(self)
+    if self.sensorSystem then
+        self.sensorSystem:clear()
+        self.sensorSystem.mapData = nil
+    else
+        self.sensorSystem = SensorSystem.new({}, nil)
+    end
+    self.calloutSystem = CalloutSystem.new({})
+    self.triggerBindings = {}
+    self.transientHusks = {}
+    self.interactTarget = nil
+    self.interactLabel = nil
+
     self.tileRenderer:clear()
     self.navGraph:bind(nil, nil)
     self.mapData = nil
     self.compiledMap = nil
     self.mapQuery = nil
+    syncCutsceneActors(self)
     self.savedMapSerialized = nil
     self.mapDirty = false
     self.editorGhost = nil
@@ -659,6 +1086,13 @@ function Realm.new()
     self.projectiles = {}
     self.tileRenderer = TileRenderer.new()
     self.navGraph = NavGraph.new()
+    self.sensorSystem = SensorSystem.new({}, nil)
+    self.calloutSystem = CalloutSystem.new({})
+    self.triggerBindings = {}
+    self.transientHusks = {}
+    self.interactTarget = nil
+    self.interactLabel = nil
+    self.dialogueOpener = nil
     self.editorGhost = nil
     self.editorGhostAlpha = 0.5
     self.renderGroups = {
@@ -677,6 +1111,41 @@ function Realm.new()
     self.heraldGroup:hearken(Events.REALM_FIRE_PROJECTILE, function(projectileDef)
         self:fireProjectile(projectileDef)
     end)
+    self.heraldGroup:hearken(Events.REALM_TRIGGER_CHANGED, function(triggerId, value)
+        self:onTriggerChanged(triggerId, value)
+    end)
+
+    self.huskBehaviorCtx = {
+        physics = self.physics,
+        getPlayer = function()
+            return self.player
+        end,
+        getTrigger = Triggers.isSet,
+        setTrigger = Triggers.set,
+        spawnHusk = function(spec, opts)
+            return self:spawnRuntimeHusk(spec, opts)
+        end,
+        collectItem = function(_, itemId, count, unlock)
+            if type(itemId) ~= "string" or itemId == "" then
+                return
+            end
+            local amount = type(count) == "number" and count or 1
+            local previous = Save.getState("items", itemId)
+            local nextCount = (type(previous) == "number" and previous or 0) + amount
+            Save.setState("items", itemId, nextCount)
+            if type(unlock) == "string" and unlock ~= "" then
+                Save.setState("items", unlock, true)
+            elseif unlock == true then
+                Save.setState("items", itemId .. "_unlocked", true)
+            end
+        end,
+        reachCheckpoint = function(husk)
+            Herald.decree(Events.REALM_CHECKPOINT_REACHED, husk)
+        end,
+        openDialogue = function(opts)
+            self:openDialogue(opts)
+        end,
+    }
 
     self.player = Player.new({
         x = 152,
@@ -699,6 +1168,16 @@ function Realm.new()
         aimResolver = function(shooter, mouseX, mouseY, launchOffsetZ, fallbackDirX, fallbackDirY)
             return self:resolveRangedAim(shooter, mouseX, mouseY, launchOffsetZ, fallbackDirX, fallbackDirY)
         end,
+    })
+
+    self.cutscene = Cutscene.new({
+        player = self.player,
+        souls = self.souls,
+        husks = self.husks,
+        openDialogue = function(opts)
+            self:openDialogue(opts)
+        end,
+        setTrigger = Triggers.set,
     })
 
     return self

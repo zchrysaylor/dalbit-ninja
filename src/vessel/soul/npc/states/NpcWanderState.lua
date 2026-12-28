@@ -40,7 +40,7 @@ function NpcWanderState:update(dt)
         end
     end
 
-    local speed = self.npc.speed
+    local speed = self.npc:getEffectiveSpeed()
     local vx = self.npc.ai.moveDirX * speed
     local vy = self.npc.ai.moveDirY * speed
     local x, y = self.npc:getPosition()

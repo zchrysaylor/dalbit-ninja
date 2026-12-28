@@ -223,12 +223,32 @@ return {
         },
     },
 
-    ---Dual-grid terrain paint bands cropped once from `art/tiles/floor.png`.
+    ---Dual-grid terrain paint bands cropped once from each band's source sheet (defaults to `terrainSourcePath`).
     terrainSourcePath = "art/tiles/floor.png",
     terrainBands = {
         { id = "dirt", colOffset = 0, rowOffset = 7 },
         { id = "dirtDark", colOffset = 11, rowOffset = 7 },
         { id = "sand", colOffset = 0, rowOffset = 0 },
+        {
+            id = "water",
+            sourcePath = "art/tiles/water.png",
+            colOffset = 0,
+            rowOffset = 6,
+            field = { id = "water", recede = 4, triangleCorners = true },
+        },
+        {
+            id = "deepWater",
+            sourcePath = "art/tiles/water.png",
+            colOffset = 0,
+            rowOffset = 6,
+            colorRemap = {
+                -- Shift water colors one step deeper in `art/apollo-joseon-64.gpl` sky ramp.
+                ["#a4dddb"] = "#6cc0cd",
+                ["#6cc0cd"] = "#339ab8",
+            },
+            field = { id = "deepWater", recede = 6, triangleCorners = true },
+        },
+        { id = "ice", colOffset = 0, rowOffset = 21, field = { id = "ice", recede = 2, triangleCorners = true } },
     },
 
     ---Grid-indexed flat layer sheets (registered after `cap.sod` in exact Pass-1 draw order: floor < nature < camp).

@@ -39,10 +39,32 @@ local MapQuery = {}
 MapQuery.__index = MapQuery
 
 ---Replace the active runtime platform list (e.g. when a bridge Husk spawns or is removed without recompiling).
+---Also converts each walkable deck into a `coversTerrain` rectangle on the compiled terrain field store.
 ---@param platforms PlatformRecord[]?
 ---@return nil
 function MapQuery:setPlatforms(platforms)
     self.platforms = platforms or {}
+    local store = self.compiledMap and self.compiledMap.terrainFields
+    if not store then
+        return
+    end
+
+    local covers = {}
+    for i = 1, #self.platforms do
+        local deck = self.platforms[i]
+        covers[#covers + 1] = {
+            coversTerrain = true,
+            id = "ground_elevation",
+            shape = "rectangle",
+            x = deck.left,
+            y = deck.top,
+            width = deck.right - deck.left,
+            height = deck.bottom - deck.top,
+            elevation = deck.elevation,
+            surfaceOnly = deck.surfaceOnly,
+        }
+    end
+    store:setCoverShapes(covers)
 end
 
 ---Return the active runtime platform decks.
@@ -256,6 +278,32 @@ function MapQuery:canVertexReceiveTerrain(vx, vy, z)
         or self:canCellReceiveTerrain(vx - 1, vy, z)
 end
 
+---Return the gameplay terrain field result at ground-plane pixel `(worldX, worldY)` for `elevation`.
+---@param worldX number Ground-plane X in pixels.
+---@param worldY number Ground-plane Y in pixels.
+---@param elevation? number Actor foot elevation in pixels (defaults to `opts.elevation` or `0`).
+---@param opts? TerrainFieldQueryOpts Optional `maxSupportHeight` and `isInAir` overrides.
+---@return TerrainFieldQueryResult
+function MapQuery:terrainFieldAt(worldX, worldY, elevation, opts)
+    local store = self.compiledMap and self.compiledMap.terrainFields
+    if not store then
+        return { kind = "ground", flags = {} }
+    end
+    opts = opts or {}
+    return store:atPosition(worldX, worldY, {
+        elevation = elevation or opts.elevation or 0,
+        maxSupportHeight = opts.maxSupportHeight,
+        isInAir = opts.isInAir,
+    })
+end
+
+---Return the mutation revision of the compiled terrain field store (used for cache fingerprints).
+---@return integer
+function MapQuery:getTerrainFieldsRevision()
+    local store = self.compiledMap and self.compiledMap.terrainFields
+    return store and store.revision or 0
+end
+
 ---Create a runtime `MapQuery` facade over `(mapData, compiledMap, platforms)`.
 ---@param mapData MapData
 ---@param compiledMap CompiledMap
@@ -268,12 +316,13 @@ function MapQuery.new(mapData, compiledMap, platforms)
     local self = setmetatable({}, MapQuery)
     self.mapData = mapData
     self.compiledMap = compiledMap
-    self.platforms = platforms or {}
+    self.platforms = {}
     self.width = mapData.width
     self.height = mapData.height
     self.tileWidth = mapData.tileWidth
     self.tileHeight = mapData.tileHeight
     self.topOverhangPx = compiledMap.topOverhangPx or 0
+    self:setPlatforms(platforms)
     return self
 end
 

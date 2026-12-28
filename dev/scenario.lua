@@ -567,12 +567,15 @@ end
 
 ---Spawn a Husk from its `HuskRegistry` name into the realm.
 ---@param name string `HuskRegistry` key (e.g. "pointPottedPlant").
----@param opts {x: number, y: number}
+---@param opts {x: number, y: number, props?: table<string, any>, uid?: string, apex?: integer}
 ---@return Husk
 function scenario.spawnHusk(name, opts)
     local realm = assert(scenario.realm(), "scenario.spawnHusk requires an active Realm")
-    local obj = { id = name, x = opts.x, y = opts.y }
-    local husk = HuskSpawner.spawn(realm.physics, obj)
+    local obj = { id = name, x = opts.x, y = opts.y, props = opts.props, uid = opts.uid, apex = opts.apex }
+    local husk = HuskSpawner.spawn({
+        physics = realm.physics,
+        behaviorCtx = realm:getHuskBehaviorContext(),
+    }, obj)
     assert(husk, "Unknown husk scantling: " .. name)
     realm:addHusk(husk)
     return husk

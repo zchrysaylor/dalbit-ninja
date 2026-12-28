@@ -72,7 +72,7 @@ function NpcChaseState:update(dt)
 
     local vx, vy = self.npc:getLinearVelocity()
     local currentSpeed = math.sqrt(vx * vx + vy * vy)
-    local maxSpeed = self.npc.speed
+    local maxSpeed = self.npc:getEffectiveSpeed()
 
     if currentSpeed < maxSpeed then
         local force = self.npc.ai.chaseForce or 80

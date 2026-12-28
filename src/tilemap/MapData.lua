@@ -34,6 +34,15 @@ local serialize = require("src.engine.serialize")
 ---@field tileset string Tileset ID in `TileAtlas`.
 ---@field tile string Semantic tile name in `tileset`.
 
+---@alias SpawnFacing "up"|"down"|"left"|"right"
+
+---@class SpawnMarkerSpec
+---@field id string Named spawn key (e.g. `"from_tent"`), unique within the map.
+---@field x number Ground-plane X position in pixels.
+---@field y number Ground-plane Y position in pixels.
+---@field apex? integer Supporting surface height in `TILE_Z` steps. Defaults to 0.
+---@field facing? SpawnFacing Initial facing direction.
+
 ---@class StickerSpec
 ---@field sprite string Sticker ID in `TileAtlas`.
 ---@field x number Ground-plane X position in pixels.
@@ -41,6 +50,7 @@ local serialize = require("src.engine.serialize")
 ---@field apex? integer Supporting surface height in `TILE_Z` steps. Defaults to 0.
 ---@field uid? string Stable instance ID, unique within the map.
 ---@field props? table<string, any> Plain per-instance data.
+---@field trigger? string Optional trigger gate name.
 
 ---@class TerrainSpec
 ---@field vx integer 1-based start vertex column (`1 .. width + 1`).
@@ -58,9 +68,10 @@ local serialize = require("src.engine.serialize")
 ---@field apex? integer Supporting surface height in `TILE_Z` steps. Defaults to 0.
 ---@field uid? string Stable instance ID, unique within the map.
 ---@field props? table<string, any> Plain per-instance data overriding the scantling's default `props`.
+---@field trigger? string Optional trigger gate name.
 
 ---@class WarpSpawnSpec
----@field id string Warp destination key in `MapTransitions`.
+---@field id? string Warp destination key in `MapTransitions` (legacy fallback).
 ---@field x number Top-left X in pixels.
 ---@field y number Top-left Y in pixels.
 ---@field width number Trigger width in pixels.
@@ -68,12 +79,44 @@ local serialize = require("src.engine.serialize")
 ---@field apex? integer Supporting surface height in `TILE_Z` steps. Defaults to 0.
 ---@field uid? string Stable instance ID, unique within the map.
 ---@field props? table<string, any> Plain per-instance data.
+---@field trigger? string Optional trigger gate name.
+---@field destMap? string Direct target map stem.
+---@field destSpawnId? string Named spawn point on `destMap`.
+---@field destX? number Direct destination X in pixels.
+---@field destY? number Direct destination Y in pixels.
+---@field destApex? integer Direct destination surface height in `TILE_Z` steps.
+---@field facing? SpawnFacing Direct arrival facing direction.
 
 ---@class BarrierSpawnSpec
 ---@field x number Top-left X in pixels.
 ---@field y number Top-left Y in pixels.
 ---@field width number Barrier width in pixels.
 ---@field height number Barrier height in pixels.
+
+---@class SensorCellRect
+---@field x integer 1-based start column.
+---@field y integer 1-based start row.
+---@field xSpan? integer Footprint width in cells. Defaults to 1.
+---@field ySpan? integer Footprint height in cells. Defaults to 1.
+
+---@class SensorSpec
+---@field uid? string Stable instance ID, unique within the map.
+---@field trigger string Trigger name fired on entry.
+---@field apex? integer Supporting surface height in `TILE_Z` steps. Defaults to 0.
+---@field cells SensorCellRect[] Non-empty cell rectangles inside the map bounds.
+
+---@class MarkerSpec
+---@field uid? string Stable instance ID, unique within the map.
+---@field type "callout" Callout marker kind.
+---@field x number Ground-plane X in pixels.
+---@field y number Ground-plane Y in pixels.
+---@field apex? integer Supporting surface height in `TILE_Z` steps. Defaults to 0.
+---@field text string Callout text.
+---@field startRadius? number Radius in pixels where the callout begins to show.
+---@field exitRadius? number Radius in pixels where the callout fully exits.
+---@field wrapWidth? number Text wrap width in pixels.
+---@field permanent? boolean Whether the callout is dismissed permanently after its first activation.
+---@field trigger? string Optional trigger gate name.
 
 ---@class MapSpawns
 ---@field husks SpawnPointSpec[]
@@ -106,6 +149,9 @@ local serialize = require("src.engine.serialize")
 ---@field layers? {ground?: FlatTileSpec[], overhead?: FlatTileSpec[]} Optional flat height-0/overhead tile lists.
 ---@field stickers? StickerSpec[] Free-placed surface decals.
 ---@field spawns? MapSpawnsDef Authored entity/warp/barrier spawn records.
+---@field spawnPoints? SpawnMarkerSpec[] Named player spawn markers.
+---@field sensors? SensorSpec[] Authored trigger field sensors.
+---@field markers? MarkerSpec[] Authored callout markers.
 ---@field uidCounters? table<string, integer> Per-kind monotonic high-water marks for generated UIDs.
 
 ---@class PackedRect
@@ -130,12 +176,16 @@ local serialize = require("src.engine.serialize")
 ---@field layers {ground: FlatTileSpec[], overhead: FlatTileSpec[]}
 ---@field stickers StickerSpec[]
 ---@field spawns MapSpawns
+---@field spawnPoints SpawnMarkerSpec[] Named player spawn markers.
+---@field sensors SensorSpec[] Authored trigger field sensors.
+---@field markers MarkerSpec[] Authored callout markers.
 ---@field uidCounters table<string, integer> Per-kind monotonic high-water marks for generated UIDs.
 local MapData = {}
 MapData.__index = MapData
 
 local DEFAULT_TILE_SIZE = 16
-local UID_KINDS = { "husk", "soul", "sticker", "warp" }
+local UID_KINDS = { "husk", "soul", "sticker", "warp", "sensor", "marker" }
+local VALID_FACINGS = { up = true, down = true, left = true, right = true }
 
 ---@type (fun(kind: "husks"|"souls", id: string): table?)?
 local defaultPropsLookup = nil
@@ -171,35 +221,51 @@ local PREFERRED_KEY_ORDER = {
     layers = 11,
     stickers = 12,
     spawns = 13,
-    uidCounters = 14,
-    id = 15,
-    uid = 16,
-    sprite = 17,
-    type = 18,
-    variant = 19,
-    layer = 20,
-    tileset = 21,
-    tile = 22,
-    col = 23,
-    row = 24,
-    vx = 25,
-    vy = 26,
-    vxSpan = 27,
-    vySpan = 28,
-    x = 29,
-    y = 30,
-    xSpan = 31,
-    ySpan = 32,
-    z = 33,
-    zSpan = 34,
-    apex = 35,
-    props = 36,
-    ground = 37,
-    overhead = 38,
-    husks = 39,
-    souls = 40,
-    warps = 41,
-    barriers = 42,
+    spawnPoints = 14,
+    sensors = 15,
+    markers = 16,
+    uidCounters = 17,
+    id = 18,
+    uid = 19,
+    sprite = 20,
+    type = 21,
+    variant = 22,
+    layer = 23,
+    tileset = 24,
+    tile = 25,
+    col = 26,
+    row = 27,
+    vx = 28,
+    vy = 29,
+    vxSpan = 30,
+    vySpan = 31,
+    x = 32,
+    y = 33,
+    xSpan = 34,
+    ySpan = 35,
+    z = 36,
+    zSpan = 37,
+    apex = 38,
+    props = 39,
+    ground = 40,
+    overhead = 41,
+    husks = 42,
+    souls = 43,
+    warps = 44,
+    barriers = 45,
+    trigger = 46,
+    destMap = 47,
+    destSpawnId = 48,
+    destX = 49,
+    destY = 50,
+    destApex = 51,
+    facing = 52,
+    cells = 53,
+    text = 54,
+    startRadius = 55,
+    exitRadius = 56,
+    wrapWidth = 57,
+    permanent = 58,
 }
 
 ---Return whether two half-open height intervals `[b1, t1)` and `[b2, t2)` overlap.
@@ -248,6 +314,220 @@ local function copyProps(props, defaults)
     return out
 end
 
+---Return true when `value` is a non-negative integer.
+---@param value any
+---@return boolean
+local function isNonNegativeInteger(value)
+    return Util.isFiniteNumber(value) and value >= 0 and value == math.floor(value)
+end
+
+---Return true when `value` is a positive integer (`>= 1`).
+---@param value any
+---@return boolean
+local function isPositiveInteger(value)
+    return Util.isFiniteNumber(value) and value >= 1 and value == math.floor(value)
+end
+
+---Return true when `id` is a valid flat trigger identifier (matches `Triggers.validId`).
+---@param id any
+---@return boolean
+local function isValidTriggerId(id)
+    return type(id) == "string" and id:match("^[%w_%-%.]+$") ~= nil
+end
+
+---Return true when `expr` is a valid flat trigger condition (`"id"` or `"!id"`).
+---@param expr any
+---@return boolean
+local function isValidTriggerExpr(expr)
+    if type(expr) ~= "string" then
+        return false
+    end
+    local id = expr:sub(1, 1) == "!" and expr:sub(2) or expr
+    return isValidTriggerId(id)
+end
+
+---Return true when `(x, y)` lies inside this map's half-open pixel bounds.
+---@param x number
+---@param y number
+---@return boolean
+function MapData:inPixelBounds(x, y)
+    local mapW, mapH = self:getPixelDimensions()
+    return Util.isFiniteNumber(x) and Util.isFiniteNumber(y) and x >= 0 and x < mapW and y >= 0 and y < mapH
+end
+
+---Normalize and copy a single `SpawnMarkerSpec` record.
+---@param s SpawnMarkerSpec
+---@return SpawnMarkerSpec
+local function copySpawnMarkerRecord(s)
+    return {
+        id = s.id,
+        x = s.x,
+        y = s.y,
+        apex = s.apex or 0,
+        facing = s.facing,
+    }
+end
+
+---Validate a `SpawnMarkerSpec` against map bounds and optional existing ids.
+---@param map MapData
+---@param spec SpawnMarkerSpec
+---@param seenIds? table<string, boolean>
+---@param context string
+---@return nil
+local function validateSpawnMarker(map, spec, seenIds, context)
+    assert(type(spec) == "table", context .. " must be a table")
+    assert(
+        type(spec.id) == "string" and spec.id ~= "" and spec.id:match("^[%w_%-]+$") ~= nil,
+        context .. " id must be a non-empty [A-Za-z0-9_-] string"
+    )
+    assert(not (seenIds and seenIds[spec.id]), string.format("Duplicate spawn point id '%s'", spec.id))
+    if seenIds then
+        seenIds[spec.id] = true
+    end
+    assert(map:inPixelBounds(spec.x, spec.y), string.format("%s '%s' is outside map pixel bounds", context, spec.id))
+    if spec.apex ~= nil then
+        assert(
+            isNonNegativeInteger(spec.apex),
+            string.format("%s '%s' apex must be a non-negative integer", context, spec.id)
+        )
+    end
+    if spec.facing ~= nil then
+        assert(
+            VALID_FACINGS[spec.facing] == true,
+            string.format("%s '%s' has invalid facing '%s'", context, spec.id, tostring(spec.facing))
+        )
+    end
+end
+
+---Copy a single `SensorCellRect` record.
+---@param cell SensorCellRect
+---@return SensorCellRect
+local function copySensorCell(cell)
+    return {
+        x = cell.x,
+        y = cell.y,
+        xSpan = cell.xSpan,
+        ySpan = cell.ySpan,
+    }
+end
+
+---Normalize and copy a single `SensorSpec` record.
+---@param s SensorSpec
+---@return SensorSpec
+local function copySensorRecord(s)
+    local cells = {}
+    for i = 1, #s.cells do
+        cells[i] = copySensorCell(s.cells[i])
+    end
+    return {
+        uid = s.uid,
+        trigger = s.trigger,
+        apex = s.apex,
+        cells = cells,
+    }
+end
+
+---Validate a `SensorSpec` trigger and in-bounds cell rectangles.
+---@param map MapData
+---@param spec SensorSpec
+---@param context string
+---@return nil
+local function validateSensor(map, spec, context)
+    assert(type(spec) == "table", context .. " must be a table")
+    assert(isValidTriggerId(spec.trigger), context .. " trigger must be a valid trigger id")
+    if spec.apex ~= nil then
+        assert(isNonNegativeInteger(spec.apex), context .. " apex must be a non-negative integer")
+    end
+    assert(type(spec.cells) == "table" and #spec.cells > 0, context .. " cells must be a non-empty array")
+    for i = 1, #spec.cells do
+        local cell = spec.cells[i]
+        local cellCtx = string.format("%s cell#%d", context, i)
+        assert(type(cell) == "table", cellCtx .. " must be a table")
+        assert(isPositiveInteger(cell.x), cellCtx .. " x must be a positive integer")
+        assert(isPositiveInteger(cell.y), cellCtx .. " y must be a positive integer")
+        local xSpan = cell.xSpan == nil and 1 or cell.xSpan
+        local ySpan = cell.ySpan == nil and 1 or cell.ySpan
+        assert(isPositiveInteger(xSpan), cellCtx .. " xSpan must be a positive integer")
+        assert(isPositiveInteger(ySpan), cellCtx .. " ySpan must be a positive integer")
+        assert(
+            map:inBounds(cell.x, cell.y) and map:inBounds(cell.x + xSpan - 1, cell.y + ySpan - 1),
+            cellCtx .. " is outside map bounds"
+        )
+    end
+end
+
+---Normalize and copy a single `MarkerSpec` record.
+---@param s MarkerSpec
+---@return MarkerSpec
+local function copyMarkerRecord(s)
+    return {
+        uid = s.uid,
+        type = s.type,
+        x = s.x,
+        y = s.y,
+        apex = s.apex,
+        text = s.text,
+        startRadius = s.startRadius,
+        exitRadius = s.exitRadius,
+        wrapWidth = s.wrapWidth,
+        permanent = s.permanent,
+        trigger = s.trigger,
+    }
+end
+
+local DEFAULT_CALLOUT_START_RADIUS = 32
+local MIN_CALLOUT_HYSTERESIS = 4
+
+---Validate a `MarkerSpec` radii, apex, and optional trigger gate.
+---@param spec MarkerSpec
+---@param context string
+---@return nil
+local function validateMarker(spec, context)
+    assert(type(spec) == "table", context .. " must be a table")
+    assert(spec.type == "callout", context .. " type must be 'callout'")
+    assert(Util.isFiniteNumber(spec.x) and Util.isFiniteNumber(spec.y), context .. " requires finite numeric x and y")
+    if spec.apex ~= nil then
+        assert(isNonNegativeInteger(spec.apex), context .. " apex must be a non-negative integer")
+    end
+    assert(type(spec.text) == "string" and spec.text ~= "", context .. " text must be a non-empty string")
+    local startRadius = spec.startRadius == nil and DEFAULT_CALLOUT_START_RADIUS or spec.startRadius
+    if spec.startRadius ~= nil then
+        assert(
+            Util.isFiniteNumber(startRadius) and startRadius >= 0,
+            context .. " startRadius must be a non-negative number"
+        )
+    end
+    if spec.exitRadius ~= nil then
+        assert(
+            Util.isFiniteNumber(spec.exitRadius) and spec.exitRadius >= 0,
+            context .. " exitRadius must be a non-negative number"
+        )
+        assert(
+            spec.exitRadius >= startRadius + MIN_CALLOUT_HYSTERESIS,
+            context .. " exitRadius must be >= startRadius + " .. MIN_CALLOUT_HYSTERESIS
+        )
+    end
+    if spec.wrapWidth ~= nil then
+        assert(Util.isFiniteNumber(spec.wrapWidth) and spec.wrapWidth > 0, context .. " wrapWidth must be positive")
+    end
+    if spec.permanent ~= nil then
+        assert(type(spec.permanent) == "boolean", context .. " permanent must be a boolean")
+    end
+    if spec.trigger ~= nil then
+        assert(isValidTriggerExpr(spec.trigger), context .. " trigger must be a valid trigger condition")
+    end
+end
+
+---Validate an optional trigger condition on a spawn, sticker, or warp record.
+---@param record table
+---@param context string
+---@return nil
+local function validateOptionalTrigger(record, context)
+    if record.trigger ~= nil then
+        assert(isValidTriggerExpr(record.trigger), context .. " trigger must be a valid trigger condition")
+    end
+end
+
 ---Normalize and copy a single `StickerSpec` record.
 ---@param s StickerSpec
 ---@return StickerSpec
@@ -259,6 +539,7 @@ local function copyStickerRecord(s)
         y = s.y,
         apex = s.apex or 0,
         props = copyProps(s.props),
+        trigger = s.trigger,
     }
 end
 
@@ -371,6 +652,18 @@ function MapData:getCell(col, row)
         return nil
     end
     return self.matrix[row][col]
+end
+
+---Look up a named spawn marker by id, or return nil when absent.
+---@param spawnId string
+---@return SpawnMarkerSpec?
+function MapData:getSpawnPoint(spawnId)
+    for i = 1, #self.spawnPoints do
+        if self.spawnPoints[i].id == spawnId then
+            return self.spawnPoints[i]
+        end
+    end
+    return nil
 end
 
 ---Insert a single block layer interval into cell `(col, row)`, asserting bounds and non-overlap.
@@ -604,6 +897,15 @@ function MapData:toTable()
     if next(self.properties) ~= nil then
         out.properties = Util.deepCopy(self.properties)
     end
+    if #self.spawnPoints > 0 then
+        out.spawnPoints = copyRecordList(self.spawnPoints, copySpawnMarkerRecord)
+    end
+    if #self.sensors > 0 then
+        out.sensors = copyRecordList(self.sensors, copySensorRecord)
+    end
+    if #self.markers > 0 then
+        out.markers = copyRecordList(self.markers, copyMarkerRecord)
+    end
     if next(self.uidCounters) ~= nil then
         out.uidCounters = Util.shallowCopy(self.uidCounters)
     end
@@ -648,7 +950,14 @@ end
 local function highestExistingUid(self, kind)
     local prefix = self.name .. "_" .. kind .. "_"
     local highest = 0
-    for _, list in ipairs({ self.stickers, self.spawns.husks, self.spawns.souls, self.spawns.warps }) do
+    for _, list in ipairs({
+        self.stickers,
+        self.spawns.husks,
+        self.spawns.souls,
+        self.spawns.warps,
+        self.sensors,
+        self.markers,
+    }) do
         for _, record in ipairs(list) do
             local uid = record.uid
             if uid and uid:sub(1, #prefix) == prefix then
@@ -686,7 +995,7 @@ end
 
 ---Return a monotonically increasing `<map>_<kind>_<counter>` instance ID.
 ---Advances `self.uidCounters[kind]` so deleted high-water IDs are never reused.
----@param kind "husk"|"soul"|"sticker"|"warp"
+---@param kind "husk"|"soul"|"sticker"|"warp"|"sensor"|"marker"
 ---@return string
 function MapData:nextUid(kind)
     local nextId = math.max(self.uidCounters[kind] or 0, highestExistingUid(self, kind)) + 1
@@ -697,15 +1006,18 @@ end
 ---Return `record` with a `uid`, falling back to a deterministic `<map>.<id|sprite>.<x>.<y>` on a copy,
 ---with `.<apex>` appended for raised records so vertically stacked ones stay distinct.
 ---The fallback is never written back, so it changes if the record is moved.
----@generic T : SpawnPointSpec|WarpSpawnSpec|StickerSpec
+---@generic T : SpawnPointSpec|WarpSpawnSpec|StickerSpec|MarkerSpec
 ---@param record T
 ---@return T
 function MapData:withUid(record)
-    if record.uid then
+    if record.uid and record.uid ~= "" then
         return record
     end
     local copy = Util.shallowCopy(record)
-    copy.uid = table.concat({ self.name, record.id or record.sprite, record.x, record.y }, ".")
+    copy.uid = table.concat(
+        { self.name, record.id or record.sprite or record.destMap or record.type or "item", record.x, record.y },
+        "."
+    )
     local apex = record.apex or 0
     if apex ~= 0 then
         copy.uid = copy.uid .. "." .. apex
@@ -717,9 +1029,39 @@ end
 ---@param spec StickerSpec
 ---@return nil
 function MapData:addSticker(spec)
+    validateOptionalTrigger(spec, "Sticker")
     local record = copyStickerRecord(spec)
     record.uid = record.uid or self:nextUid("sticker")
     self.stickers[#self.stickers + 1] = record
+end
+
+---Append a named spawn marker to `self.spawnPoints` after validating its id and bounds.
+---@param spec SpawnMarkerSpec
+---@return nil
+function MapData:addSpawnPoint(spec)
+    validateSpawnMarker(self, spec, nil, "Spawn point")
+    assert(not self:getSpawnPoint(spec.id), string.format("Duplicate spawn point id '%s'", spec.id))
+    self.spawnPoints[#self.spawnPoints + 1] = copySpawnMarkerRecord(spec)
+end
+
+---Append an authored sensor to `self.sensors`, generating a `uid` when omitted.
+---@param spec SensorSpec
+---@return nil
+function MapData:addSensor(spec)
+    validateSensor(self, spec, "Sensor")
+    local record = copySensorRecord(spec)
+    record.uid = record.uid or self:nextUid("sensor")
+    self.sensors[#self.sensors + 1] = record
+end
+
+---Append an authored marker to `self.markers`, generating a `uid` when omitted.
+---@param spec MarkerSpec
+---@return nil
+function MapData:addMarker(spec)
+    validateMarker(spec, "Marker")
+    local record = copyMarkerRecord(spec)
+    record.uid = record.uid or self:nextUid("marker")
+    self.markers[#self.markers + 1] = record
 end
 
 local function removeNearest(list, x, y, apex, radius)
@@ -752,11 +1094,22 @@ function MapData:removeStickerNear(x, y, apex, radius)
     return removeNearest(self.stickers, x, y, apex, radius)
 end
 
+---Remove the closest named spawn marker at `apex` within `radius` pixels of `(x, y)`.
+---@param x number
+---@param y number
+---@param apex integer
+---@param radius number
+---@return boolean removed
+function MapData:removeSpawnPointNear(x, y, apex, radius)
+    return removeNearest(self.spawnPoints, x, y, apex, radius)
+end
+
 ---Append an authored spawn record (`"husks"` or `"souls"`) to `self.spawns`, generating a `uid` when omitted.
 ---@param kind "husks"|"souls"
 ---@param spec SpawnPointSpec
 ---@return nil
 function MapData:addSpawn(kind, spec)
+    validateOptionalTrigger(spec, "Spawn " .. kind)
     local list = self.spawns[kind]
     list[#list + 1] = {
         id = spec.id,
@@ -765,6 +1118,7 @@ function MapData:addSpawn(kind, spec)
         y = spec.y,
         apex = spec.apex or 0,
         props = copyProps(spec.props, getDefaultProps(kind, spec.id)),
+        trigger = spec.trigger,
     }
 end
 
@@ -907,7 +1261,32 @@ function MapData.new(def, name)
         end
     end
     self.stickers = copyRecordList(def.stickers, copyStickerRecord)
+    for i, sticker in ipairs(self.stickers) do
+        validateOptionalTrigger(sticker, string.format("Sticker #%d", i))
+    end
     self.spawns = copySpawnsSection(def.spawns)
+    for _, kind in ipairs({ "husks", "souls", "warps" }) do
+        for i, record in ipairs(self.spawns[kind]) do
+            validateOptionalTrigger(record, string.format("Spawn %s #%d", kind, i))
+        end
+    end
+    self.spawnPoints = {}
+    local seenSpawnIds = {}
+    for i, spec in ipairs(def.spawnPoints or {}) do
+        local context = string.format("Spawn point #%d", i)
+        validateSpawnMarker(self, spec, seenSpawnIds, context)
+        self.spawnPoints[i] = copySpawnMarkerRecord(spec)
+    end
+    self.sensors = {}
+    for i, spec in ipairs(def.sensors or {}) do
+        validateSensor(self, spec, string.format("Sensor #%d", i))
+        self.sensors[i] = copySensorRecord(spec)
+    end
+    self.markers = {}
+    for i, spec in ipairs(def.markers or {}) do
+        validateMarker(spec, string.format("Marker #%d", i))
+        self.markers[i] = copyMarkerRecord(spec)
+    end
     self.uidCounters = initUidCounters(self, def.uidCounters)
 
     return self

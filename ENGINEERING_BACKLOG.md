@@ -75,12 +75,12 @@ A living checklist of engine, application, and authoring-tool work to complete b
 
 *The primitives that let you build adventures, puzzles, and stories purely in data and the editor.*
 
-### [ ] 3.1 Trigger, Spatial Sensor & Conditional-Spawn System
+### [x] 3.1 Trigger, Spatial Sensor & Conditional-Spawn System
 - **What it is:** No generic way to connect world events (e.g., flip a lever or step into a room → raise a bridge, open a gate, spawn an ambush, reveal a hidden path, or show a one-time callout).
 - **Why it matters:** Without triggers and sensors, every puzzle or scripted encounter requires custom one-off Lua code instead of declarative map wiring.
 - **Initial approach:** Store persistent trigger booleans in `Save` (`triggers[uid]`), add a `MapData.sensors` / `MapData.markers` layer (elevation-aware trigger rectangles with `uid`, `trigger`, `once`, plus proximity `callout` markers with `startRadius`/`exitRadius` hysteresis), and support `requireTrigger` (and optional inverted `!trigger`) on spawned husks, souls, stickers, and bridges. Broadcast `Events.REALM_TRIGGER_CHANGED` via `Herald` so listening entities react immediately and trigger `NavGraph:invalidate()` when solidity changes.
 
-### [ ] 3.2 Composable Prop Behaviors (on `Husk`)
+### [x] 3.2 Composable Prop Behaviors (on `Husk`)
 - **What it is:** `Husk` currently supports only a single `onInteract` callback ([props.lua](src/vessel/husk/scantlings/props.lua) already has a `TODO` on `littleChest` for reusable `behaviors/`). There are no destructibles, loot drops, collectibles, switches/levers, traps, checkpoints, or managed fire effects.
 - **Why it matters:** Composable behaviors let you assemble chests, pots, barrels, switches, campfires, spikes, cuttable grass, and shrines purely through scantling declarations and per-instance map `props`.
 - **Initial approach:** Add a `src/vessel/husk/behaviors/` folder and allow `HuskScantlingSpec.behaviors = { ... }` to attach small, orthogonal behavior tables (`onInit`, `onUpdate`, `onInteract`, `onHurt`, `onDestroy`) to any `Husk`. Start with the high-leverage set:
@@ -93,7 +93,7 @@ A living checklist of engine, application, and authoring-tool work to complete b
   - `cuttable` (optional foliage slicing on melee overlap)
   - `carry` (optional pick-up/carry/drop if puzzle props need it)
 
-### [ ] 3.3 Single-Target Interaction Prompt, Dialogue & Cutscene Runtime
+### [x] 3.3 Single-Target Interaction Prompt, Dialogue & Cutscene Runtime
 - **What it is:** `Player:interact()` currently invokes `interact()` on *every* overlapping interactable in a forward circle with zero on-screen affordance (two adjacent chests both open on one press). There is no reusable dialogue box/bubble or cutscene sequencer (only bespoke Hanok modal panels and a registered `"dialogue"` font).
 - **Why it matters:** You need a clean, safe way to talk to NPCs, read signs, inspect objects, and run simple story beats (camera pan to an opening door, NPC walk-up, short conversations) purely from data.
 - **Initial approach:**
@@ -101,12 +101,12 @@ A living checklist of engine, application, and authoring-tool work to complete b
   - **Dialogue:** Push a lightweight `DialogueState` (or overlay controller) with paginated typewriter text, speaker name/portrait support, advance/skip on confirm, and safe gameplay pause/invulnerability during dialogue (plus a brief post-close grace window so nearby enemies can't cheap-shot the player on frame 1 after closing).
   - **Cutscene:** Build a small step-based `Cutscene` runner supporting `lockPlayer`, `moveActor`, `dialogue`, `panCamera` (with `delay`/`hold`/target/rollback-safe `onCancel`), `setTrigger`, and clean camera-smoother restoration on exit or abort.
 
-### [ ] 3.4 Gameplay Terrain Fields (Water, Fluids, Hazards) & Surface Physics
+### [x] 3.4 Gameplay Terrain Fields (Water, Fluids, Hazards) & Surface Physics
 - **What it is:** Dual-grid terrain (`src/tilemap/terrain.lua`) currently paints visual tiles only (`dirt`, `dirtDark`, `sand`). There is no spatial-hashed gameplay field layer for water/wading/deep liquids, ice, mud, or floor hazards (also tracked in `TODO.md`).
 - **Why it matters:** Bridges, rivers, ponds, shrines, and environmental hazards are core to top-down adventure level design—and Moonshire's mask-driven field generation guarantees visual shorelines and collision/wading fields never drift out of sync.
 - **Initial approach:** Derive spatial-hashed field shapes directly from the dual-grid 4-bit corner masks in `MapCompiler` (e.g. `water`, `deepWater`, `ice`, `hazard`). Implement Moonshire's `coversTerrain` rule in `MapQuery`: if a higher bridge/platform covers `(x, y)` below the actor's elevation, suppress lower fluid/hazard fields underneath. Add simple surface movement profiles (`ground`, `air`, `water`, `ice`) on `Soul`/`Vessel` plus deep-water immersion depth (shrinking collider `zHeight` and clipping drawn feet via shader).
 
-### [ ] 3.5 Multi-Map World Graph & Named Spawn Markers
+### [x] 3.5 Multi-Map World Graph & Named Spawn Markers
 - **What it is:** Map links live in a 2-entry table in [mapTransitions.lua](src/realm/mapTransitions.lua) using raw pixel destinations. There is no named spawn-point system, visited-map tracker, or world-connection manifest.
 - **Why it matters:** Raw pixel coordinates break whenever you shift a doorway by two tiles in the editor, and world progression/maps need to know which rooms exist and have been visited.
 - **Initial approach:** Add named `spawnPoints` (`{ id = "from_tent", x, y, apex, facing }`) inside each map's `MapData`, let warps target `(destMap, destSpawnId)` with validation at load time, and track `visitedMaps` in `Save`. Keep Hanok's bespoke star-map/berth system as-is and let it reference the same map metadata where helpful.

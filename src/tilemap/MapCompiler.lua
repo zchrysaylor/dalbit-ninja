@@ -5,6 +5,7 @@
 
 local mapGeometry = require("src.tilemap.mapGeometry")
 local mapTileBuilder = require("src.tilemap.mapTileBuilder")
+local terrainFields = require("src.tilemap.terrainFields")
 local terrainTiles = require("src.tilemap.terrainTiles")
 
 ---@class CompiledMap : CompiledGeometry
@@ -18,6 +19,7 @@ local terrainTiles = require("src.tilemap.terrainTiles")
 ---@field flatGroundStickers CompiledTileRecord[]
 ---@field elevatedTerrain CompiledTileRecord[]
 ---@field elevatedStickers CompiledTileRecord[]
+---@field terrainFields TerrainFieldStore Compiled spatial hash of gameplay terrain fields.
 
 ---@class mapCompiler
 local mapCompiler = {}
@@ -26,23 +28,27 @@ local mapCompiler = {}
 ---@param map MapData
 ---@param compiled CompiledMap
 ---@param tool "terrain"|"sticker"
+---@param opts? { allowSticker?: fun(spec: StickerSpec): boolean }
 ---@return nil
-function mapCompiler.refreshOverlay(map, compiled, tool)
+function mapCompiler.refreshOverlay(map, compiled, tool, opts)
     if tool == "terrain" then
         terrainTiles.build(map, compiled)
+        terrainFields.build(map, compiled)
     else
-        mapTileBuilder.buildStickers(map, compiled)
+        mapTileBuilder.buildStickers(map, compiled, opts and opts.allowSticker)
     end
 end
 
 ---Build a fresh map. Paint and decals can later be refreshed independently.
 ---@param mapData MapData
+---@param opts? { allowSticker?: fun(spec: StickerSpec): boolean }
 ---@return CompiledMap
-function mapCompiler.compile(mapData)
+function mapCompiler.compile(mapData, opts)
     local compiled = mapGeometry.compile(mapData) --[[@as CompiledMap]]
     mapTileBuilder.build(mapData, compiled)
     terrainTiles.build(mapData, compiled)
-    mapTileBuilder.buildStickers(mapData, compiled)
+    terrainFields.build(mapData, compiled)
+    mapTileBuilder.buildStickers(mapData, compiled, opts and opts.allowSticker)
     return compiled
 end
 

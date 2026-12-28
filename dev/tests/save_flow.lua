@@ -232,9 +232,47 @@ return function(t)
         t.eq(realm.mapData.name, "map-start", "ignores the checkpoint")
         t.eq(realm.hanok.flight.berth, 1)
         realm:loadMap("map-isle")
+        Herald.decree(Events.REALM_CHECKPOINT_REACHED)
         t.eq(Save.data, data)
-        t.eq(Save.dirty, false)
-        t.eq(Storage.files[SLOT], before)
+        t.eq(Save.getState("visited", "map-isle"), nil, "plain PlayState does not record visited maps")
+        t.eq(Save.dirty, false, "plain PlayState leaves active save clean")
+        t.eq(Storage.files[SLOT], before, "no checkpoint is committed to disk")
+    end)
+
+    isolated("save-backed play records visited outdoor maps and commits on checkpoint events", function()
+        local realm = continue()
+        t.eq(Save.getState("visited", "map-start"), true, "initial map recorded in visited")
+        t.eq(stored().states.visited["map-start"], true, "initial visited map persisted in first commit")
+
+        realm:loadMap("map-shrine", 100, 160)
+        t.eq(Save.getState("visited", "map-shrine"), true, "entered outdoor map recorded in visited")
+
+        local interiorMap = interior.build(0)
+        realm:enterMap(interiorMap)
+        t.eq(Save.getState("visited", interiorMap.name), nil, "Hanok interior excluded from visited")
+
+        realm:loadMap("map-shrine", 110, 150)
+        realm.player:setPosition(140, 175)
+        realm.player:syncPosition()
+        Herald.decree(Events.REALM_CHECKPOINT_REACHED)
+        t.near(stored().checkpoint.x, 140, 0.01, "checkpoint event commits updated player position")
+        t.near(stored().checkpoint.y, 175, 0.01)
+
+        local other = Realm.new()
+        t.defer(function()
+            other:destroy()
+        end)
+        local foreignShrine = HuskSpawner.spawn(
+            { physics = other.physics, behaviorCtx = other:getHuskBehaviorContext() },
+            { id = "pointShrine", uid = "foreign_shrine", x = 32, y = 32 }
+        )
+        realm.player:setPosition(155, 180)
+        realm.player:syncPosition()
+        Herald.decree(Events.REALM_CHECKPOINT_REACHED, foreignShrine)
+        t.near(stored().checkpoint.x, 140, 0.01, "foreign realm checkpoint does not commit played save")
+        if foreignShrine then
+            foreignShrine:destroy()
+        end
     end)
 
     isolated("confirming never overwrites a corrupt or newer save", function()

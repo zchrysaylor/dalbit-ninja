@@ -48,6 +48,8 @@ Combat = require("src.combat.Combat")
 Melee = require("src.combat.melee")
 WeaponRegistry = require("src.combat.weaponRegistry") -- weapon data reads Damage.TYPES; must be loaded after
 
+SurfaceProfile = require("src.vessel.surfaceProfile")
+
 -- vessel state requires: before vessel classes, which read STATE_NAME for INITIAL_STATE at load time
 PlayerIdleState = require("src.vessel.soul.player.states.PlayerIdleState")
 PlayerWalkState = require("src.vessel.soul.player.states.PlayerWalkState")
@@ -81,9 +83,18 @@ TileAtlas = require("src.tilemap.TileAtlas")
 MapCompiler = require("src.tilemap.MapCompiler")
 TileRenderer = require("src.tilemap.render.TileRenderer")
 
+MapTransitions = require("src.realm.mapTransitions")
+Triggers = require("src.realm.triggers")
+SensorSystem = require("src.realm.SensorSystem")
+CalloutSystem = require("src.realm.CalloutSystem")
+WorldGraph = require("src.realm.worldGraph")
+
+InteractionResolver = require("src.story.InteractionResolver")
+Dialogue = require("src.story.Dialogue")
+Cutscene = require("src.story.Cutscene")
+
 NavGraph = require("src.realm.NavGraph")
 Realm = require("src.realm.Realm")
-MapTransitions = require("src.realm.mapTransitions")
 WallSpawner = require("src.realm.spawners.WallSpawner")
 WarpSpawner = require("src.realm.spawners.WarpSpawner")
 SoulSpawner = require("src.realm.spawners.SoulSpawner")
@@ -98,6 +109,7 @@ MenuState = require("src.state.game.MenuState")
 UnsavedMapState = require("src.state.game.UnsavedMapState")
 EditorState = require("src.state.game.EditorState")
 HanokState = require("src.state.game.HanokState")
+DialogueState = require("src.state.game.DialogueState")
 
 ---@type table<string, love.Image> Global image table.
 GArt = {

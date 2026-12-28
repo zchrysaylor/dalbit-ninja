@@ -20,6 +20,7 @@ local damage = {}
 ---@type table<string, string>
 damage.TYPES = {
     PHYSICAL = "physical",
+    MELEE = "melee",
     ENVIRONMENT = "environment",
 }
 

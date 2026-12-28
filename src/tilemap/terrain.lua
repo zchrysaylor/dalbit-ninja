@@ -9,9 +9,38 @@ local terrain = {}
 
 terrain.LAYERS = { "floor", "grit", "turf", "accent" }
 
+terrain.VERTEX_STAMPS = {
+    { -1, -1, 1 }, -- SE
+    { 0, -1, 2 }, -- SW
+    { 0, 0, 4 }, -- NW
+    { -1, 0, 8 }, -- NE
+}
+
 local layerOrder = {}
 for i, layer in ipairs(terrain.LAYERS) do
     layerOrder[layer] = i
+end
+
+---Derive per-cell dual-grid corner masks (`1=SE, 2=SW, 4=NW, 8=NE`) from a sparse vertex lookup.
+---Shared by visual terrain tiles and gameplay terrain fields so the two never drift out of sync.
+---@param map MapData
+---@param vertices table<integer, table<integer, boolean>> Sparse `[vy][vx] = true` painted vertices.
+---@return table<integer, table<integer, integer>> masks `masks[row][col] = mask`.
+function terrain.cornerMasks(map, vertices)
+    local masks = {}
+    for y, row in pairs(vertices) do
+        for x in pairs(row) do
+            for _, stamp in ipairs(terrain.VERTEX_STAMPS) do
+                local col = x + stamp[1]
+                local rowIdx = y + stamp[2]
+                if map:inBounds(col, rowIdx) then
+                    masks[rowIdx] = masks[rowIdx] or {}
+                    masks[rowIdx][col] = (masks[rowIdx][col] or 0) + stamp[3]
+                end
+            end
+        end
+    end
+    return masks
 end
 
 ---Return the terrain material at vertex `(x, y, z)` on `layer`, or nil if unpainted.

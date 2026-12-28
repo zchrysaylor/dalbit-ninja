@@ -22,6 +22,7 @@ local Vessel = require("src.vessel.Vessel")
 ---@field previousY number Previous frame Y position.
 ---@field isAnimating boolean Whether animation is playing.
 ---@field flashTimer number Seconds left drawing the sprite solid white after a hit.
+---@field surfaceTracker SurfaceTracker Per-Soul terrain surface and immersion tracker.
 ---@field interact? fun(self: Soul, interactor?: Vessel) Optional interaction handler.
 local Soul = {}
 Soul.__index = Soul
@@ -101,6 +102,13 @@ function Soul:refreshAnimation()
     end
 end
 
+---Return this Soul's movement speed scaled by its active surface profile (preserving takeoff
+---water penalties while airborne so hopping cannot bypass wading speed).
+---@return number
+function Soul:getEffectiveSpeed()
+    return self.speed * self.surfaceTracker:getSpeedScale()
+end
+
 ---Return whether this Soul is currently able to receive damage.
 ---@return boolean
 function Soul:canTakeDamage()
@@ -128,18 +136,10 @@ function Soul:update(dt)
     Vessel.update(self, dt)
 end
 
----Draw this Soul, through the whiteout shader while flashing.
+---Draw this Soul, delegating the hit-flash whiteout to `Vessel:drawSprite` so immersed sprites clip cleanly.
 ---@return nil
 function Soul:draw()
-    if self.flashTimer <= 0 then
-        Vessel.draw(self)
-        return
-    end
-
-    Util.safeDraw(function()
-        love.graphics.setShader(GShaders.whiteout)
-        Vessel.draw(self)
-    end)
+    self:drawSprite(self.flashTimer > 0)
 end
 
 ---Push this Soul along the hit's travel direction, or directly away from its source point when it has none.
@@ -224,6 +224,7 @@ function Soul:init(def)
     self.animations = {}
     self.isAnimating = false
     self.flashTimer = 0
+    self.surfaceTracker = SurfaceProfile.newTracker()
 end
 
 return Soul

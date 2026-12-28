@@ -428,5 +428,8 @@ return {
             { x = 144, y = 40, width = 128, height = 16 },
         },
     },
+    spawnPoints = {
+        { id = "from_tent", x = 88, y = 82, apex = 0, facing = "down" },
+    },
     uidCounters = { husk = 10, soul = 2, warp = 1 },
 }

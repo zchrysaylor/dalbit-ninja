@@ -9,6 +9,7 @@
 ---@field physics? physics Physics instance used to create Soul colliders (omitted when `inert = true`).
 ---@field player? Player Player target available to hostile Soul scantlings.
 ---@field navGraph? NavGraph Height-aware navigation graph for NPC pathfinding.
+---@field openDialogue? fun(opts: { pages: any, speaker?: string, portrait?: string }): nil Optional dialogue opener used by prop-dialogue NPCs.
 ---@field inert? boolean When true, spawns a physics-free preview Soul with no AI or sensors.
 
 ---Preset pattern for a Soul spawned from a map object (Early Modern English "scantling": a pattern or sample).
@@ -66,6 +67,7 @@
 ---@field colliderTags? ColliderTag[] Extra Box2D collider tags (e.g. `{"pushable"}`). `"soul"` is always merged in,
 ---  `"interactable"` for interactive scantlings, and `"passThrough"` unless `"pushable"` is present.
 ---@field onInteract? fun(npc: Npc, interactor?: Vessel): nil Optional interaction callback attached as `npc.interact`.
+---@field interactPrompt? string Optional interaction prompt label (defaults to `"Talk"` when interactive).
 ---@field shadow? SoulShadowSpec Optional ground shadow specification.
 
 local soulFactory = {}
@@ -74,7 +76,9 @@ local soulFactory = {}
 ---@param spec SoulScantlingSpec
 ---@return SoulScantling
 function soulFactory.define(spec)
-    local metaTags = Tag.merge({ "npc" }, spec.tags, spec.onInteract and { "interactive" } or nil)
+    local hasDefaultDialogue = spec.props ~= nil and spec.props.dialogue ~= nil
+    local interactive = spec.onInteract ~= nil or hasDefaultDialogue
+    local metaTags = Tag.merge({ "npc" }, spec.tags, interactive and { "interactive" } or nil)
     for i = 1, #metaTags do
         Physics.assertMetadataTag(metaTags[i])
     end
@@ -134,9 +138,21 @@ function soulFactory.define(spec)
                 ai.homeY = spawnY
             end
 
+            local mergedProps = (spec.props or obj.props) and Util.deepCopy(Util.merge(spec.props, obj.props)) or nil
+            local hasInstanceDialogue = not ctx.inert
+                and mergedProps ~= nil
+                and mergedProps.dialogue ~= nil
+                and mergedProps.dialogue ~= false
+            local spawnTags = metaTags
+            local spawnColliderTags = colliderTags
+            if hasInstanceDialogue and not Tag.has(metaTags, "interactive") then
+                spawnTags = Tag.merge(metaTags, { "interactive" })
+                spawnColliderTags = Tag.merge(colliderTags, { "interactable" })
+            end
+
             local npc = Npc.new({
                 uid = obj.uid,
-                instanceProps = (spec.props or obj.props) and Util.deepCopy(Util.merge(spec.props, obj.props)) or nil,
+                instanceProps = mergedProps,
                 x = obj.x,
                 y = spawnY,
                 width = width,
@@ -163,15 +179,32 @@ function soulFactory.define(spec)
                 hurtbox = hurtbox,
                 hitbox = hitbox,
                 shadow = shadow,
-                tags = metaTags,
-                colliderTags = colliderTags,
+                tags = spawnTags,
+                colliderTags = spawnColliderTags,
             })
 
             if ai and ai.type == "chase" and ctx.player then
                 npc:setChaseTarget(ctx.player)
             end
 
-            if spec.onInteract and not ctx.inert then
+            if not ctx.inert and Tag.has(spawnTags, "interactive") then
+                local instanceProps = npc.instanceProps or {}
+                npc.interactPrompt = instanceProps.interactPrompt or spec.interactPrompt or "Talk"
+            end
+
+            if hasInstanceDialogue then
+                npc.interact = function(_, interactor)
+                    if spec.onInteract then
+                        spec.onInteract(npc, interactor)
+                    elseif interactor and interactor.getPosition then
+                        npc:facePosition(interactor:getPosition())
+                    end
+                    if ctx.openDialogue then
+                        local props = npc.instanceProps or {}
+                        ctx.openDialogue({ pages = props.dialogue, speaker = props.speaker, portrait = props.portrait })
+                    end
+                end
+            elseif spec.onInteract and not ctx.inert then
                 npc.interact = spec.onInteract
             end
 

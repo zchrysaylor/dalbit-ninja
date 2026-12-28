@@ -29,6 +29,11 @@ local SUITES = {
     "input",
     "timers",
     "save_flow",
+    "triggers",
+    "husk_behaviors",
+    "story",
+    "terrain_fields",
+    "world_graph",
 }
 
 local function formatVal(v)

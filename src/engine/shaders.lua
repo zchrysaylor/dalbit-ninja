@@ -3,6 +3,7 @@
 ---@field whiteout love.Shader Paints every visible pixel solid white, keeping sprite alpha.
 ---@field surfaceMaskEncode love.Shader Writes encoded `(heightPx, clusterId)` RGBA8 bytes for opaque tile pixels.
 ---@field shadowMask love.Shader Clips dynamic shadows to pixels matching the shadow's supporting surface in the mask.
+---@field immersion love.Shader Clips sprites below a screen-space waterline, tints a crest band, and supports whiteout.
 local shaders = {}
 
 ---Multiplying by color.a keeps setColor alpha (e.g. the player's i-frame flicker) working.
@@ -83,6 +84,31 @@ shaders.shadowMask = love.graphics.newShader([[
         }
 
         return texel;
+    }
+]])
+
+---Discards sprite fragments below framebuffer-pixel `uClipY` (`transformPoint * dpiScale`), tints the
+---`uCrestHeight`-tall band immediately above the waterline with `uCrestColor` (alpha = blend amount),
+---and paints solid white when `uWhiteout > 0.5` so hit flashes still read cleanly while immersed.
+shaders.immersion = love.graphics.newShader([[
+    extern number uClipY;
+    extern number uCrestHeight;
+    extern vec4 uCrestColor;
+    extern number uWhiteout;
+
+    vec4 effect(vec4 color, Image tex, vec2 textureCoords, vec2 screenCoords) {
+        vec4 texel = Texel(tex, textureCoords);
+        if (texel.a <= 0.0 || screenCoords.y > uClipY) {
+            discard;
+        }
+        if (uWhiteout > 0.5) {
+            return vec4(1.0, 1.0, 1.0, texel.a * color.a);
+        }
+        vec4 outColor = texel * color;
+        if (uCrestHeight > 0.0 && screenCoords.y >= uClipY - uCrestHeight) {
+            outColor.rgb = mix(outColor.rgb, uCrestColor.rgb, uCrestColor.a);
+        }
+        return outColor;
     }
 ]])
 

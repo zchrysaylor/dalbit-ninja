@@ -574,6 +574,12 @@ function EditorState.new(realm)
     self.huskIdx = 1
     self.soulIdx = 1
     self.terrainIdx = 1
+    for i, terrainType in ipairs(self.terrainTypes) do
+        if terrainType == "dirt" then
+            self.terrainIdx = i
+            break
+        end
+    end
     self.terrainLayerIdx = 1
 
     self.brushSpan = 1

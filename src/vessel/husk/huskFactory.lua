@@ -8,6 +8,16 @@
 ---@class HuskSpawnContext
 ---@field physics? physics Physics instance used to create Husk colliders (omitted when `inert = true`).
 ---@field inert? boolean When true, spawns a physics-free preview Husk.
+---@field behaviorCtx? HuskBehaviorContext Runtime callbacks forwarded to attached behaviors.
+
+---@class HuskBehaviorsSpec
+---@field container? HuskContainerConfig
+---@field damageable? HuskDamageableConfig
+---@field collectible? HuskCollectibleConfig
+---@field switch? HuskSwitchConfig
+---@field hazard? HuskHazardConfig
+---@field checkpoint? HuskCheckpointConfig
+---@field cuttable? HuskCuttableConfig
 
 ---Preset pattern for a Husk spawned from a map object (Early Modern English "scantling": a pattern or sample).
 ---Coordinate convention: Husk scantlings treat `(obj.x, obj.y)` as the ground-contact anchor
@@ -43,7 +53,7 @@
 ---@field width? integer Frame width in pixels. Defaults to the image width.
 ---@field height? integer Frame height in pixels. Defaults to the image height.
 ---@field collider? boolean Set `false` for a pass-through prop with no Box2D body. Omitting either collider size
----  also skips the body; `extraColliders`, `platform` and `onInteract` require one.
+---  also skips the body; `extraColliders`, `platform`, `onInteract` and behaviors require one.
 ---@field colliderWidth? number Primary base collider width in pixels.
 ---@field colliderHeight? number Primary base collider height in pixels.
 ---@field baseY? number Exclusive bottom Y in frame space (one row past the last opaque pixel). Defaults to `height - 1`
@@ -57,9 +67,14 @@
 ---@field sortOffsetY? number Base Y-sort offset relative to `obj.y`. Defaults to 0 (`getSortY() == obj.y`).
 ---@field animOpts? {frames: string, row: integer, interval: number, paused?: boolean} Optional animation config.
 ---@field defaultTags? string[] Group-level metadata tags merged ahead of `tags` (e.g. from a scenery sheet).
----@field tags? string[] Metadata tags; `"interactive"` is merged in with `onInteract` and `"decal"` with `groundEffect`.
----@field colliderTags? ColliderTag[] Box2D collider tags (defaults to `{"solid"}`; `"interactable"` is merged in for interactive scantlings).
----@field onInteract? fun(husk: Husk, interactor?: Vessel): nil Optional interaction callback attached as `husk.interact`.
+---@field tags? string[] Metadata tags; `"interactive"` is merged in with `onInteract` or interactive behaviors
+---  and `"decal"` with `groundEffect`.
+---@field colliderTags? ColliderTag[] Box2D collider tags (defaults to `{"solid"}`; `"interactable"` is merged in
+---  for interactive scantlings).
+---@field behaviors? HuskBehaviorsSpec Fixed named prop behaviors attached by `huskFactory` (skipped when inert).
+---@field interactPrompt? string Prompt shown for interactable Husks (e.g. `"Open"`).
+---@field hurtbox? HurtBoxConfig Optional damage receiver (`offsetY` relative to `obj.y`).
+---@field onInteract? fun(husk: Husk, interactor?: Vessel): nil Optional interaction callback attached as `husk.onInteract`.
 ---@field shadow? HuskShadowSpec Optional ground shadow specification.
 ---@field overhang? HuskOverhangSpec Optional foreground overhang specification.
 ---@field platform? HuskPlatformDef Optional surface-only platform deck descriptor (forces `sensor = true`).
@@ -75,10 +90,70 @@
 
 local huskFactory = {}
 
+---Return whether the behavior spec includes an interactive prop behavior.
+---@param behaviors? HuskBehaviorsSpec
+---@return boolean
+local function hasInteractiveBehavior(behaviors)
+    if not behaviors then
+        return false
+    end
+    if behaviors.container or behaviors.switch then
+        return true
+    end
+    return behaviors.checkpoint ~= nil and behaviors.checkpoint.interact == true
+end
+
+---Return whether any behavior is declared.
+---@param behaviors? HuskBehaviorsSpec
+---@return boolean
+local function hasAnyBehavior(behaviors)
+    if not behaviors then
+        return false
+    end
+    for i = 1, #Husk.BEHAVIOR_NAMES do
+        if behaviors[Husk.BEHAVIOR_NAMES[i]] then
+            return true
+        end
+    end
+    return false
+end
+
+---Merge a behavior's scantling config with per-instance props (flat and nested under the behavior name).
+---@param name string Behavior slot name.
+---@param specBehaviors HuskBehaviorsSpec
+---@param instanceProps? table<string, any>
+---@return table
+local function mergeBehaviorConfig(name, specBehaviors, instanceProps)
+    local config = specBehaviors[name]
+    if instanceProps then
+        config = Util.merge(config, instanceProps)
+        local nested = instanceProps[name]
+        if type(nested) == "table" then
+            config = Util.merge(config, nested)
+        end
+    end
+    config = Util.deepCopy(config)
+    if name == "switch" then
+        if instanceProps and instanceProps.trigger ~= nil and instanceProps.triggerId == nil then
+            config.triggerId = instanceProps.trigger
+        elseif config.triggerId == nil and config.trigger ~= nil then
+            config.triggerId = config.trigger
+        end
+    end
+    return config
+end
+
 ---Build a `HuskScantling` from a declarative prop specification.
 ---@param spec HuskScantlingSpec
 ---@return HuskScantling
 function huskFactory.define(spec)
+    local behaviors = spec.behaviors
+    assert(
+        not (behaviors and behaviors.damageable and behaviors.cuttable),
+        "Husk scantling '" .. spec.spriteKey .. "' cannot combine 'damageable' and 'cuttable' behaviors"
+    )
+    local interactiveBehavior = hasInteractiveBehavior(behaviors)
+    local anyBehavior = hasAnyBehavior(behaviors)
     assert(
         spec.groundEffect or not (Tag.has(spec.tags, "decal") or Tag.has(spec.defaultTags, "decal")),
         "Husk scantling '" .. spec.spriteKey .. "' cannot set metadata tag 'decal' without groundEffect = true"
@@ -90,7 +165,7 @@ function huskFactory.define(spec)
     local metaTags = Tag.merge(
         spec.defaultTags,
         spec.tags,
-        spec.onInteract and { "interactive" } or nil,
+        (spec.onInteract or interactiveBehavior) and { "interactive" } or nil,
         spec.groundEffect and { "decal" } or nil
     )
     for i = 1, #metaTags do
@@ -98,10 +173,13 @@ function huskFactory.define(spec)
     end
     local noCollider = spec.collider == false or not (spec.colliderWidth and spec.colliderHeight)
     assert(
-        not (noCollider and (spec.extraColliders or spec.platform or spec.onInteract or spec.colliderTags)),
+        not (
+                noCollider
+                and (spec.extraColliders or spec.platform or spec.onInteract or spec.colliderTags or anyBehavior)
+            ),
         "Husk scantling '"
             .. spec.spriteKey
-            .. "' needs a collider for extraColliders, platform, onInteract or colliderTags"
+            .. "' needs a collider for extraColliders, platform, onInteract, colliderTags or behaviors"
     )
     local colliderTags = nil
     if not noCollider then
@@ -175,9 +253,20 @@ function huskFactory.define(spec)
                 end
             end
 
+            local hurtbox = nil
+            if spec.hurtbox then
+                hurtbox = Util.shallowCopy(spec.hurtbox)
+                hurtbox.offsetY = (spec.hurtbox.offsetY or 0) - bodyOffsetY
+            end
+
+            local instanceProps = nil
+            if spec.props or obj.props then
+                instanceProps = Util.deepCopy(Util.merge(spec.props, obj.props))
+            end
+
             local husk = Husk.new({
                 uid = obj.uid,
-                instanceProps = (spec.props or obj.props) and Util.deepCopy(Util.merge(spec.props, obj.props)) or nil,
+                instanceProps = instanceProps,
                 x = obj.x,
                 y = obj.y + bodyOffsetY,
                 width = width,
@@ -207,12 +296,22 @@ function huskFactory.define(spec)
                 colliderTags = colliderTags,
                 shadow = shadow,
                 overhang = overhang,
+                hurtbox = hurtbox,
+                interactPrompt = (instanceProps and instanceProps.interactPrompt) or spec.interactPrompt,
+                behaviorCtx = ctx.behaviorCtx,
+                onInteract = not ctx.inert and spec.onInteract or nil,
                 physics = ctx.physics,
                 inert = ctx.inert,
             })
 
-            if spec.onInteract and not ctx.inert then
-                husk.interact = spec.onInteract
+            if not ctx.inert and behaviors then
+                for i = 1, #Husk.BEHAVIOR_NAMES do
+                    local name = Husk.BEHAVIOR_NAMES[i]
+                    if behaviors[name] then
+                        local config = mergeBehaviorConfig(name, behaviors, instanceProps)
+                        husk:attachBehavior(name, config, ctx.behaviorCtx)
+                    end
+                end
             end
 
             return husk

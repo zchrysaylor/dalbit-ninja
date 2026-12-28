@@ -2,19 +2,35 @@
 ---@class HuskSpawner
 local HuskSpawner = {}
 
+---Return whether `value` is a raw `physics` instance rather than a `HuskSpawnContext`.
+---@param value table
+---@return boolean
+local function isPhysics(value)
+    return value.world ~= nil
+end
+
 ---Spawn a Husk from a map spawn definition.
----@param physics physics Physics instance
+---Accepts either the legacy `HuskSpawner.spawn(physics, obj)` form or a `HuskSpawnContext`
+---(`{ physics = ..., behaviorCtx = ... }`).
+---@param physicsOrCtx physics|HuskSpawnContext Physics instance or spawn context table
 ---@param obj HuskMapObject Map spawn object with `id`, `x`, and `y` fields
 ---@return Husk|nil husk The spawned Husk, or nil if the object ID is unrecognized
-function HuskSpawner.spawn(physics, obj)
+function HuskSpawner.spawn(physicsOrCtx, obj)
     local scantling = HuskRegistry[obj.id]
     if not scantling then
         return nil
     end
 
-    return scantling.spawn({
-        physics = physics,
-    }, obj)
+    ---@type HuskSpawnContext
+    local ctx
+    if type(physicsOrCtx) == "table" and isPhysics(physicsOrCtx) then
+        ctx = {
+            physics = physicsOrCtx --[[@as physics]],
+        }
+    else
+        ctx = physicsOrCtx --[[@as HuskSpawnContext]]
+    end
+    return scantling.spawn(ctx, obj)
 end
 
 ---Spawn an inert visual-only preview Husk (no physics body or sensors).

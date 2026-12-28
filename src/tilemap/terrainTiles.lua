@@ -6,31 +6,6 @@ local PRIORITY = require("src.tilemap.drawLayers").PRIORITY
 ---@class terrainTiles
 local terrainTiles = {}
 
--- Hoisted dual-grid vertex-to-cell corner stamps (colOffset, rowOffset, cornerBit).
-local TERRAIN_VERTEX_STAMPS = {
-    { -1, -1, 1 }, -- SE
-    { 0, -1, 2 }, -- SW
-    { 0, 0, 4 }, -- NW
-    { -1, 0, 8 }, -- NE
-}
-
-local function cornerMasks(map, vertices)
-    local masks = {}
-    for y, row in pairs(vertices) do
-        for x in pairs(row) do
-            for _, stamp in ipairs(TERRAIN_VERTEX_STAMPS) do
-                local col = x + stamp[1]
-                local rowIdx = y + stamp[2]
-                if map:inBounds(col, rowIdx) then
-                    masks[rowIdx] = masks[rowIdx] or {}
-                    masks[rowIdx][col] = (masks[rowIdx][col] or 0) + stamp[3]
-                end
-            end
-        end
-    end
-    return masks
-end
-
 ---Compile painted dual-grid terrain vertices into flat and elevated tile records.
 ---@param map MapData
 ---@param compiled CompiledMap
@@ -43,7 +18,7 @@ function terrainTiles.build(map, compiled)
         local set = TileAtlas.getTileset(tileset)
         local elevation = Height.toPixels(z)
         local output = z == 0 and flat or elevated
-        local masks = cornerMasks(map, vertices)
+        local masks = terrain.cornerMasks(map, vertices)
 
         local function emit(col, row, mask)
             local kind, receiver = terrain.receiver(map, compiled, col, row, z)

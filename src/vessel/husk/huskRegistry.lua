@@ -21,6 +21,12 @@ local registry = {
     pointBoots = props.boots,
     pointWoodBridgeH = props.woodBridgeH,
     pointWoodBridgeV = props.woodBridgeV,
+    pointClayPot = props.clayPot,
+    pointAmberOrb = props.amberOrb,
+    pointWoodenSign = props.woodenSign,
+    pointLever = props.lever,
+    pointShrine = props.shrine,
+    pointFloorSpike = props.floorSpike,
 }
 
 require("src.vessel.husk.scantlings.scenery").register(registry)

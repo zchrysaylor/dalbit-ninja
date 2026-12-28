@@ -496,8 +496,9 @@ end
 ---Compile authored stickers into flat and elevated tile records.
 ---@param mapData MapData
 ---@param compiled CompiledMap
+---@param allowSticker? fun(spec: StickerSpec): boolean Optional predicate filtering conditional stickers.
 ---@return nil
-function mapTileBuilder.buildStickers(mapData, compiled)
+function mapTileBuilder.buildStickers(mapData, compiled, allowSticker)
     local surfaceClusterIds = compiled.surfaceClusterIds
     local flatGroundStickers = {}
     local elevatedStickers = {}
@@ -505,33 +506,35 @@ function mapTileBuilder.buildStickers(mapData, compiled)
     compiled.elevatedStickers = elevatedStickers
     for i = 1, #mapData.stickers do
         local spec = mapData.stickers[i]
-        local def = TileAtlas.getSticker(spec.sprite)
-        local apex = spec.apex or 0
-        local elevation = Height.toPixels(apex)
-        local col, row = mapData:worldToCell(spec.x, spec.y)
-        local clusterId = grid.atHeight(surfaceClusterIds, col, row, apex)
+        if not allowSticker or allowSticker(spec) then
+            local def = TileAtlas.getSticker(spec.sprite)
+            local apex = spec.apex or 0
+            local elevation = Height.toPixels(apex)
+            local col, row = mapData:worldToCell(spec.x, spec.y)
+            local clusterId = grid.atHeight(surfaceClusterIds, col, row, apex)
 
-        local record = {
-            x = math.floor(spec.x - def.width / 2),
-            y = math.floor(spec.y - elevation - def.height / 2),
-            width = def.width,
-            height = def.height,
-            sortY = spec.y,
-            elevation = elevation,
-            base = elevation,
-            apex = apex,
-            layer = "sticker",
-            supportClusterIds = clusterId and compiled.clusters[clusterId].supportClusterIds,
-            typePriority = PRIORITY.STICKER,
-            tileId = def.id,
-            tileset = def.tileset,
-            clusterId = clusterId,
-        }
+            local record = {
+                x = math.floor(spec.x - def.width / 2),
+                y = math.floor(spec.y - elevation - def.height / 2),
+                width = def.width,
+                height = def.height,
+                sortY = spec.y,
+                elevation = elevation,
+                base = elevation,
+                apex = apex,
+                layer = "sticker",
+                supportClusterIds = clusterId and compiled.clusters[clusterId].supportClusterIds,
+                typePriority = PRIORITY.STICKER,
+                tileId = def.id,
+                tileset = def.tileset,
+                clusterId = clusterId,
+            }
 
-        if apex == 0 then
-            flatGroundStickers[#flatGroundStickers + 1] = record
-        else
-            elevatedStickers[#elevatedStickers + 1] = record
+            if apex == 0 then
+                flatGroundStickers[#flatGroundStickers + 1] = record
+            else
+                elevatedStickers[#elevatedStickers + 1] = record
+            end
         end
     end
 end

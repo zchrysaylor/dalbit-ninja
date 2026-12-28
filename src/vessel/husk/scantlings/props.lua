@@ -3,11 +3,9 @@
 local huskFactory = require("src.vessel.husk.huskFactory")
 local spriteCompose = require("src.engine.spriteCompose")
 
----@type table<string, HuskScantling>
 local props = {}
 
 ---@class LittleChest : Husk
----@field opened? boolean
 
 props.littleChest = huskFactory.define({
     spriteKey = "ninja-chest-little-blue-closed",
@@ -16,17 +14,136 @@ props.littleChest = huskFactory.define({
     colliderHeight = 10,
     zHeight = 12,
     bounceable = true,
+    interactPrompt = "Open",
     shadow = {
         spriteKey = "shadow-large",
         offsetY = -1,
     },
-    -- TODO: move into a reusable `behaviors/` module (e.g. `openable.lua`) once more props share open/close state.
+    behaviors = {
+        container = {
+            openSpriteKey = "ninja-chest-little-blue-open",
+        },
+    },
+})
+
+props.clayPot = huskFactory.define({
+    spriteKey = "ninja-clay-pot",
+    tags = { "prop", "breakable" },
+    colliderWidth = 10,
+    colliderHeight = 8,
+    zHeight = 12,
+    shadow = {
+        spriteKey = "shadow-large",
+        offsetY = -1,
+    },
+    behaviors = {
+        damageable = {
+            hp = 2,
+        },
+    },
+})
+
+props.amberOrb = huskFactory.define({
+    spriteKey = "ninja-amber-orb",
+    tags = { "prop", "collectible" },
+    colliderWidth = 8,
+    colliderHeight = 8,
+    sensor = true,
+    colliderTags = { "effect" },
+    zHeight = 8,
+    shadow = {
+        spriteKey = "shadow-small",
+        offsetY = 0,
+    },
+    behaviors = {
+        collectible = {
+            itemId = "amberOrb",
+        },
+    },
+})
+
+props.woodenSign = huskFactory.define({
+    spriteKey = "ninja-wooden-sign",
+    tags = { "prop", "sign" },
+    colliderWidth = 12,
+    colliderHeight = 6,
+    zHeight = 10,
+    interactPrompt = "Read",
+    shadow = {
+        spriteKey = "shadow-small",
+        offsetY = -1,
+    },
     onInteract = function(husk)
-        local chest = husk --[[@as LittleChest]]
-        chest.opened = not chest.opened
-        local spriteKey = chest.opened and "ninja-chest-little-blue-open" or "ninja-chest-little-blue-closed"
-        chest.spriteSheet = assert(GArt[spriteKey], "Missing chest sprite in GArt: " .. spriteKey)
+        local dialogue = husk.instanceProps and husk.instanceProps.dialogue
+        local ctx = husk.behaviorCtx
+        if dialogue ~= nil and ctx and ctx.openDialogue then
+            ctx.openDialogue({
+                pages = dialogue,
+                speaker = husk.instanceProps.speaker,
+                source = husk,
+            })
+        end
     end,
+})
+
+props.lever = huskFactory.define({
+    spriteKey = "ninja-trapdoor-wood",
+    tags = { "prop", "lever" },
+    colliderWidth = 12,
+    colliderHeight = 8,
+    zHeight = 10,
+    interactPrompt = "Pull",
+    shadow = {
+        spriteKey = "shadow-large",
+        offsetY = -1,
+    },
+    behaviors = {
+        switch = {
+            mode = "toggle",
+        },
+    },
+})
+
+props.shrine = huskFactory.define({
+    spriteKey = "ninja-brazier",
+    tags = { "prop", "shrine" },
+    colliderWidth = 12,
+    colliderHeight = 8,
+    zHeight = 16,
+    bounceable = false,
+    shadow = {
+        spriteKey = "shadow-large",
+        offsetY = -1,
+    },
+    behaviors = {
+        checkpoint = {
+            saveRadius = 24,
+            saveResetRadius = 36,
+        },
+    },
+})
+
+props.floorSpike = huskFactory.define({
+    spriteKey = "ninja-trapdoor-wood",
+    tags = { "prop", "hazard" },
+    colliderWidth = 14,
+    colliderHeight = 10,
+    sensor = true,
+    colliderTags = { "effect" },
+    zHeight = 6,
+    behaviors = {
+        hazard = {
+            radius = 8,
+            activeDuration = 1.0,
+            idleDuration = 1.5,
+            damageSource = {
+                type = Damage.TYPES.ENVIRONMENT,
+                amount = 1,
+                knockbackSpeed = 120,
+                hitstopDuration = 0.05,
+            },
+        },
+    },
 })
 
 props.pottedPlant = huskFactory.define({
@@ -235,17 +352,34 @@ props.woodBridgeV = huskFactory.define({
     },
 })
 
+-- Extracted object sprites referenced by behavior prop scantlings.
+local BEHAVIOR_PROP_ART = {
+    { "ninja-clay-pot", "art/sprites/objects/ninja-clay-pot.png" },
+    { "ninja-amber-orb", "art/sprites/objects/ninja-amber-orb.png" },
+    { "ninja-wooden-sign", "art/sprites/objects/ninja-wooden-sign.png" },
+    { "ninja-brazier", "art/sprites/objects/ninja-brazier.png" },
+    { "ninja-trapdoor-wood", "art/sprites/objects/ninja-trapdoor-wood.png" },
+}
+
 ---Compose reusable bridge prop sprites from `art/tiles/water.png` into `artTable` (`GArt`).
 ---@param artTable table<string, love.Image>
 ---@return nil
 function props.loadArt(artTable)
+    for i = 1, #BEHAVIOR_PROP_ART do
+        local entry = BEHAVIOR_PROP_ART[i]
+        local key, path = entry[1], entry[2]
+        if artTable[key] == nil then
+            artTable[key] = love.graphics.newImage(path)
+        end
+    end
+
     local waterData = love.image.newImageData("art/tiles/water.png")
     -- 48x32 horizontal bridge (3x2 tiles): open east/west ends connect seamlessly to adjacent plateaus.
     artTable["bridge-wood-h"] = spriteCompose.composeTiles(waterData, {
         { { 2, 13 }, { 2, 13 }, { 2, 13 } },
         { { 2, 15 }, { 2, 15 }, { 2, 15 } },
     })
-    -- 32x48 vertical bridge (2x3 tiles): side rails on west/east, open north/south ends.
+    -- 32x48 vertical bridge (2x3 tiles): open north/south ends.
     artTable["bridge-wood-v"] = spriteCompose.composeTiles(waterData, {
         { { 1, 14 }, { 3, 14 } },
         { { 1, 14 }, { 3, 14 } },

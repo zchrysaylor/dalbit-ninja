@@ -111,10 +111,18 @@
 ---@field prevWorldZ? number Previous tick's `worldZ`, recorded by `Height.updateVertical` for top-bounce checks.
 ---@field isAirborne boolean True while gravity controls `z` (jumping or falling off a ledge).
 ---@field zHeight number Physical vertical height in pixels.
+---@field baseZHeight number Unimmersed physical vertical height in pixels (restored when leaving deep water).
+---@field surfaceKind string Current gameplay surface kind (`"ground"`, `"air"`, `"water"`, `"deepWater"`, `"ice"`, `"hazard"`).
+---@field immersionDepth number Current water immersion depth in pixels.
+---@field immersionBobY number Current immersion bob offset in pixels.
+---@field shadowAlphaFactor number Multiplier applied to shadow opacity (e.g. 0.5 while deep-water immersed).
 ---@field supportId? integer Supporting surface or cluster ID, or nil on ground.
 ---@field supportPlatform? PlatformRecord Platform deck currently beneath this Vessel, if any.
 ---@field platform? {width: number, height: number, thickness: number, surfaceOnly: boolean} Walkable deck descriptor (Husk).
 ---@field hurtbox? HurtBox Optional damage receiver (Soul).
+---@field interactPrompt? string Optional prompt label shown when this Vessel can be interacted with.
+---@field getInteractPrompt? fun(self: Vessel): string? Optional hook returning the interaction prompt label.
+---@field canInteract? fun(self: Vessel, interactor?: Vessel): boolean Optional hook gating whether this Vessel can be interacted with.
 ---@field canDealDamage? fun(self: Vessel): boolean Optional hook gating whether this Vessel's hitboxes deal damage.
 ---@field canTakeDamage? fun(self: Vessel): boolean Optional hook gating whether this Vessel can receive damage.
 ---@field getSightZ? fun(self: Vessel): number Optional hook returning the sight height used for `Combat` LoS checks.
@@ -144,6 +152,41 @@ local nextDrawId = 0
 local DEFAULT_SHADOW_ALPHA = 0.35
 -- Softens shadow opacity as `z` rises above the supporting surface (scale stays integer-crisp).
 local SHADOW_Z_ALPHA_FALLOFF = 0.04
+-- Immersion crest band height in world pixels and palette-cyan tint (alpha = blend amount).
+local IMMERSION_CREST_HEIGHT = 1
+local IMMERSION_CREST_COLOR = { 164 / 255, 221 / 255, 219 / 255, 0.6 }
+
+---Draw the Vessel's current animation frame (or static sprite) at `(drawX, drawY)`.
+---@param vessel Vessel
+---@param drawX number
+---@param drawY number
+---@return nil
+local function drawVesselFrame(vessel, drawX, drawY)
+    if vessel.animations and vessel.animations.current then
+        vessel.animations.current:draw(
+            vessel.spriteSheet,
+            drawX,
+            drawY,
+            vessel.rotation,
+            vessel.scale,
+            vessel.scale,
+            vessel.originX or (vessel.width / 2),
+            vessel.originY or (vessel.height / 2)
+        )
+        return
+    end
+
+    love.graphics.draw(
+        vessel.spriteSheet,
+        drawX,
+        drawY,
+        vessel.rotation,
+        vessel.scale,
+        vessel.scale,
+        vessel.originX or (vessel.spriteSheet:getWidth() / 2),
+        vessel.originY or (vessel.spriteSheet:getHeight() / 2)
+    )
+end
 
 ---@param self VesselOverhang
 ---@return number
@@ -364,7 +407,7 @@ function Vessel:drawShadow(targetElev, extraDrop)
     local drawY = self.y + shadow.offsetY - drawElev
     local zAlpha = 1 / (1 + heightAbove * SHADOW_Z_ALPHA_FALLOFF)
 
-    love.graphics.setColor(1, 1, 1, shadow.alpha * zAlpha)
+    love.graphics.setColor(1, 1, 1, shadow.alpha * zAlpha * (self.shadowAlphaFactor or 1))
     love.graphics.draw(
         shadow.sprite,
         drawX,
@@ -377,39 +420,56 @@ function Vessel:drawShadow(targetElev, extraDrop)
     )
 end
 
----Draw this Vessel at its draw position using its current animation frame when available.
+---Draw this Vessel's sprite at its draw position.
+---When immersed (`immersionDepth > 0`), sinks the draw origin by `immersionDepth + immersionBobY`,
+---clips fragments below the waterline with `GShaders.immersion`, and optionally applies a solid-white
+---hit flash via `uWhiteout` instead of swapping to `GShaders.whiteout`.
+---@param whiteout? boolean Paint the sprite solid white while preserving alpha.
 ---@return nil
-function Vessel:draw()
+function Vessel:drawSprite(whiteout)
     if self:isRemoved() then
         return
     end
 
-    local drawX, drawY = self:getDrawPosition()
+    local drawX, baseDrawY = self:getDrawPosition()
+    local depth = self.immersionDepth or 0
 
-    if self.animations and self.animations.current then
-        self.animations.current:draw(
-            self.spriteSheet,
-            drawX,
-            drawY,
-            self.rotation,
-            self.scale,
-            self.scale,
-            self.originX or (self.width / 2),
-            self.originY or (self.height / 2)
-        )
+    if depth > 0 then
+        local drawY = baseDrawY + depth + (self.immersionBobY or 0)
+        local waterlineWorldY = self.y + self.sortOffsetY - self.elevation - self.z
+        Util.safeDraw(function()
+            local canvas = love.graphics.getCanvas()
+            local dpiScale = canvas and canvas:getDPIScale() or love.graphics.getDPIScale()
+            local _, logicalClipY = love.graphics.transformPoint(drawX, waterlineWorldY)
+            local _, logicalCrestTopY = love.graphics.transformPoint(drawX, waterlineWorldY - IMMERSION_CREST_HEIGHT)
+            local clipY = logicalClipY * dpiScale
+            local crestHeight = math.max(0, clipY - logicalCrestTopY * dpiScale)
+            local shader = GShaders.immersion
+            shader:send("uClipY", clipY)
+            shader:send("uCrestHeight", crestHeight)
+            shader:send("uCrestColor", IMMERSION_CREST_COLOR)
+            shader:send("uWhiteout", whiteout and 1 or 0)
+            love.graphics.setShader(shader)
+            drawVesselFrame(self, drawX, drawY)
+        end)
         return
     end
 
-    love.graphics.draw(
-        self.spriteSheet,
-        drawX,
-        drawY,
-        self.rotation,
-        self.scale,
-        self.scale,
-        self.originX or (self.spriteSheet:getWidth() / 2),
-        self.originY or (self.spriteSheet:getHeight() / 2)
-    )
+    if whiteout then
+        Util.safeDraw(function()
+            love.graphics.setShader(GShaders.whiteout)
+            drawVesselFrame(self, drawX, baseDrawY)
+        end)
+        return
+    end
+
+    drawVesselFrame(self, drawX, baseDrawY)
+end
+
+---Draw this Vessel at its draw position using its current animation frame when available.
+---@return nil
+function Vessel:draw()
+    self:drawSprite(false)
 end
 
 ---Construct a concrete Vessel subclass. Vessel itself is abstract and never instantiated directly.
@@ -469,6 +529,11 @@ function Vessel:init(def)
     self.vz = 0
     self.isAirborne = false
     self.zHeight = def.zHeight or def.height
+    self.baseZHeight = self.zHeight
+    self.surfaceKind = "ground"
+    self.immersionDepth = 0
+    self.immersionBobY = 0
+    self.shadowAlphaFactor = 1
     self.supportId = def.supportId
     if def.shadow then
         assert(def.shadow.sprite, "Vessel shadow must have a sprite")

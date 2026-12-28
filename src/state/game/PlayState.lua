@@ -92,7 +92,7 @@ function PlayState:enterState(opts)
     self.heraldGroup:hearken(Events.REALM_WARP_TRIGGERED, function(warp)
         UnsavedMapState.guard(self.realm, function()
             Transition.fade(FADE_RATE, function()
-                self.realm:loadMap(warp.mapName, warp.destX, warp.destY, warp.destApex)
+                self.realm:loadWarp(warp)
             end)
         end)
     end)
@@ -100,11 +100,33 @@ function PlayState:enterState(opts)
     if not self.autosave then
         return
     end
-    self.heraldGroup:hearken(Events.REALM_MAP_ENTERED, function(_, player)
+
+    local function markVisited(mapData)
+        if mapData and not mapData.properties.hanok then
+            Save.setState("visited", mapData.name, true)
+        end
+    end
+
+    self.heraldGroup:hearken(Events.REALM_MAP_ENTERED, function(mapData, player)
         if player == self.realm.player then
+            markVisited(mapData)
             self:saveCheckpoint()
         end
     end)
+
+    self.heraldGroup:hearken(Events.REALM_CHECKPOINT_REACHED, function(source)
+        if Save.data == nil then
+            return
+        end
+        if source and source.collider and not source.collider:isDestroyed() then
+            if source.collider.body:getWorld() ~= self.realm.world then
+                return
+            end
+        end
+        self:saveCheckpoint()
+    end)
+
+    markVisited(self.realm.mapData)
     if self.needsCheckpoint then
         self:saveCheckpoint() -- the first map loaded before this subscription
     end
@@ -139,6 +161,10 @@ function PlayState:handleInput(action, phase)
         return
     end
 
+    if self.realm.cutscene:isActive() then
+        return
+    end
+
     if Transition.isActive then
         return
     end
@@ -155,7 +181,9 @@ function PlayState:handleInput(action, phase)
 
     local player = self.realm.player
     if action == Input.ACTION.INTERACT then
-        player:interact()
+        if self.realm.interactTarget then
+            player:interact(self.realm.interactTarget)
+        end
     elseif action == Input.ACTION.JUMP then
         player:jump()
     elseif isAttack then
@@ -182,6 +210,7 @@ function PlayState:draw()
     self.realm:draw()
     if GStateStack:isTop(PlayState.STATE_NAME) then
         self.realm.hanok:drawHud(self.realm)
+        self.realm:drawHudPrompt()
     end
     Transition.draw() -- must be drawn after realm's draw to take effect
 end
@@ -200,7 +229,26 @@ function PlayState.new(opts)
     self.autosave = opts ~= nil and opts.save == true
     self.needsCheckpoint = true
 
+    if not self.autosave and Save.data == nil then
+        Triggers.resetEphemeral()
+    end
+
     self.realm = Realm.new()
+    self.realm:setDialogueOpener(function(dialogueOpts)
+        self.realm.player:cancelAim()
+        local wrapped = Util.shallowCopy(dialogueOpts or {})
+        local onClose = dialogueOpts and dialogueOpts.onClose
+        wrapped.onClose = function()
+            local player = self.realm.player
+            player:cancelAim()
+            player.buffer = {}
+            player.timers:start("grace", 0.35)
+            if onClose then
+                onClose()
+            end
+        end
+        GStateStack:push(DialogueState.new(wrapped))
+    end)
     if self.autosave and Save.data then
         self:resume(Save.data)
     else

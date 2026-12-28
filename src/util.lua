@@ -28,6 +28,13 @@ function util.distanceSquared(x1, y1, x2, y2)
     return dx * dx + dy * dy
 end
 
+---Return true when `value` is a finite Lua number (neither NaN nor +/-inf).
+---@param value any
+---@return boolean
+function util.isFiniteNumber(value)
+    return type(value) == "number" and value == value and value ~= math.huge and value ~= -math.huge
+end
+
 ---Return a shallow copy of a table.
 ---@generic T : table
 ---@param source T Table to copy.

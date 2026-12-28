@@ -16,9 +16,86 @@ local SHAKE_INTENSITY = 2
 local SHAKE_SPEED = 0.03
 local SHAKE_FADE_SPEED = 15
 
+-- Named damping modes relative to the default follow stiffness.
+local SMOOTHER_STIFFNESS = {
+    default = CAMERA_STIFFNESS,
+    fast = CAMERA_STIFFNESS * 2,
+    medium = CAMERA_STIFFNESS * 0.65,
+    slow = CAMERA_STIFFNESS * 0.25,
+}
+
+---Build a damped HUMP smoother clamped to `[0, 1]` so high stiffness or long frames never overshoot.
+---@param stiffness number
+---@return fun(dx: number, dy: number, s?: number): number, number
+local function makeDampedSmoother(stiffness)
+    assert(type(stiffness) == "number" and stiffness > 0, "Camera smoother stiffness must be positive")
+    return function(dx, dy, s)
+        local dts = math.min(1, love.timer.getDelta() * (s or stiffness))
+        return dx * dts, dy * dts
+    end
+end
+
+---@type table<string, fun(dx: number, dy: number, s?: number): number, number>
+local namedSmoothers = {
+    instant = HumpCamera.smooth.none(),
+}
+for mode, stiffness in pairs(SMOOTHER_STIFFNESS) do
+    namedSmoothers[mode] = makeDampedSmoother(stiffness)
+end
+
+---@type table<number, fun(dx: number, dy: number, s?: number): number, number>
+local numericSmoothers = {}
+
+---Resolve a named mode or numeric stiffness to a cached HUMP smoother closure.
+---@param mode string|number
+---@return fun(dx: number, dy: number, s?: number): number, number
+local function resolveSmoother(mode)
+    if type(mode) == "number" then
+        local smoother = numericSmoothers[mode]
+        if not smoother then
+            smoother = makeDampedSmoother(mode)
+            numericSmoothers[mode] = smoother
+        end
+        return smoother
+    end
+
+    local smoother = namedSmoothers[mode]
+    assert(smoother, "Unknown camera smoother mode: " .. tostring(mode))
+    return smoother
+end
+
 local cam = HumpCamera()
-cam.smoother = HumpCamera.smooth.damped(CAMERA_STIFFNESS)
+cam.smoother = namedSmoothers.default
 local smoothedElevation = 0
+local baseZoom = 1
+local zoomState = { multiplier = 1 }
+
+---Sync `cam.scale` from `baseZoom` and the active cutscene `zoomState.multiplier`.
+---@return nil
+local function syncScale()
+    cam.scale = baseZoom * zoomState.multiplier
+end
+
+---Optional camera focus override set by scripted cutscenes or pans.
+---@type { x: number, y: number }?
+local overrideTarget = nil
+
+---Pending deferred smoother restoration after `lens.restoreCameraState` with temporary damping.
+---@type { snapshotSmoother: any, tempSmoother: any, timeLeft: number }?
+local pendingSmootherRestore = nil
+
+---Active zoom tween created by `lens.easeZoom`.
+---@type any
+local zoomTween = nil
+
+---Stop and clear any active zoom tween.
+---@return nil
+local function stopZoomTween()
+    if zoomTween then
+        zoomTween:stop()
+        zoomTween = nil
+    end
+end
 
 local shake = {
     time = 0,
@@ -85,6 +162,19 @@ local function clampToMap(x, y, map)
     return clampedX, clampedY
 end
 
+---Clamp `(x, y)` to the camera viewport bounds of `map`.
+---@param x number
+---@param y number
+---@param map? {width: number, height: number, tileWidth?: number, tileHeight?: number, topOverhangPx?: number}
+---@return number clampedX
+---@return number clampedY
+function lens.clampToMap(x, y, map)
+    if not map then
+        return x, y
+    end
+    return clampToMap(x, y, map)
+end
+
 ---Begin rendering through the camera viewport. All draw calls made between
 ---attach and detach will be transformed by the camera.
 ---@param x number Viewport top-left X in screen coordinates
@@ -128,29 +218,43 @@ function lens.follow(player, map, dt, focusX, focusY)
         smoothedElevation = smoothedElevation + elevDiff * (1 - math.exp(-ELEVATION_SMOOTH_SPEED * stepDt))
     end
 
-    local targetX, targetY = clampToMap(focusX or player.x, (focusY or player.y) - smoothedElevation, map)
+    local targetX, targetY
+    if overrideTarget then
+        targetX, targetY = clampToMap(overrideTarget.x, overrideTarget.y, map)
+    else
+        targetX, targetY = clampToMap(focusX or player.x, (focusY or player.y) - smoothedElevation, map)
+    end
     local dx = targetX - cam.x
     local dy = targetY - cam.y
     local settleDistance = CAMERA_SETTLE_SCREEN_PIXELS / cam.scale
+    local elevationSettled = overrideTarget ~= nil or math.abs(targetElev - smoothedElevation) <= ELEVATION_SETTLE_EPS
 
-    if
-        isPlayerStopped(player)
-        and math.abs(targetElev - smoothedElevation) <= ELEVATION_SETTLE_EPS
-        and dx * dx + dy * dy <= settleDistance * settleDistance
-    then
+    if isPlayerStopped(player) and elevationSettled and dx * dx + dy * dy <= settleDistance * settleDistance then
         return
     end
 
     cam:lockPosition(targetX, targetY)
 end
 
----Snap the camera immediately to the clamped target position.
+---Snap the camera immediately to the clamped target position, clearing any active override,
+---zoom tween, or pending temporary smoother restore.
 ---@param player Soul Entity with x and y fields representing its center position
 ---@param map {width: number, height: number, tileWidth?: number, tileHeight?: number, topOverhangPx?: number} Map bounds (`MapQuery`)
 ---@param focusX? number
 ---@param focusY? number
 ---@return nil
 function lens.snapTo(player, map, focusX, focusY)
+    overrideTarget = nil
+    if pendingSmootherRestore then
+        local pending = pendingSmootherRestore
+        pendingSmootherRestore = nil
+        if cam.smoother == pending.tempSmoother and pending.snapshotSmoother then
+            cam.smoother = pending.snapshotSmoother
+        end
+    end
+    stopZoomTween()
+    zoomState.multiplier = 1
+    syncScale()
     smoothedElevation = player.elevation or 0
     local targetX, targetY = clampToMap(focusX or player.x, (focusY or player.y) - smoothedElevation, map)
     cam:lookAt(targetX, targetY)
@@ -203,6 +307,17 @@ end
 ---@param dt number Delta time in seconds
 ---@return nil
 function lens.update(dt)
+    if pendingSmootherRestore then
+        pendingSmootherRestore.timeLeft = pendingSmootherRestore.timeLeft - dt
+        if pendingSmootherRestore.timeLeft <= 0 then
+            local pending = pendingSmootherRestore
+            pendingSmootherRestore = nil
+            if cam.smoother == pending.tempSmoother and pending.snapshotSmoother then
+                cam.smoother = pending.snapshotSmoother
+            end
+        end
+    end
+
     if shake.time > 0 then
         shake.time = math.max(0, shake.time - dt)
     end
@@ -290,12 +405,126 @@ function lens.getShaderTransform(viewW, viewH)
     return worldOffsetX, worldOffsetY, 1 / (scale * dpiScale)
 end
 
----Set the camera zoom level. Values greater than 1 zoom in; less than 1 zoom out.
----Zoom is accounted for in lens.follow's map boundary clamping.
----@param zoom number Zoom scale factor (e.g. 1 = default, 2 = 2x zoom in)
+---Set the base camera zoom level (e.g. from `View.getScale()` on window resize).
+---Preserves any active cutscene zoom multiplier so resizing during a cutscene stays consistent.
+---@param zoom number Base zoom scale factor (e.g. 1 = default, 2 = 2x zoom in)
 ---@return nil
 function lens.setZoom(zoom)
-    cam.scale = zoom
+    baseZoom = zoom
+    syncScale()
+end
+
+---Project a world-space point to screen pixels using the same snapping and shake as `lens.attach`.
+---@param x number World X coordinate.
+---@param y number World Y coordinate.
+---@return number screenX
+---@return number screenY
+function lens.worldToScreen(x, y)
+    local scale = cam.scale
+    local snappedX = snapToScreenPixel(cam.x + shake.offsetX, scale)
+    local snappedY = snapToScreenPixel(cam.y, scale)
+    local screenW = View.getWidth()
+    local screenH = View.getHeight()
+    return screenW / 2 + (x - snappedX) * scale, screenH / 2 + (y - snappedY) * scale
+end
+
+---Select the follow damping mode by name (`default`, `fast`, `medium`, `slow`, `instant`) or numeric stiffness.
+---@param mode string|number Named damping mode or stiffness in HUMP damping units.
+---@return nil
+function lens.setSmoother(mode)
+    pendingSmootherRestore = nil
+    cam.smoother = resolveSmoother(mode)
+end
+
+---Direct `lens.follow` at an arbitrary world point (clamped to map bounds) instead of the player.
+---@param x? number World X coordinate, or nil to clear the override.
+---@param y? number World Y coordinate.
+---@return nil
+function lens.setOverride(x, y)
+    if x == nil or y == nil then
+        overrideTarget = nil
+        return
+    end
+    overrideTarget = { x = x, y = y }
+end
+
+---Clear any active camera override so `lens.follow` tracks the player again.
+---@return nil
+function lens.clearOverride()
+    overrideTarget = nil
+end
+
+---Snapshot the camera's current smoother and relative zoom multiplier for later restoration.
+---@return { smoother: any, zoomMultiplier: number }
+function lens.saveCameraState()
+    return { smoother = cam.smoother, zoomMultiplier = zoomState.multiplier }
+end
+
+---Restore a camera snapshot from `lens.saveCameraState`, clearing any override and easing zoom back.
+---When `restoreDamping` and a positive `duration` are given, the smoother temporarily uses
+---`restoreDamping` and restores `snapshot.smoother` only if nobody replaced it in the meantime.
+---@param snapshot { smoother?: any, zoomMultiplier?: number, zoom?: number }
+---@param opts? { restoreDamping?: string|number, duration?: number }
+---@return nil
+function lens.restoreCameraState(snapshot, opts)
+    if not snapshot then
+        return
+    end
+
+    overrideTarget = nil
+    pendingSmootherRestore = nil
+    stopZoomTween()
+
+    local duration = opts and opts.duration or 0
+    local restoreDamping = opts and opts.restoreDamping
+    if restoreDamping ~= nil and duration > 0 then
+        local tempSmoother = resolveSmoother(restoreDamping)
+        cam.smoother = tempSmoother
+        pendingSmootherRestore = {
+            snapshotSmoother = snapshot.smoother,
+            tempSmoother = tempSmoother,
+            timeLeft = duration,
+        }
+    elseif snapshot.smoother ~= nil then
+        cam.smoother = snapshot.smoother
+    end
+
+    if snapshot.zoomMultiplier ~= nil then
+        lens.easeZoom(baseZoom * snapshot.zoomMultiplier, duration)
+    elseif snapshot.zoom ~= nil then
+        lens.easeZoom(snapshot.zoom, duration)
+    end
+end
+
+---Tween the camera zoom to `targetZoom` over `duration` seconds using `GWorldFlux`.
+---Stored as a multiplier over `baseZoom` so window resizes never leave stale zoom after a cutscene.
+---Sets zoom immediately when `duration` is omitted or non-positive.
+---@param targetZoom number Target zoom scale factor.
+---@param duration? number Tween duration in seconds.
+---@param ease? string Optional Flux easing name (defaults to Flux's quadratic ease-out).
+---@return nil
+function lens.easeZoom(targetZoom, duration, ease)
+    stopZoomTween()
+
+    local targetMult = baseZoom > 0 and (targetZoom / baseZoom) or 1
+    if not duration or duration <= 0 then
+        zoomState.multiplier = targetMult
+        syncScale()
+        return
+    end
+
+    local tween = GWorldFlux:to(zoomState, duration, { multiplier = targetMult })
+    if ease then
+        tween:ease(ease)
+    end
+    tween:onupdate(syncScale)
+    tween:oncomplete(function()
+        syncScale()
+        if zoomTween == tween then
+            zoomTween = nil
+        end
+    end)
+    zoomTween = tween
 end
 
 return lens

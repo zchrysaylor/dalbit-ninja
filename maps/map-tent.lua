@@ -94,5 +94,8 @@ return {
             { x = 160, y = 112, width = 16, height = 16 },
         },
     },
+    spawnPoints = {
+        { id = "from_start", x = 128, y = 192, apex = 0, facing = "up" },
+    },
     uidCounters = { husk = 7, warp = 1 },
 }

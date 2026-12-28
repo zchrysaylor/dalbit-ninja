@@ -378,7 +378,7 @@ return function(t)
                     for i, warp in ipairs(map.spawns.warps) do
                         local ctx = string.format("%s warp#%d (%s)", name, i, tostring(warp.id))
                         checkUid(warp, ctx)
-                        t.ok(MapTransitions[warp.id] ~= nil, ctx .. " exists in MapTransitions")
+                        t.ok(warp.destMap ~= nil or MapTransitions[warp.id] ~= nil, ctx .. " has a destination")
                     end
                 end
             end
