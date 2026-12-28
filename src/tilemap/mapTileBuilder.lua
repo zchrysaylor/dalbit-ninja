@@ -251,8 +251,8 @@ local function emitClusterCaps(mapData, cluster, capGroupId, capLookup, material
     end
 end
 
--- Fill rounded wall corners where the lower floor wraps around a cliff.
--- Paint on that floor uses the same backing tile as its receiver.
+---Fill rounded wall corners where the lower floor wraps around a cliff.
+---Paint on that floor uses the same backing tile as its receiver.
 local function addBacking(compiled, cluster, c, r, z)
     local surfaces = compiled.surfaceClusterIds
     local lowerId = grid.atHeight(surfaces, c, r + 1, z)
@@ -302,6 +302,8 @@ end
 
 ---@param compiled CompiledMap
 ---@param cluster CompiledCluster
+---@param material BlockMaterial
+---@param wallEntries {col: integer, row: integer, isBottom: boolean, clipTop: integer, faceTopY: number, faceBottomY: number, record: CompiledTileRecord}[]
 local function emitClusterWalls(compiled, cluster, material, wallEntries)
     local faces = compiled.southFacesByCluster[cluster.id]
     local tileW, tileH = compiled.tileWidth, compiled.tileHeight

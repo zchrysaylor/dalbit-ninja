@@ -63,7 +63,7 @@
 ---@field sortOffsetY? number Y-sort offset from body center. Defaults to `colliderHeight / 2`.
 ---@field elevation? number Height in pixels of the supporting surface. Defaults to 0.
 ---@field z? number Height in pixels above `elevation`. Defaults to 0.
----@field zHeight? number Physical vertical height in pixels. Defaults to `height`.
+---@field zHeight? number Physical vertical height in pixels. Defaults to `height` (`Soul` overrides to 14; `Husk` overrides to `max(1, floor(height / 2))`).
 ---@field supportId? integer Supporting surface or cluster ID, or nil on ground.
 ---@field shadow? VesselShadowConfig Optional ground shadow config.
 ---@field overhang? VesselOverhangConfig Optional independently Y-sorted foreground overhang.
@@ -84,8 +84,8 @@
 ---@field rotation? number Draw rotation in radians.
 ---@field scale? number Draw scale.
 
----Abstract base class for every Box2D-backed object in the world.
----Owns the collider, position sync, removal lifecycle, state machine delegation, and sprite drawing.
+---Abstract base class for every object placed in the world (`inert` and `noCollider` Vessels have no Box2D body).
+---Owns the optional collider, position sync, removal lifecycle, state machine delegation, and sprite drawing.
 ---Construction is two-phase (see `Vessel.new`): `init` assigns fields, then build hooks run on the
 ---fully initialized object.
 ---@class Vessel
@@ -112,6 +112,14 @@
 ---@field isAirborne boolean True while gravity controls `z` (jumping or falling off a ledge).
 ---@field zHeight number Physical vertical height in pixels.
 ---@field supportId? integer Supporting surface or cluster ID, or nil on ground.
+---@field supportPlatform? PlatformRecord Platform deck currently beneath this Vessel, if any.
+---@field platform? {width: number, height: number, thickness: number, surfaceOnly: boolean} Walkable deck descriptor (Husk).
+---@field hurtbox? HurtBox Optional damage receiver (Soul).
+---@field canDealDamage? fun(self: Vessel): boolean Optional hook gating whether this Vessel's hitboxes deal damage.
+---@field canTakeDamage? fun(self: Vessel): boolean Optional hook gating whether this Vessel can receive damage.
+---@field getSightZ? fun(self: Vessel): number Optional hook returning the sight height used for `Combat` LoS checks.
+---@field getHitDirection? fun(self: Vessel): number?, number? Optional hook returning the knockback direction vector.
+---@field _initializing? boolean True only while `Vessel.new` runs the `init` chain.
 ---@field groundEffect? boolean Flat floor prop drawn above the ground under every actor (Husk).
 ---@field walkableTop? boolean Solid prop whose top can be jumped onto (Husk).
 ---@field bounceable? boolean Whether airborne actors rebound off this Vessel's top (Husk).
@@ -174,6 +182,7 @@ local function overhangDraw(self)
 end
 
 ---Set the position of the vessel's physics body (or visual coordinates when inert).
+---When backed by a collider, `self.x`/`self.y` are not updated until `syncPosition()` runs.
 ---@param x number
 ---@param y number
 ---@return nil
@@ -383,8 +392,8 @@ function Vessel:draw()
             drawX,
             drawY,
             self.rotation,
-            self.scale, -- scaleX
-            self.scale, -- scaleY
+            self.scale,
+            self.scale,
             self.originX or (self.width / 2),
             self.originY or (self.height / 2)
         )

@@ -54,13 +54,6 @@ local NAV_WAYPOINT_REACH_RADIUS = 6
 -- Lets an actor walk flush along a wall without its side rays counting as blocked.
 local NAV_RADIUS_SLOP = 0.5
 
----Share one obstacle refresh between all Npcs in a tick; before the first tick, always refresh.
----@param navGraph NavGraph
----@return integer?
-local function getObstacleToken(navGraph)
-    return navGraph.frame > 0 and navGraph.frame or nil
-end
-
 ---Build the state machine.
 ---Overrides Vessel:createStateMachine() to wire NPC AI states.
 ---@return nil
@@ -179,7 +172,7 @@ function Npc:hasAIType(aiType)
     return self:hasAI() and self.ai.type == aiType
 end
 
----Return whether the given point (and optional elevation) would be outside the Npc's wander zone.
+---Return whether the given point is outside the Npc's wander radius or current elevation band.
 ---@param x number
 ---@param y number
 ---@return boolean
@@ -316,18 +309,10 @@ function Npc:hasDirectGroundPathTo(toX, toY, ignoreBody, toElev)
     end
     self:syncNavRevision()
     local fromElev = self.elevation or 0
-    return navGraph:isWalkableLine(
-        fromX,
-        fromY,
-        fromElev,
-        toX,
-        toY,
-        toElev or fromElev,
-        self:getNavRadius(),
-        self:getBlockedNavNodes(),
-        nil,
-        getObstacleToken(navGraph)
-    )
+    return navGraph:isWalkableLine(fromX, fromY, fromElev, toX, toY, toElev or fromElev, {
+        radius = self:getNavRadius(),
+        blockedNodes = self:getBlockedNavNodes(),
+    })
 end
 
 ---Return the nodes this Npc is still routing around after getting stuck, or nil when there are none.
@@ -381,7 +366,6 @@ function Npc:findNavPath(goalX, goalY, goalElev, opts)
         allowPartial = opts and opts.allowPartial,
         radius = self:getNavRadius(),
         blockedNodes = self:getBlockedNavNodes(),
-        obstacleToken = getObstacleToken(self.navGraph),
     })
 end
 
@@ -620,7 +604,6 @@ function Npc:aimAtReturnHome()
         if self:steerAlongNavPath(homeX, homeY, homeElev) then
             return true
         end
-        -- Home is unreachable from this elevation/location: adopt the current spot as the new home.
         self.ai.homeX = npcX
         self.ai.homeY = npcY
         self.ai.homeElevation = self.elevation or 0

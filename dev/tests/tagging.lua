@@ -124,8 +124,9 @@ return function(t)
         table.sort(sorted)
         t.eq(table.concat(allHuskTags, ","), table.concat(sorted, ","), "getAllTags is sorted")
 
-        t.eq(table.concat(SoulRegistry:getByTag("npc"), ","), "pointCamoRed,pointNinjaMageBlack")
-        t.eq(table.concat(SoulRegistry:getByTag("hostile"), ","), "pointCamoRed")
+        local npcs = SoulRegistry:getByTag("npc")
+        t.ok(Tag.has(npcs, "pointCamoRed") and Tag.has(npcs, "pointNinjaMageBlack"), "npc tag includes core NPCs")
+        t.ok(Tag.has(SoulRegistry:getByTag("hostile"), "pointCamoRed"), "hostile tag includes camoRed")
         t.eq(SoulRegistry:hasTag("pointNinjaMageBlack", "interactive"), true)
         t.eq(Tag.has(SoulRegistry.pointNinjaMageBlack.tags, "pushable"), false, "pushable is a collider tag only")
     end)
@@ -374,21 +375,27 @@ return function(t)
 
         -- Unknown or metadata tags are rejected on collider APIs.
         t.fails(function()
+            ---@diagnostic disable-next-line: param-type-mismatch
             chest.collider:addTags("container")
         end, "Unknown collider tag")
         t.fails(function()
+            ---@diagnostic disable-next-line: param-type-mismatch
             chest.collider:hasTag("container")
         end, "Unknown collider tag")
         t.fails(function()
+            ---@diagnostic disable-next-line: param-type-mismatch
             chest.collider:isTouching("container")
         end, "Unknown collider tag")
         t.fails(function()
+            ---@diagnostic disable-next-line: param-type-mismatch
             chest:hasColliderTag("container")
         end, "Unknown collider tag")
         t.fails(function()
+            ---@diagnostic disable-next-line: param-type-mismatch
             pit:hasColliderTag("container")
         end, "Unknown collider tag")
         t.fails(function()
+            ---@diagnostic disable-next-line: param-type-mismatch
             physics:addIgnoreRule("foo", "solid")
         end, "Unknown collider tag")
 

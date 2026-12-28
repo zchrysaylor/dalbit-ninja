@@ -8,7 +8,6 @@ PlayerIdleState.__index = PlayerIdleState
 setmetatable(PlayerIdleState, { __index = BaseState })
 
 PlayerIdleState.STATE_NAME = "idle"
--- attacks start immediately from this state instead of being buffered
 PlayerIdleState.ACCEPTS_ACTIONS = true
 
 ---Called when this state becomes active.

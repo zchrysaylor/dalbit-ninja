@@ -103,7 +103,7 @@ function fonts.get(role, scale)
     return font
 end
 
----Rebuild all active role fonts for `scale` (defaults to `View.getScale()`), update `GFonts`,
+---Rebuild all active role fonts for `scale` (defaults to `View.getScale()`)
 ---and notify listeners registered via `Fonts.onRebuild`.
 ---@param scale? number
 ---@return number scale
@@ -112,11 +112,7 @@ function fonts.rebuild(scale)
     fonts.scale = nextScale
 
     for role in pairs(fonts.defs) do
-        local font = fonts.get(role, nextScale)
-        fonts.current[role] = font
-        if GFonts then
-            GFonts[role] = font
-        end
+        fonts.current[role] = fonts.get(role, nextScale)
     end
 
     for _, listener in ipairs(listeners) do

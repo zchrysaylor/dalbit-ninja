@@ -49,6 +49,7 @@ physics.colliderIgnores = physicsIgnore.colliderIgnores
 ---@field owner table The object that owns this collider
 ---@field physics physics Physics instance that created this collider
 ---@field tags table<ColliderTag, boolean>
+---@field block? any Height metadata attached to `"block"` colliders.
 ---@field savedTags? table<ColliderTag, boolean> Tags stashed by `ignore()`, restored by `unignore()`.
 ---@field savedFilters? table<love.Fixture, integer[]> Fixture filter data stashed by `ignore()`.
 local collider = {}
@@ -306,6 +307,7 @@ end
 ---@field tags? ColliderTag[] Initial collider tags.
 
 ---Create a new collider in the physics world.
+---Registers the returned collider as the primary fixture's user data so spatial queries can recover it.
 ---@param x number Center X position in pixels
 ---@param y number Center Y position in pixels
 ---@param opts? ColliderOpts
@@ -325,7 +327,7 @@ function physics:collider(x, y, opts)
     local physicsShape
     if shape == "octagon" then
         physicsShape = shapes.octagon(width, height, bevel)
-    else -- "rectangle" default
+    else
         physicsShape = shapes.rectangle(width, height)
     end
 
@@ -355,8 +357,6 @@ function physics:collider(x, y, opts)
         end
     end
 
-    -- Registers the returned collider as the fixture's user data so spatial
-    -- queries can recover this wrapper from raw Box2D fixtures.
     fixture:setUserData(physicsCollider)
 
     return physicsCollider

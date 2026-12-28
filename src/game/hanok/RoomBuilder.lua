@@ -2,7 +2,7 @@
 ---Moving `(self.x, self.y)` lets each room bay use local pixel anchors.
 ---@class RoomBuilder
 ---@field map table Raw `MapData` table under construction.
----@field area table Structured Hanok area metadata attached under `map.properties.hanok`.
+---@field area HanokArea Structured Hanok area metadata attached under `map.properties.hanok`.
 ---@field x number Local origin X offset in pixels.
 ---@field y number Local origin Y offset in pixels.
 ---@field index? integer Current bay index while composing multi-bay decks.
@@ -121,8 +121,8 @@ end
 ---Register an interactive point in `self.area.points` relative to `(self.x, self.y)`.
 ---@param x number
 ---@param y number
----@param action table
----@return table
+---@param action HanokPoint
+---@return HanokPoint
 function RoomBuilder:point(x, y, action)
     local pt = Util.shallowCopy(action)
     pt.x = self.x + x
@@ -169,12 +169,12 @@ end
 ---@param room? integer
 ---@param via? string
 ---@param walk? string
----@return table
+---@return HanokPoint
 function RoomBuilder:link(x, y, label, level, room, via, walk)
     return self:point(x, y, { kind = "link", label = label, level = level, room = room, via = via, walk = walk })
 end
 
--- Prop placement helpers keyed by short scenery name (stripping the `prop` registry prefix).
+---Prop placement helpers keyed by short scenery name (stripping the `prop` registry prefix).
 RoomBuilder.props = {}
 for id in pairs(HuskRegistry) do
     RoomBuilder.props[id:gsub("^prop", "")] = function(x, y, action, apex)

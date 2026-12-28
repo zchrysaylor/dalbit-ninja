@@ -1,4 +1,4 @@
--- Constructors for collider shapes in body-local coordinates.
+---Constructors for collider shapes in body-local coordinates.
 ---@class shapes
 local shapes = {}
 

@@ -9,26 +9,21 @@ local serialize = require("src.engine.serialize")
 ---@field map string
 ---@field x number
 ---@field y number
----@field apex number
+---@field apex number Height step in `TILE_Z` units.
 
 ---@class SavePlayer
 ---@field slots table
 
----@class SaveHanok
----@field berth number
----@field skin number
----@field console number
-
 ---@class SaveSnapshot
 ---@field checkpoint SaveCheckpoint
 ---@field player SavePlayer
----@field hanok? SaveHanok Omitted when the Hanok is absent.
+---@field hanok? table Omitted when the Hanok is absent; fields are owned by the Hanok (`Flight:restore`).
 
 ---@class SaveData
 ---@field format integer
 ---@field checkpoint? SaveCheckpoint Omitted until the first commit.
 ---@field player SavePlayer
----@field hanok? SaveHanok Omitted when the Hanok is absent.
+---@field hanok? table Omitted when the Hanok is absent; fields are owned by the Hanok (`Flight:restore`).
 ---@field states table<SaveBucket, table<string, any>>
 
 ---@class save
@@ -97,15 +92,8 @@ local function normalize(data)
         return false
     end
 
-    if hanok ~= nil then
-        if
-            type(hanok) ~= "table"
-            or type(hanok.berth) ~= "number"
-            or type(hanok.skin) ~= "number"
-            or type(hanok.console) ~= "number"
-        then
-            return false
-        end
+    if hanok ~= nil and type(hanok) ~= "table" then
+        return false
     end
 
     for _, bucket in ipairs(BUCKETS) do
@@ -169,6 +157,7 @@ end
 
 ---Load `slot` and make it the active save, upgrading older formats.
 ---"missing" activates the slot with no data. "corrupt" and "newer" leave the active save untouched.
+---A failed migration write still returns "ok" with `save.dirty = true`.
 ---@param slot integer
 ---@return SaveStatus
 function save.load(slot)
@@ -254,6 +243,7 @@ function save.getState(bucket, key)
 end
 
 ---Record persistent state for `key` in the active save. Nil and false remove the entry.
+---Validates serializability eagerly and raises immediately on an unknown bucket or unserializable value.
 ---Does nothing when no save is loaded.
 ---@param bucket SaveBucket
 ---@param key string
@@ -268,7 +258,7 @@ function save.setState(bucket, key, value)
         value = nil
     end
     if value ~= nil then
-        serialize.lua(value) -- raises here rather than at the next write
+        serialize.lua(value)
     end
     if type(value) ~= "table" and entries[key] == value then
         return

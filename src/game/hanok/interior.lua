@@ -19,7 +19,6 @@ local interior = {
 }
 
 local builders = {
-    [0] = bridge.build,
     [interior.ANNEX_LEVEL] = plan.annex,
     [interior.SHAFT_LEVEL] = tower.build,
     [interior.LOFT_LEVEL] = loft.build,
@@ -35,15 +34,24 @@ function interior.build(level, room, address, entrance)
     if level == "grounds" then
         return grounds.build(room or 1)
     end
-    local build = builders[level] or plan.deck
-    return build(level, address or room, entrance)
+    if type(level) ~= "number" then
+        error("Expected integer Hanok level, got " .. tostring(level))
+    end
+    if level == 0 then
+        return bridge.build()
+    end
+    local build = builders[level]
+    if build then
+        return build(level, address or room or 1, entrance)
+    end
+    return plan.deck(level, address or room)
 end
 
 ---Resolve a passage destination into its target `MapData` and optional arrival coordinates.
 ---A passage leads to the corresponding fitting, while an unpaired pod entrance leads to the room's
 ---ordinary doorway. Keeps the original route home across annex address changes.
----@param from table
----@param destination table
+---@param from HanokArea
+---@param destination HanokDestination
 ---@return MapData map
 ---@return number? destX
 ---@return number? destY
@@ -80,7 +88,7 @@ local function roomAt(x, y)
 end
 
 ---Format the HUD title for the current Hanok interior `area`.
----@param area table
+---@param area HanokArea
 ---@return string
 function interior.location(area)
     if area.loft then
@@ -100,7 +108,7 @@ function interior.location(area)
 end
 
 ---Return the north and south bay names when standing by a gallery doorway.
----@param area table
+---@param area HanokArea
 ---@param player Player
 ---@return string? north
 ---@return string? south
@@ -119,7 +127,7 @@ end
 
 ---Ease the camera towards the center of a bay once through its doorway.
 ---Only shifts the target, so the lens retains its normal follow and clamping.
----@param area? table
+---@param area? HanokArea
 ---@param player Player
 ---@return number? focusX
 ---@return number? focusY
@@ -147,7 +155,7 @@ function interior.focus(area, player)
 end
 
 ---Return the visual vertical float offset in pixels for floating shrines or bath pools.
----@param area? table
+---@param area? HanokArea
 ---@param player Player
 ---@param time number
 ---@return number
@@ -214,6 +222,7 @@ end
 ---@return number y
 function interior.route(hanok, player)
     local wp, a = hanok.waypoint, hanok.area
+    assert(wp and a, "interior.route requires an active waypoint and area")
     if a.loft then
         return "Down the spiral stair", a.stair.x, a.stair.y
     elseif a.shaft then
@@ -261,7 +270,7 @@ end
 ---Return wayfinding guidance unless the pilot is already standing at the target fitting.
 ---@param hanok Hanok
 ---@param player Player
----@param point? table
+---@param point? HanokPoint
 ---@return string? label
 ---@return number? x
 ---@return number? y

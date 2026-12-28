@@ -524,7 +524,8 @@ function view.hud(realm)
                 tag(Flight.sites[flight.target].name, W, 0, c.textMuted, "right")
             end
             local brake, beside = hanok:brakePrompt(player, point)
-            local pointer = brake
+            local pointer = point
+                and brake
                 and Input.activeDevice ~= "gamepad"
                 and fittings.onBrake(point, Lens.getMouseWorldPosition())
             local click = pointer and ("{{input:primary_attack}} to " .. (flight.brake and "release" or "brake"))

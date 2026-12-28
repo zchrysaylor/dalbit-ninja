@@ -241,6 +241,9 @@ end
 ---@return nil
 local function drawBlockPlacePreview(editor, target)
     local mapData = editor.realm.mapData
+    if not mapData then
+        return
+    end
     local tileW = mapData.tileWidth
     local tileH = mapData.tileHeight
     local mat = TileAtlas.getMaterial(target.material.type, target.material.variant)

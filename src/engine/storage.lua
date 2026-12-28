@@ -15,10 +15,11 @@ local storage = {}
 ---@type table<string, string>
 storage.files = {}
 
--- Whether storage uses the LÖVE save directory instead of `files`.
+---Whether storage uses the LÖVE save directory instead of `files`.
 local onDisk = false
 
 ---Return the stored text at `path`, or nil if there is none.
+---An unreadable file counts as corrupt (`""`) rather than missing.
 ---@param path string
 ---@return string?
 local function readText(path)
@@ -28,7 +29,6 @@ local function readText(path)
     if not love.filesystem.getInfo(path, "file") then
         return nil
     end
-    -- An unreadable file counts as corrupt rather than missing.
     return love.filesystem.read(path) or ""
 end
 
@@ -105,7 +105,6 @@ function storage.write(path, value, validator)
     end
 
     -- The backup is complete before the main file changes, so an interrupted write always leaves one intact.
-    -- Never let a corrupt main file replace a backup that may still be good.
     local status, _, previousText = readFile(path, validator)
     if status == "ok" and previousText then
         local ok, err = writeText(path .. ".bak", previousText)

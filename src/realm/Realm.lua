@@ -1,6 +1,9 @@
 local drawLayers = require("src.tilemap.drawLayers")
 local Hanok = require("src.game.hanok.Hanok")
 
+---Active game world container for the current map, physics simulation, entities, combat,
+---navigation, weather, and rendering. Owns map lifecycle (`enterMap`/`replaceMapData`/`destroyAll`)
+---while persisting the player and Hanok across map loads.
 ---@class Realm
 ---@field bgColor number[] Background color of empty tiles (from `mapData.properties.bgColor` or black default).
 ---@field world love.World Box2D physics world (zero gravity, top-down).
@@ -188,7 +191,8 @@ local function spawnAll(spawner, context, records, map)
     return list
 end
 
----Install a map's spawns, weather, and compiled geometry. Edits and undo use `refreshEdit`.
+---Install a map's spawns, weather, and compiled geometry. Destroys existing map entities first
+---and leaves player placement and camera reset to `enterMap`. Edits and undo use `refreshEdit`.
 ---@param map MapData
 ---@param opts? {markClean?: boolean}
 ---@return nil
@@ -201,13 +205,14 @@ function Realm:replaceMapData(map, opts)
     self.warps = spawnAll(WarpSpawner, self.physics, spawns.warps, map)
     self.souls = spawnAll(SoulSpawner, self:getSoulSpawnContext(), spawns.souls, map)
     self.husks = spawnAll(HuskSpawner, self.physics, spawns.husks, map)
+    local mapW, mapH = map:getPixelDimensions()
     self.weather = map.properties.weather
         and {
             kind = map.properties.weather,
             x = 0,
             y = 0,
-            w = map.width * map.tileWidth,
-            h = map.height * map.tileHeight,
+            w = mapW,
+            h = mapH,
         }
     self.hanok:populate(self)
     self:rebuildMap()
@@ -246,7 +251,7 @@ local function isDeckHusk(husk)
     return husk.platform ~= nil or husk.walkableTop
 end
 
----Register a Husk spawned during play.
+---Register a Husk spawned during play, keeping `supportId`, platform decks, and `NavGraph` synced.
 ---@param husk Husk
 ---@return nil
 function Realm:addHusk(husk)
@@ -255,7 +260,7 @@ function Realm:addHusk(husk)
     if isDeckHusk(husk) then
         self:syncPlatforms()
     end
-    self.navGraph.obstacleFrame = nil
+    self.navGraph:markObstaclesChanged()
 end
 
 ---Apply the same invalidation rules to an editor stroke, its undo, and its redo.
@@ -267,16 +272,18 @@ function Realm:refreshEdit(tool)
         return
     end
 
-    local map = self.mapData
-    self.mapQuery.mapData = map
+    local map = assert(self.mapData, "Realm:refreshEdit requires active mapData")
+    local mapQuery = assert(self.mapQuery, "Realm:refreshEdit requires active mapQuery")
+    mapQuery.mapData = map
     if tool == "terrain" or tool == "sticker" then
-        MapCompiler.refreshOverlay(map, self.compiledMap, tool)
-        self.tileRenderer:refreshOverlay(tool)
+        local overlayTool = tool == "terrain" and "terrain" or "sticker"
+        MapCompiler.refreshOverlay(map, assert(self.compiledMap, "Realm:refreshEdit requires compiledMap"), overlayTool)
+        self.tileRenderer:refreshOverlay(overlayTool)
     elseif tool == "soul" then
         SoulSpawner.destroyAll(self.souls)
         self.souls = spawnAll(SoulSpawner, self:getSoulSpawnContext(), map.spawns.souls, map)
         for _, soul in ipairs(self.souls) do
-            Height.updateFooting(soul, self.mapQuery)
+            Height.updateFooting(soul, mapQuery)
         end
     elseif tool == "husk" then
         HuskSpawner.destroyAll(self.husks)
@@ -285,7 +292,7 @@ function Realm:refreshEdit(tool)
         for _, husk in ipairs(self.husks) do
             self:refreshVesselSupport(husk)
         end
-        self.navGraph:bind(self.mapQuery, self.husks)
+        self.navGraph:bind(mapQuery, self.husks)
         self:syncPlatforms()
     end
     self:refreshMapDirty()
@@ -325,6 +332,7 @@ end
 ---Load a custom `MapData` room by name, destroying existing map entities first.
 ---Spawns barriers, warps, souls, and husks from the map definition, compiles geometry/colliders,
 ---and positions the player at `(destX, destY, destApex)` or `mapData.defaultSpawn`.
+---Passing `destX, destY` without `destApex` spawns at height 0 even on plateaus.
 ---@param mapName string Filename stem under maps/ (e.g. "map-start", "map-tent", "test-plateau")
 ---@param destX? number Player spawn X in pixels (optional)
 ---@param destY? number Player spawn Y in pixels (optional)
@@ -335,6 +343,7 @@ function Realm:loadMap(mapName, destX, destY, destApex)
 end
 
 ---Install an authored map or a generated deck through the same physics and camera reset.
+---Passing `destX, destY` without `destApex` spawns at height 0 even on plateaus.
 ---@param map MapData
 ---@param destX? number
 ---@param destY? number
@@ -381,14 +390,14 @@ function Realm:flushRemovedHusks()
     if removedDeck then
         self:syncPlatforms()
     elseif removed then
-        self.navGraph.obstacleFrame = nil
+        self.navGraph:markObstaclesChanged()
     end
 end
 
 ---Resolve a ranged aim target against this Realm's `mapQuery` and live damageable entities.
 ---@param shooter Vessel
----@param mouseX number
----@param mouseY number
+---@param mouseX number Aim X in visual world coordinates.
+---@param mouseY number Aim Y in visual world coordinates.
 ---@param launchOffsetZ number
 ---@param fallbackDirX number
 ---@param fallbackDirY number
@@ -465,7 +474,10 @@ function Realm:update(dt)
     GWorldFlux:update(dt) -- before caching mapQuery: a tween callback may load another map
 
     local mapQuery = self.mapQuery
-    self.navGraph.frame = self.navGraph.frame + 1
+    if not mapQuery then
+        return
+    end
+    self.navGraph:beginTick()
 
     self.player:update(dt)
     Height.updateVertical(self.player, dt, mapQuery)
@@ -511,9 +523,7 @@ function Realm:update(dt)
         projectile:advance(mapQuery)
     end
 
-    -- Apply hitbox/hurtbox overlaps recorded during the physics step, after positions are synced
-    -- so knockback uses current positions. Projectiles stopped by cover outlive the impact
-    -- by one step, so a shuriken that reaches an enemy and then a wall in the same step still lands its hit.
+    -- Resolve overlaps after position sync so knockback uses current positions (see `Projectile:advance`).
     self.combat:resolve()
 
     for _, projectile in pairs(self.projectiles) do
@@ -608,6 +618,7 @@ function Realm:destroyAll()
     self.savedMapSerialized = nil
     self.mapDirty = false
     self.editorGhost = nil
+    self.hitstopTimer = 0
 end
 
 ---Destroy realm-owned entities and event subscriptions.

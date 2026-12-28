@@ -3,6 +3,7 @@
 ---@class BaseState
 ---@field stateName string Name assigned by each concrete state.
 ---@field inputContext InputContext? Input binding context for stacked game states.
+---@field ACCEPTS_ACTIONS? boolean Whether `Player:canAct()` permits starting attacks/jumps from this state.
 local BaseState = {}
 BaseState.__index = BaseState
 

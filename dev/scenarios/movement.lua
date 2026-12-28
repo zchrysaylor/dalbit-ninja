@@ -6,11 +6,14 @@ return function(s)
     local function landed()
         return not player.isAirborne
     end
+    local function frames(seconds)
+        return math.ceil(seconds * s.hz())
+    end
 
     -- Diagonal movement normalizes speed and coasts cleanly to idle.
     s.press(KEY_LEFT)
     s.press(KEY_UP)
-    s.wait(30)
+    s.waitSeconds(0.5)
     local vx, vy = player:getLinearVelocity()
     s.expect(math.abs(math.sqrt(vx * vx + vy * vy) - player.speed) < 0.1, "diagonals keep walk speed")
     local releaseX, releaseY = player.x, player.y
@@ -23,7 +26,7 @@ return function(s)
         s.waitUntil(function()
             local sx, sy = player:getLinearVelocity()
             return anim.pose == "idle" and sx == 0 and sy == 0
-        end, 30),
+        end, frames(0.5)),
         "coasts and settles to idle"
     )
     local coast = math.sqrt((player.x - releaseX) ^ 2 + (player.y - releaseY) ^ 2)
@@ -35,12 +38,12 @@ return function(s)
     s.expect(
         s.waitUntil(function()
             return player.vz < 0 and anim.pose == "fall"
-        end, 35),
+        end, frames(35 / 60)),
         "descending normal jump enters fall pose"
     )
     s.tap(KEY_JUMP)
     s.expect(player.vz > 0 and anim.pose == "flip", "second press flips while descending")
-    s.wait(4)
+    s.waitSeconds(4 / 60)
     s.press(KEY_LEFT)
     s.tap(KEY_JUMP)
     s.expect(anim.current == anim.front.flip and anim.left, "turn during flip switches view and mirrors")
@@ -49,7 +52,7 @@ return function(s)
     s.expect(
         s.waitUntil(function()
             return anim.pose == "fall"
-        end, 15),
+        end, frames(0.25)),
         "spin opens into fall pose"
     )
     local peak = player.z
@@ -57,7 +60,7 @@ return function(s)
         s.waitUntil(function()
             peak = math.max(peak, player.z)
             return landed()
-        end, 45),
+        end, frames(0.75)),
         "flip lands cleanly"
     )
     s.expect(math.abs(peak - (21.6 + 2 * TILE_Z)) < 0.5, string.format("flip adds two steps (peak=%.1f)", peak))
@@ -66,7 +69,7 @@ return function(s)
     s.expect(
         s.waitUntil(function()
             return anim.pose == "idle"
-        end, 30),
+        end, frames(0.5)),
         "landing settles into idle"
     )
 
@@ -74,13 +77,13 @@ return function(s)
     realm:loadMap("test-plateau", 128, 144)
     s.press(KEY_UP)
     s.tap(KEY_JUMP)
-    s.expect(s.waitUntil(landed, 40) and player.elevation == 0, "normal jump stays below 32px rim")
+    s.expect(s.waitUntil(landed, frames(40 / 60)) and player.elevation == 0, "normal jump stays below 32px rim")
     s.tap(KEY_JUMP)
-    s.wait(8)
+    s.waitSeconds(8 / 60)
     s.tap(KEY_JUMP)
-    s.expect(s.waitUntil(landed, 50) and player.elevation == 32, "flip climbs onto 32px plateau")
+    s.expect(s.waitUntil(landed, frames(50 / 60)) and player.elevation == 32, "flip climbs onto 32px plateau")
     s.release(KEY_UP)
-    s.wait(10)
+    s.waitSeconds(10 / 60)
     s.screenshot("on-plateau")
 
     local function walkOffRim()
@@ -88,7 +91,7 @@ return function(s)
         s.expect(
             s.waitUntil(function()
                 return player.isAirborne
-            end, 50),
+            end, frames(50 / 60)),
             "walks off plateau rim"
         )
         s.release(KEY_DOWN)
@@ -97,24 +100,17 @@ return function(s)
     walkOffRim()
     s.tap(KEY_JUMP)
     s.expect(player.vz > 0 and anim.pose == "jump", "coyote time allows a jump just after leaving a ledge")
-    s.waitUntil(landed, 60)
-
-    realm:loadMap("test-plateau", 128, 120, 4)
-    walkOffRim()
-    s.waitSeconds(0.15)
-    s.tap(KEY_JUMP)
-    s.expect(player.vz < 0 and anim.pose == "fall", "a late ledge drop can neither jump nor flip")
-    s.waitUntil(landed, 30)
+    s.waitUntil(landed, frames(1.0))
 
     -- Flip window expires over a longer drop, and overhead ceilings still clamp a boosted jump.
     realm:loadMap("test-plateau", 128, 120, 4)
     s.press(KEY_DOWN)
     s.tap(KEY_JUMP)
-    s.wait(36)
+    s.waitSeconds(0.6)
     s.release(KEY_DOWN)
     s.tap(KEY_JUMP)
     s.expect(player.isAirborne and player.vz < 0 and anim.pose == "fall", "flip window expires over a longer drop")
-    s.waitUntil(landed, 30)
+    s.waitUntil(landed, frames(0.5))
 
     realm:loadMap("test-plateau", 256, 80)
     s.expect(anim.pose == "idle", "entering a new map resets to idle")
@@ -123,6 +119,6 @@ return function(s)
     s.expect(anim.pose == "flip", "fresh jump after map load can flip")
     s.waitUntil(function()
         return player.vz <= 0
-    end, 12)
+    end, frames(0.2))
     s.expect(player.z == 24 - player.zHeight and player.elevation == 0, "ceiling clamps boosted jump")
 end

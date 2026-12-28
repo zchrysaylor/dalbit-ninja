@@ -16,7 +16,7 @@
 ---@field damageSource DamageSourceConfig Damage dealt on hit.
 ---@field team? string Allegiance; defaults to the owner's team. No team damages every team.
 ---@field ignore? Vessel Entity this hitbox never damages (e.g. a projectile's thrower).
----@field hitOnce? boolean Damage each target at most once over this hitbox's lifetime.
+---@field hitOnce? boolean Hit each target at most once over this hitbox's lifetime; also gates nudging non-damageable hurtboxes.
 ---@field requiresLineOfSight? boolean Whether static geometry between owner and target blocks the hit.
 ---@field onHit? fun(hitbox: Hitbox, target: Vessel) Called after damage is applied.
 
@@ -28,7 +28,7 @@
 ---@field damageSource DamageSource Damage dealt on hit.
 ---@field team? string Allegiance used for friendly-fire checks.
 ---@field ignore? Vessel Entity this hitbox never damages.
----@field hitOnce boolean Damage each target at most once over this hitbox's lifetime.
+---@field hitOnce boolean Hit each target at most once over this hitbox's lifetime; also gates nudging non-damageable hurtboxes.
 ---@field requiresLineOfSight boolean Whether static geometry between owner and target blocks the hit.
 ---@field onHit? fun(hitbox: Hitbox, target: Vessel) Called after damage is applied.
 ---@field hitTargets table<Vessel, boolean> Targets already damaged (tracked when hitOnce is set).

@@ -452,7 +452,6 @@ function EditorState:drawWorkingGrid()
         love.graphics.line(0, y, mapW, y)
     end
 
-    -- Highlight the room boundary at the active working height.
     love.graphics.setColor(0.91, 0.76, 0.44, 0.55)
     love.graphics.rectangle("line", 0, shiftY, mapW, mapH)
 end

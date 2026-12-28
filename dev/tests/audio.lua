@@ -1,65 +1,60 @@
 local BELL = "audio/hanok/bell.flac"
-local CLICK = "audio/hanok/click.flac"
+local CLICK = "audio/ui/click.flac"
 local ROTOR = "audio/hanok/rotor.flac"
 local BUSES = { "master", "sfx", "music", "ambience", "ui" }
 
 local newSource = love.audio.newSource
-local realPrint = print
 
-local function reset()
-    love.audio.newSource = newSource
-    _G.print = realPrint
+local function resetAudioState()
     Audio.stopAll()
     for _, bus in ipairs(BUSES) do
         Audio.setVolume(bus, 1)
     end
 end
 
----Record every streamed source the engine opens, in order.
----@return love.Source[]
-local function captureStreams()
-    local streams = {}
-    local function spy(path, kind)
-        local source = newSource(path, kind)
-        if kind == "stream" then
-            table.insert(streams, source)
-        end
-        return source
-    end
-    love.audio.newSource = spy
-    return streams
-end
-
----@return string[]
-local function capturePrints()
-    local lines = {}
-    _G.print = function(line)
-        table.insert(lines, line)
-    end
-    return lines
-end
-
 ---@param t TestHarness
 return function(t)
-    ---Run a muted test and always restore the audio state, even when it fails.
+    ---Record every streamed source the engine opens, in order.
+    ---@return love.Source[]
+    local function captureStreams()
+        local streams = {}
+        local function spy(path, kind)
+            local source = newSource(path, kind)
+            if kind == "stream" then
+                table.insert(streams, source)
+            end
+            return source
+        end
+        t.stub(love.audio, "newSource", spy)
+        return streams
+    end
+
+    ---@return string[]
+    local function capturePrints()
+        local lines = {}
+        t.stub(_G, "print", function(line)
+            table.insert(lines, line)
+        end)
+        return lines
+    end
+
+    ---Run a muted test and always restore the audio state before reporting pass/fail.
     local function audioTest(name, fn)
         t.test(name, function()
-            reset()
+            t.defer(resetAudioState)
+            resetAudioState()
             Audio.setVolume("master", 0)
             fn()
         end)
-        reset()
     end
 
-    audioTest("bank forwards options and returns the voice", function()
-        local voice = assert(Audio.bank("audio/hanok/")("bell", { bus = "ui", volume = 0.5, pitch = 1.5 }))
-        t.eq(voice.bus, "ui")
-        t.eq(voice.source:isPlaying(), true)
-        t.near(voice.source:getVolume(), 0.5)
-        t.near(voice.source:getPitch(), 1.5)
-    end)
-
     audioTest("the default pool steals the oldest voice on the ninth play", function()
+        local banked = assert(Audio.bank("audio/hanok/")("bell", { bus = "ui", volume = 0.5, pitch = 1.5 }))
+        t.eq(banked.bus, "ui")
+        t.eq(banked.source:isPlaying(), true)
+        t.near(banked.source:getVolume(), 0.5)
+        t.near(banked.source:getPitch(), 1.5)
+
         local voices = {}
         for i = 1, 9 do
             voices[i] = assert(Audio.play(BELL))

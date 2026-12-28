@@ -184,7 +184,9 @@ return function(t)
         physics:update(1 / 60)
 
         -- Query at (130, 100) radius 5: overlaps the 40px sensors, NOT the 12x12 body at (100, 100)
-        local hits = Collision.queryCircleArea(world, 130, 100, 5, { "soul" })
+        local hits = Collision.queryCircleArea(world, 130, 100, 5, function(collider)
+            return collider:hasTag("soul")
+        end)
         t.eq(#hits, 0, "sensor fixtures must be ignored by queryCircleArea")
 
         hb:destroy()

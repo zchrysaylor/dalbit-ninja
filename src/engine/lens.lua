@@ -156,7 +156,7 @@ function lens.snapTo(player, map, focusX, focusY)
     cam:lookAt(targetX, targetY)
 end
 
--- World-space cursor set by scripted dev input (`dev/scenario.lua`); nil in normal runs.
+---World-space cursor set by scripted dev input (`dev/scenario.lua`); nil in normal runs.
 ---@type {x: number, y: number}?
 local virtualMouse = nil
 

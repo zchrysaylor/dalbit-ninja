@@ -4,18 +4,18 @@ local Vessel = require("src.vessel.Vessel")
 ---@field speed number Movement speed in pixels/sec.
 ---@field direction? string Initial facing direction.
 ---@field hurtbox? HurtBoxConfig Optional damage receiver.
----@field hitbox? HitboxConfig Optional contact damage dealt to overlapping hurtboxes.
----@field health? number Initial health points.
+---@field hitbox? HitboxConfig Optional contact damage dealt repeatedly while overlapping (`canTakeDamage` gates repeats).
+---@field health? number Initial health points. Defaults to 1.
 
 ---Shared base for moving, animated entities (Challacade's "Mob").
 ---Abstract: has no `new`. Concrete subclasses (`Player`, `Npc`) call `Soul.init` from their own `init`,
 ---override `createStateMachine`, and set `INITIAL_STATE`.
+---`colliderTags` are merged with `"soul"` (and `"passThrough"` unless `"pushable"` is present).
 ---@class Soul : Vessel
 ---@field speed number Movement speed in pixels/sec.
 ---@field animations table Directional animation set.
 ---@field grid any Animation frame grid.
 ---@field direction? string Current facing direction.
----@field hurtbox? HurtBox Optional damage receiver.
 ---@field hitbox? Hitbox Optional contact damage dealt to overlapping hurtboxes.
 ---@field health number Current health points.
 ---@field previousX number Previous frame X position.
@@ -191,12 +191,13 @@ end
 
 ---Assign Soul fields on top of `Vessel:init`. Fields only; `Vessel.new` builds animations and the
 ---state machine afterwards, and the initial state's `enterState` syncs the directional animation.
+---Merges `"soul"` into `colliderTags` and adds `"passThrough"` unless `"pushable"` is present so Souls
+---overlap instead of shoving. Contact hitboxes hit repeatedly while overlapping (`canTakeDamage` gates repeats).
 ---@param def SoulDef
 ---@return nil
 function Soul:init(def)
     local vesselDef = Util.shallowCopy(def)
     vesselDef.tags = Tag.merge(def.tags)
-    -- Souls overlap each other (`passThrough` ignores `passThrough`) unless they opt into shoving as `pushable`.
     vesselDef.colliderTags = Tag.merge({ "soul" }, def.colliderTags)
     if not Tag.has(vesselDef.colliderTags, "pushable") then
         vesselDef.colliderTags = Tag.merge(vesselDef.colliderTags, { "passThrough" })
@@ -215,7 +216,6 @@ function Soul:init(def)
         if def.hurtbox then
             self.hurtbox = HurtBox.new(self, def.hurtbox)
         end
-        -- Contact hitboxes hit repeatedly while overlapping; the target's canTakeDamage gates repeats.
         if def.hitbox then
             self.hitbox = Hitbox.new(self, def.hitbox)
         end

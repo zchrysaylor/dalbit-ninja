@@ -1,7 +1,7 @@
 ---@class DamageSourceConfig
 ---@field type string Damage type this source deals.
 ---@field amount? number Damage amount dealt. Defaults to 1.
----@field knockbackSpeed? number Knockback speed applied by this damage source.
+---@field knockbackSpeed? number Knockback speed applied by this damage source. Defaults to 200.
 ---@field stunDuration? number Seconds the target's AI is suspended so knockback plays out. Defaults to 0.1.
 ---@field hitstopDuration? number Seconds the realm freezes when this lands. Defaults to 0 (no freeze).
 

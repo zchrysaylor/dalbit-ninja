@@ -51,17 +51,20 @@ function SurfaceMask:build(compiled, staticPool, staticCount, groundBlock, platf
     for i = 1, staticCount do
         local entry = staticPool[i]
         if entry.kind == "tile" and (entry.maskRole == "cap" or entry.maskRole == "wall") then
-            if entry.x < minX then
-                minX = entry.x
-            end
-            if entry.x + entry.width > maxX then
-                maxX = entry.x + entry.width
-            end
-            if entry.y < minY then
-                minY = entry.y
-            end
-            if entry.y + entry.height > maxY then
-                maxY = entry.y + entry.height
+            local ex, ey, ew, eh = entry.x, entry.y, entry.width, entry.height
+            if ex and ey and ew and eh then
+                if ex < minX then
+                    minX = ex
+                end
+                if ex + ew > maxX then
+                    maxX = ex + ew
+                end
+                if ey < minY then
+                    minY = ey
+                end
+                if ey + eh > maxY then
+                    maxY = ey + eh
+                end
             end
         end
     end
@@ -72,11 +75,12 @@ function SurfaceMask:build(compiled, staticPool, staticCount, groundBlock, platf
             local owner = plat.owner
             if owner and not owner:isRemoved() then
                 if plat.isSolidTop then
-                    if plat.elevation > 0 then
+                    local elev = plat.elevation
+                    if elev and elev > 0 then
                         minX = math.min(minX, plat.left)
                         maxX = math.max(maxX, plat.right)
-                        minY = math.min(minY, plat.top - plat.elevation)
-                        maxY = math.max(maxY, plat.bottom - plat.elevation)
+                        minY = math.min(minY, plat.top - elev)
+                        maxY = math.max(maxY, plat.bottom - elev)
                     end
                 else
                     local dx, dy = owner:getDrawPosition()

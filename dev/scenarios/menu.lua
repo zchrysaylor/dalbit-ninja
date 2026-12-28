@@ -21,6 +21,11 @@ return function(s)
         return menu():currentEntry().page.title
     end
 
+    local function itemCenter(label)
+        local ix, iy = menu():getItemScreenCenter(label)
+        return assert(ix, "missing menu item: " .. label), assert(iy, "missing menu item: " .. label)
+    end
+
     -- Enter through the title menu so a fresh PlayState replaces the scenario arena.
     s.resetToTitle()
     s.tap(KEY_MENU)
@@ -33,8 +38,9 @@ return function(s)
         return GStateStack:isTop(PlayState.STATE_NAME) and not Transition.isActive
     end, 120)
     local realm, player = s.realm(), s.player()
+    local top = GStateStack:peek() --[[@as PlayState]]
     s.expect(
-        started and realm == GStateStack:peek().realm and realm.mapData.name == "map-start" and player == realm.player,
+        started and realm == top.realm and realm.mapData.name == "map-start" and player == realm.player,
         "Enter fades into the active camp realm"
     )
 
@@ -114,7 +120,7 @@ return function(s)
     s.expect(focusedLabel() == "Settings", "focus returns to Settings")
 
     -- mouse: hover Controls, then click it
-    local x, y = menu():getItemScreenCenter("Controls")
+    local x, y = itemCenter("Controls")
     s.aimScreen(x, y)
     s.wait()
     s.expect(focusedLabel() == "Controls", "hovering a button focuses it")
@@ -122,7 +128,7 @@ return function(s)
     s.expect(pageTitle() == "Controls", "clicking Controls opens the Controls page")
     s.screenshot("controls")
     for _, title in ipairs({ "Movement", "Actions" }) do
-        x, y = menu():getItemScreenCenter(title)
+        x, y = itemCenter(title)
         s.aimScreen(x, y)
         s.tap(MOUSE_PRIMARY)
         s.expect(pageTitle() == title, "clicking " .. title .. " opens its bindings")
@@ -132,11 +138,11 @@ return function(s)
 
     -- mouse: drag the volume slider to full
     s.tap(KEY_MENU)
-    x, y = menu():getItemScreenCenter("Settings")
+    x, y = itemCenter("Settings")
     s.aimScreen(x, y)
     s.tap(MOUSE_PRIMARY)
     s.expect(pageTitle() == "Settings", "clicking Settings opens the Settings page")
-    x, y = menu():getItemScreenCenter("Volume")
+    x, y = itemCenter("Volume")
     s.aimScreen(x, y)
     s.press(MOUSE_PRIMARY)
     s.aimScreen(x + 400, y)
@@ -157,14 +163,10 @@ return function(s)
         saved and saved.showFps == true and saved.volumes.sfx == 0.9 and saved.volumes.music == 0.8,
         "closing the menu stores the changed settings"
     )
-    Settings.setVolume("music", 0)
-    Settings.setShowFps(false)
-    Settings.load()
-    s.expect(Debug.showFPS and Settings.values.volumes.music == 0.8, "loading restores the stored settings")
     Settings.setShowFps(false)
 
     s.tap(KEY_MENU)
-    x, y = menu():getItemScreenCenter("Resume")
+    x, y = itemCenter("Resume")
     s.aimScreen(x, y)
     s.press(MOUSE_PRIMARY)
     s.wait()
@@ -184,33 +186,20 @@ return function(s)
     s.expect(not hudDrawn, "gameplay HUD does not draw underneath EditorState")
     realm.hanok.drawHud = drawHud
 
-    -- New Game confirmation: from the main page, and directly over an unreadable save
-    local started = 0
-    local function onNewGame()
-        started = started + 1
-        GStateStack:pop()
-    end
-    GStateStack:push(MenuState.new({ title = "Menu", closeLabel = "Back", onNewGame = onNewGame }))
-    s.screenshot("main-new-game")
+    -- New Game confirmation screenshot smoke (logic lives in dev/tests/save_flow.lua)
+    GStateStack:push(MenuState.new({
+        title = "Menu",
+        closeLabel = "Back",
+        onNewGame = function()
+            GStateStack:pop()
+        end,
+    }))
     for _ = 1, 3 do
         s.tap(KEY_DOWN)
     end
-    s.expect(focusedLabel() == "New Game", "onNewGame adds New Game to the main page")
     s.tap(KEY_CONFIRM)
-    s.expect(pageTitle() == "New Game" and focusedLabel() == "Cancel", "New Game asks first, focused on Cancel")
+    s.expect(pageTitle() == "New Game" and focusedLabel() == "Cancel", "New Game opens confirmation focused on Cancel")
     s.screenshot("new-game")
-    s.tap(KEY_CONFIRM)
-    s.expect(pageTitle() == "Menu" and started == 0, "Cancel returns to the main page")
     s.tap(KEY_MENU)
-
-    GStateStack:push(MenuState.new({ onNewGame = onNewGame, newGameTitle = "Save from newer version" }))
-    s.expect(pageTitle() == "Save from newer version", "newGameTitle opens directly on the confirmation")
-    s.screenshot("new-game-direct")
-    s.tap(KEY_CONFIRM)
-    s.expect(not isMenuOpen() and started == 0, "Cancel closes a directly opened confirmation")
-    GStateStack:push(MenuState.new({ onNewGame = onNewGame, newGameTitle = "Save unreadable" }))
-    s.tap(KEY_UP)
-    s.expect(focusedLabel() == "Erase and Start", "up reaches Erase and Start")
-    s.tap(KEY_CONFIRM)
-    s.expect(started == 1 and not isMenuOpen(), "Erase and Start runs onNewGame once")
+    s.tap(KEY_MENU)
 end

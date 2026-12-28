@@ -32,6 +32,12 @@ function loadedArt.list()
     return table.concat(paths, "\n") .. "\n"
 end
 
+---Return whether `art/loaded.txt` matches the recorded paths without writing to disk.
+---@return boolean current Whether the file is already up to date.
+function loadedArt.isCurrent()
+    return love.filesystem.read(MANIFEST) == loadedArt.list()
+end
+
 ---Rewrite `art/loaded.txt` when it differs from the recorded paths.
 ---@return boolean current Whether the file was already up to date.
 function loadedArt.sync()

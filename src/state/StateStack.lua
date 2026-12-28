@@ -5,8 +5,6 @@
 local StateStack = {}
 StateStack.__index = StateStack
 
--- TODO: consider implementing contains(stateName) or popUntil(stateName) methods
-
 ---Push a state onto the stack and enter it immediately.
 ---@param state BaseState State instance to activate
 ---@param opts? table Optional options.

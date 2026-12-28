@@ -1,4 +1,4 @@
--- Collision queries and debug rendering for Box2D colliders.
+---Collision queries and debug rendering for Box2D colliders.
 local physicsIgnore = require("src.engine.physicsIgnore")
 
 ---@class collision
@@ -80,17 +80,14 @@ end
 ---@return boolean
 local function circleIntersectsPolygon(cx, cy, radius, vertices)
     local radiusSq = radius * radius
-    -- If the circle center is inside the polygon, they overlap.
     if pointInPolygon(cx, cy, vertices) then
         return true
     end
-    -- If any polygon vertex is inside the circle, they overlap.
     for i = 1, #vertices, 2 do
         if pointInCircle(vertices[i], vertices[i + 1], cx, cy, radius) then
             return true
         end
     end
-    -- If the circle reaches any polygon edge, they overlap.
     for i = 1, #vertices, 2 do
         local j = i + 2
         if j > #vertices then
@@ -119,10 +116,12 @@ local function fixtureIntersectsCircle(fixture, cx, cy, radius)
     local shapeType = shape:type()
     local body = fixture:getBody()
     if shapeType == "PolygonShape" then
+        ---@cast shape love.PolygonShape
         local vertices = { body:getWorldPoints(shape:getPoints()) }
         return circleIntersectsPolygon(cx, cy, radius, vertices)
     end
     if shapeType == "CircleShape" then
+        ---@cast shape love.CircleShape
         local bodyX, bodyY = body:getPosition()
         local offsetX, offsetY = shape:getPoint()
         local fx = bodyX + offsetX
@@ -149,7 +148,6 @@ function collision.queryCircleArea(world, x, y, radius, filter, debugFrames)
     local seen = {}
 
     if Debug.showColliders then
-        -- Keep debug query lifetimes bounded even when queries are called repeatedly.
         table.insert(collision.queryDebugDraw, {
             type = "circle",
             x = x,
@@ -381,7 +379,7 @@ function collision.drawColliders(world, alpha)
         for _, body in ipairs(bodies) do
             for _, fixture in ipairs(body:getFixtures()) do
                 if fixture:isSensor() then
-                    love.graphics.setColor(0.9, 0.3, 0.2, alpha) -- red-orange sensors
+                    love.graphics.setColor(0.9, 0.3, 0.2, alpha)
                 else
                     love.graphics.setColor(love.math.colorFromBytes(64, 39, 81, alpha * 255))
                 end
@@ -417,7 +415,6 @@ function collision.drawQueries(alpha)
         end
     end)
 
-    -- sweep expired entries in reverse to avoid index-shift bugs
     for i = #collision.queryDebugDraw, 1, -1 do
         if collision.queryDebugDraw[i].frames <= 0 then
             table.remove(collision.queryDebugDraw, i)

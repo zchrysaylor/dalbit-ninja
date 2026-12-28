@@ -5,7 +5,7 @@
 ---@field shadowMask love.Shader Clips dynamic shadows to pixels matching the shadow's supporting surface in the mask.
 local shaders = {}
 
--- Multiplying by color.a keeps setColor alpha (e.g. the player's i-frame flicker) working.
+---Multiplying by color.a keeps setColor alpha (e.g. the player's i-frame flicker) working.
 shaders.whiteout = love.graphics.newShader([[
     vec4 effect(vec4 color, Image tex, vec2 textureCoords, vec2 screenCoords) {
         float alpha = Texel(tex, textureCoords).a;
@@ -13,8 +13,8 @@ shaders.whiteout = love.graphics.newShader([[
     }
 ]])
 
--- Rasterizes opaque surface pixels with a 16-bit height (R+256*G) and 16-bit cluster/group ID (B+256*A).
--- Callers must draw with `love.graphics.setBlendMode("replace", "premultiplied")` so `uEncoded.a == 0` writes verbatim.
+---Rasterizes opaque surface pixels with a 16-bit height (R+256*G) and 16-bit cluster/group ID (B+256*A).
+---Callers must draw with `love.graphics.setBlendMode("replace", "premultiplied")` so `uEncoded.a == 0` writes verbatim.
 shaders.surfaceMaskEncode = love.graphics.newShader([[
     extern vec4 uEncoded;
 
@@ -26,9 +26,9 @@ shaders.surfaceMaskEncode = love.graphics.newShader([[
     }
 ]])
 
--- Samples the 1-texel-per-world-pixel surface mask and discards shadow fragments off the target surface.
--- Supports seamless cliff-to-bridge seams (`maskCluster == 0` on platforms) and overhang drop-shadow
--- projection onto lower terraces (`uProjectionDrop > 0` discards pixels covered by the caster's ledge/bridge).
+---Samples the 1-texel-per-world-pixel surface mask and discards shadow fragments off the target surface.
+---Supports seamless cliff-to-bridge seams (`maskCluster == 0` on platforms) and overhang drop-shadow
+---projection onto lower terraces (`uProjectionDrop > 0` discards pixels covered by the caster's ledge/bridge).
 shaders.shadowMask = love.graphics.newShader([[
     extern Image uSurfaceMask;
     extern vec2 uMaskOrigin;

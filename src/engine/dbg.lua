@@ -40,7 +40,7 @@ end
 function dbg.drawSortInspector(entries, count, alpha)
     Util.safeDraw(function()
         alpha = alpha or 1
-        local zoom = Lens.zoom
+        local zoom = View.getScale()
 
         ---@type {x: number, y: number, w: number, h: number}[]
         local placedBoxes = {}

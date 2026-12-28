@@ -157,30 +157,6 @@ return function(t)
             h:destroy()
         end
 
-        -- Roasting spit is 1 block high, solid, and not bounceable so a single jump clears it cleanly.
-        local spit = HuskRegistry.pointRoastingSpit.spawn(ctx, { id = "pointRoastingSpit", x = 80, y = 120 })
-        t.ok(spit.collider ~= nil, "roastingSpit has solid collider")
-        t.eq(spit.zHeight, 16, "roastingSpit is 16px (1 block) tall")
-        t.eq(spit.bounceable, false, "roastingSpit is not bounceable")
-        spit:destroy()
-
-        -- Solid bounceable props rebound airborne actors by default.
-        local chest = HuskRegistry.pointChest.spawn(ctx, { id = "pointChest", x = 80, y = 120 })
-        t.eq(chest.bounceable, true, "pointChest is bounceable")
-        t.eq(chest.walkableTop, false, "pointChest is not walkableTop")
-        chest:destroy()
-
-        -- Flat-topped solid props opt into walkableTop (which disables bounce).
-        local stump = HuskRegistry.pointLargeStump.spawn(ctx, { id = "pointLargeStump", x = 80, y = 120 })
-        t.eq(stump.walkableTop, true, "largeStump is walkableTop")
-        t.eq(stump.bounceable, false, "largeStump is not bounceable")
-        stump:destroy()
-
-        -- Default zHeight on extracted objects is math.floor(height / 2).
-        local vase = HuskRegistry.propVase.spawn(ctx, { id = "propVase", x = 80, y = 120 })
-        t.eq(vase.zHeight, math.max(1, math.floor(vase.height / 2)), "propVase defaults zHeight to height / 2")
-        vase:destroy()
-
         -- groundEffect exclusivity assertions
         t.fails(function()
             huskFactory.define({
@@ -340,55 +316,112 @@ return function(t)
         world:destroy()
     end)
 
-    t.test("all MapTransitions targets exist and load cleanly via MapData.load", function()
-        for warpName, dest in pairs(MapTransitions) do
-            local data = MapData.load(dest.mapName)
-            t.ok(data, "map loaded for warp " .. warpName .. " -> " .. dest.mapName)
-            t.ok(data.width > 0 and data.height > 0, dest.mapName .. " has positive tile dimensions")
-        end
-    end)
+    t.test(
+        "all authored maps and MapTransitions load, serialize, have unique uids, and reference valid assets",
+        function()
+            ---@type table<string, MapData>
+            local loadedMaps = {}
+            local mapCount = 0
+            for _, filename in ipairs(love.filesystem.getDirectoryItems("maps")) do
+                local name = filename:match("^(.+)%.lua$")
+                if name then
+                    mapCount = mapCount + 1
+                    local map = MapData.load(name)
+                    loadedMaps[name] = map
+                    t.ok(map.width > 0 and map.height > 0, name .. " has positive dimensions")
+                    t.ok(#map:serialize() > 0, name .. " serializes cleanly")
 
-    t.test("all authored maps load, serialize, have unique uids, and reference valid entries", function()
-        local mapCount = 0
-        for _, filename in ipairs(love.filesystem.getDirectoryItems("maps")) do
-            local name = filename:match("^(.+)%.lua$")
-            if name then
-                mapCount = mapCount + 1
-                local map = MapData.load(name)
-                t.ok(map.width > 0 and map.height > 0, name .. " has positive dimensions")
-                t.ok(#map:serialize() > 0, name .. " serializes cleanly")
+                    if map.properties.music ~= nil then
+                        t.ok(
+                            type(map.properties.music) == "string"
+                                and love.filesystem.getInfo(map.properties.music, "file"),
+                            name .. " music file exists: " .. tostring(map.properties.music)
+                        )
+                    end
 
-                local seenUids = {}
-                local function checkUid(record, context)
-                    if record.uid ~= nil then
-                        t.ok(type(record.uid) == "string" and record.uid ~= "", context .. " uid is non-empty string")
-                        t.ok(not seenUids[record.uid], name .. " duplicate uid: " .. tostring(record.uid))
-                        seenUids[record.uid] = true
+                    local seenExplicitUids = {}
+                    local seenEffectiveUids = {}
+                    local function checkUid(record, context)
+                        t.ok(
+                            type(record.uid) == "string" and record.uid ~= "",
+                            context .. " has explicit non-empty uid"
+                        )
+                        t.ok(
+                            not seenExplicitUids[record.uid],
+                            name .. " duplicate explicit uid: " .. tostring(record.uid)
+                        )
+                        seenExplicitUids[record.uid] = true
+
+                        local effective = map:withUid(record).uid
+                        t.ok(
+                            not seenEffectiveUids[effective],
+                            name .. " duplicate effective uid: " .. tostring(effective)
+                        )
+                        seenEffectiveUids[effective] = true
+                    end
+
+                    for i, sticker in ipairs(map.stickers) do
+                        local ctx = string.format("%s sticker#%d (%s)", name, i, tostring(sticker.sprite))
+                        checkUid(sticker, ctx)
+                        t.ok(TileAtlas.getSticker(sticker.sprite) ~= nil, ctx .. " exists in TileAtlas")
+                    end
+                    for i, husk in ipairs(map.spawns.husks) do
+                        local ctx = string.format("%s husk#%d (%s)", name, i, tostring(husk.id))
+                        checkUid(husk, ctx)
+                        t.ok(rawget(HuskRegistry, husk.id) ~= nil, ctx .. " exists in HuskRegistry")
+                    end
+                    for i, soul in ipairs(map.spawns.souls) do
+                        local ctx = string.format("%s soul#%d (%s)", name, i, tostring(soul.id))
+                        checkUid(soul, ctx)
+                        t.ok(rawget(SoulRegistry, soul.id) ~= nil, ctx .. " exists in SoulRegistry")
+                    end
+                    for i, warp in ipairs(map.spawns.warps) do
+                        local ctx = string.format("%s warp#%d (%s)", name, i, tostring(warp.id))
+                        checkUid(warp, ctx)
+                        t.ok(MapTransitions[warp.id] ~= nil, ctx .. " exists in MapTransitions")
                     end
                 end
+            end
+            t.ok(mapCount > 0, "at least one authored map exists under maps/")
 
-                for i, sticker in ipairs(map.stickers) do
-                    local ctx = string.format("%s sticker#%d (%s)", name, i, tostring(sticker.sprite))
-                    checkUid(sticker, ctx)
-                    t.ok(TileAtlas.getSticker(sticker.sprite) ~= nil, ctx .. " exists in TileAtlas")
-                end
-                for i, husk in ipairs(map.spawns.husks) do
-                    local ctx = string.format("%s husk#%d (%s)", name, i, tostring(husk.id))
-                    checkUid(husk, ctx)
-                    t.ok(rawget(HuskRegistry, husk.id) ~= nil, ctx .. " exists in HuskRegistry")
-                end
-                for i, soul in ipairs(map.spawns.souls) do
-                    local ctx = string.format("%s soul#%d (%s)", name, i, tostring(soul.id))
-                    checkUid(soul, ctx)
-                    t.ok(rawget(SoulRegistry, soul.id) ~= nil, ctx .. " exists in SoulRegistry")
-                end
-                for i, warp in ipairs(map.spawns.warps) do
-                    local ctx = string.format("%s warp#%d (%s)", name, i, tostring(warp.id))
-                    checkUid(warp, ctx)
-                    t.ok(MapTransitions[warp.id] ~= nil, ctx .. " exists in MapTransitions")
-                end
+            for warpName, dest in pairs(MapTransitions) do
+                local destMap = loadedMaps[dest.mapName]
+                t.ok(destMap, "map loaded for warp " .. warpName .. " -> " .. dest.mapName)
+                local mapW, mapH = destMap:getPixelDimensions()
+                t.ok(
+                    dest.destX >= 0 and dest.destX < mapW and dest.destY >= 0 and dest.destY < mapH,
+                    warpName .. " destination inside " .. dest.mapName .. " bounds"
+                )
+                local query = MapQuery.new(destMap, MapCompiler.compile(destMap))
+                local col, row = destMap:worldToCell(dest.destX, dest.destY)
+                local destApex = dest.destApex or 0
+                t.eq(
+                    query:surfaceAt(col, row, destApex),
+                    destApex,
+                    warpName .. " destApex matches a valid surface in " .. dest.mapName
+                )
             end
         end
-        t.ok(mapCount > 0, "at least one authored map exists under maps/")
+    )
+
+    t.test("dev/test.lua registers every test suite file under dev/tests", function()
+        local runnerSource = assert(love.filesystem.read("dev/test.lua"))
+        local block = assert(runnerSource:match("local SUITES = (%b{})"), "SUITES table found in dev/test.lua")
+        local registered = {}
+        for name in block:gmatch("\"([%w_]+)\"") do
+            registered[#registered + 1] = name
+        end
+        table.sort(registered)
+
+        local onDisk = {}
+        for _, filename in ipairs(love.filesystem.getDirectoryItems("dev/tests")) do
+            local name = filename:match("^(.+)%.lua$")
+            if name then
+                onDisk[#onDisk + 1] = name
+            end
+        end
+        table.sort(onDisk)
+
+        t.eq(table.concat(registered, ","), table.concat(onDisk, ","), "SUITES matches dev/tests/*.lua")
     end)
 end

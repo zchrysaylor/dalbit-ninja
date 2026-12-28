@@ -19,7 +19,7 @@
 ---Per-world hit resolver. Records hitbox/hurtbox sensor overlaps from Box2D contact callbacks
 ---during the physics step, then applies damage in `resolve()` after the step, because the world
 ---must not be modified from inside a callback.
----@class Combat
+---@class Combat : ContactListener
 ---@field world love.World
 ---@field overlaps CombatOverlap[] Currently touching pairs, in contact-begin order.
 local Combat = {}
@@ -95,7 +95,7 @@ function Combat:hasLineOfSight(fromBody, toBody, sightZ)
     })
 end
 
----Return whether a hitbox may damage a hurtbox right now.
+---Return whether a hitbox may damage a damageable hurtbox or nudge a non-damageable one (`hitOnce` only) right now.
 ---@param hitbox Hitbox
 ---@param hurtbox HurtBox
 ---@return boolean

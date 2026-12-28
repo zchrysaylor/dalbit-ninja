@@ -1,4 +1,6 @@
 ---Named countdown timers owned by an entity or system and advanced by its `update`.
+---Use for entities with multiple named timers that need to be stopped or cleared together;
+---plain float fields are preferred for a single state-private countdown.
 
 ---@class TimerOpts
 ---@field onFinish? fun() Called once when the timer runs out (not when it is stopped, cleared or restarted).

@@ -226,8 +226,8 @@ function TileRenderer:buildVisiblePool(merged, left, top, right, bottom)
     return pool, count
 end
 
--- Bound the entire draw group, including rotation about an off-center pivot
--- and all shadow projections between the ground and the supporting surface.
+---Bound the entire draw group, including rotation about an off-center pivot
+---and all shadow projections between the ground and the supporting surface.
 local function visible(vessel, left, top, right, bottom)
     local x, y = vessel:getDrawPosition()
     local w, h = vessel.width, vessel.height
@@ -263,14 +263,14 @@ function TileRenderer:draw(drawGroups, mapQuery, camMinX, camMinY, camMaxX, camM
     Util.safeDraw(function()
         love.graphics.setColor(1, 1, 1, 1)
 
-        -- Flat ground, paint and stickers.
+        -- Pass 1: flat ground, paint and stickers.
         drawFlat(self.flatGroundBatches)
         drawFlat(self.flatTerrainBatches)
         drawFlat(self.flatStickerBatches)
 
         local left, top = camMinX - CULL_PADDING, camMinY - CULL_PADDING
         local right, bottom = camMaxX + CULL_PADDING, camMaxY + CULL_PADDING
-        -- Pass 2: gather dynamic draw groups, resolve occlusion, sort & merge with static elevated pool, cull, draw.
+        -- Pass 2: gather, sort, merge with elevated tiles, cull, and draw.
         local sorter = self.sorter
         sorter:beginDynamicFrame()
 
@@ -282,7 +282,7 @@ function TileRenderer:draw(drawGroups, mapQuery, camMinX, camMinY, camMaxX, camM
             if self.cullingEnabled and not visible(vessel, left, top, right, bottom) then
                 return
             end
-            sorter:addVessel(vessel, group.priority, group.alpha, shadowMaskEnabled and mapQuery)
+            sorter:addVessel(vessel, group.priority, group.alpha, shadowMaskEnabled and mapQuery or nil)
         end
         for _, group in ipairs(drawGroups) do
             if group.vessels then
@@ -351,7 +351,7 @@ function TileRenderer:draw(drawGroups, mapQuery, camMinX, camMinY, camMaxX, camM
         shadowProjection.deactivate(shadowPass)
         self.lastBatchRunCount = batchRunCount
 
-        -- Pass 3: overhead flat layer (always above elevated geometry and Vessels).
+        -- Pass 3: overhead flat layer.
         drawFlat(self.overheadBatches)
     end)
 end

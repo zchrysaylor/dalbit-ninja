@@ -106,6 +106,7 @@ local serialize = require("src.engine.serialize")
 ---@field layers? {ground?: FlatTileSpec[], overhead?: FlatTileSpec[]} Optional flat height-0/overhead tile lists.
 ---@field stickers? StickerSpec[] Free-placed surface decals.
 ---@field spawns? MapSpawnsDef Authored entity/warp/barrier spawn records.
+---@field uidCounters? table<string, integer> Per-kind monotonic high-water marks for generated UIDs.
 
 ---@class PackedRect
 ---@field x integer
@@ -129,10 +130,30 @@ local serialize = require("src.engine.serialize")
 ---@field layers {ground: FlatTileSpec[], overhead: FlatTileSpec[]}
 ---@field stickers StickerSpec[]
 ---@field spawns MapSpawns
+---@field uidCounters table<string, integer> Per-kind monotonic high-water marks for generated UIDs.
 local MapData = {}
 MapData.__index = MapData
 
 local DEFAULT_TILE_SIZE = 16
+local UID_KINDS = { "husk", "soul", "sticker", "warp" }
+
+---@type (fun(kind: "husks"|"souls", id: string): table?)?
+local defaultPropsLookup = nil
+
+---Register the callback used to fetch default scantling `props` for spawn records.
+---Decouples `MapData` from vessel registries.
+---@param fn (fun(kind: "husks"|"souls", id: string): table?)?
+---@return nil
+function MapData.setDefaultPropsLookup(fn)
+    defaultPropsLookup = fn
+end
+
+---@param kind "husks"|"souls"
+---@param id string
+---@return table<string, any>?
+local function getDefaultProps(kind, id)
+    return defaultPropsLookup and defaultPropsLookup(kind, id) or nil
+end
 
 MapData.TERRAIN_LAYERS = terrain.LAYERS
 
@@ -150,34 +171,35 @@ local PREFERRED_KEY_ORDER = {
     layers = 11,
     stickers = 12,
     spawns = 13,
-    id = 14,
-    uid = 15,
-    sprite = 16,
-    type = 17,
-    variant = 18,
-    layer = 19,
-    tileset = 20,
-    tile = 21,
-    col = 22,
-    row = 23,
-    vx = 24,
-    vy = 25,
-    vxSpan = 26,
-    vySpan = 27,
-    x = 28,
-    y = 29,
-    xSpan = 30,
-    ySpan = 31,
-    z = 32,
-    zSpan = 33,
-    apex = 34,
-    props = 35,
-    ground = 36,
-    overhead = 37,
-    husks = 38,
-    souls = 39,
-    warps = 40,
-    barriers = 41,
+    uidCounters = 14,
+    id = 15,
+    uid = 16,
+    sprite = 17,
+    type = 18,
+    variant = 19,
+    layer = 20,
+    tileset = 21,
+    tile = 22,
+    col = 23,
+    row = 24,
+    vx = 25,
+    vy = 26,
+    vxSpan = 27,
+    vySpan = 28,
+    x = 29,
+    y = 30,
+    xSpan = 31,
+    ySpan = 32,
+    z = 33,
+    zSpan = 34,
+    apex = 35,
+    props = 36,
+    ground = 37,
+    overhead = 38,
+    husks = 39,
+    souls = 40,
+    warps = 41,
+    barriers = 42,
 }
 
 ---Return whether two half-open height intervals `[b1, t1)` and `[b2, t2)` overlap.
@@ -251,28 +273,28 @@ local function copyLayersSection(layers)
     }
 end
 
----Copy spawn records, omitting `props` that match the scantling defaults in `registry`.
+---Copy spawn records, omitting `props` that match the scantling defaults from `defaultPropsLookup`.
 ---@generic T : table
 ---@param list? T[]
----@param registry? table<string, HuskScantling|SoulScantling>
+---@param kind? "husks"|"souls"
 ---@return T[]
-local function copySpawnRecords(list, registry)
+local function copySpawnRecords(list, kind)
     return copyRecordList(list, function(record)
         local copy = Util.shallowCopy(record)
-        local scantling = registry and rawget(registry, record.id)
-        copy.props = copyProps(record.props, scantling and scantling.props)
+        local defaults = kind and getDefaultProps(kind, record.id) or nil
+        copy.props = copyProps(record.props, defaults)
         return copy
     end)
 end
 
 ---Copy a `spawns` section (`husks`, `souls`, `warps`, `barriers`) into fresh tables.
----@param spawns? MapSpawnsDef
+---@param spawns? MapSpawns|MapSpawnsDef
 ---@return MapSpawns
 local function copySpawnsSection(spawns)
     local src = spawns or {}
     return {
-        husks = copySpawnRecords(src.husks, HuskRegistry),
-        souls = copySpawnRecords(src.souls, SoulRegistry),
+        husks = copySpawnRecords(src.husks, "husks"),
+        souls = copySpawnRecords(src.souls, "souls"),
         warps = copySpawnRecords(src.warps),
         barriers = copyRecordList(src.barriers),
     }
@@ -582,6 +604,9 @@ function MapData:toTable()
     if next(self.properties) ~= nil then
         out.properties = Util.deepCopy(self.properties)
     end
+    if next(self.uidCounters) ~= nil then
+        out.uidCounters = Util.shallowCopy(self.uidCounters)
+    end
 
     return out
 end
@@ -616,10 +641,11 @@ function MapData:canPlaceBlock(col, row, bottom, top, allowFloating)
     return hasSupport
 end
 
----Return an unused `<map>_<kind>_<counter>` instance ID, counting up from the highest one in the map.
----@param kind "husk"|"soul"|"sticker"|"warp"
----@return string
-function MapData:nextUid(kind)
+---Return the highest numeric counter currently used by `<map>_<kind>_<N>` across all UID-bearing lists.
+---@param self MapData
+---@param kind string
+---@return integer
+local function highestExistingUid(self, kind)
     local prefix = self.name .. "_" .. kind .. "_"
     local highest = 0
     for _, list in ipairs({ self.stickers, self.spawns.husks, self.spawns.souls, self.spawns.warps }) do
@@ -627,17 +653,51 @@ function MapData:nextUid(kind)
             local uid = record.uid
             if uid and uid:sub(1, #prefix) == prefix then
                 local counter = uid:sub(#prefix + 1):match("^%d+$")
-                highest = math.max(highest, tonumber(counter) or 0)
+                if counter then
+                    highest = math.max(highest, tonumber(counter) or 0)
+                end
             end
         end
     end
-    return prefix .. (highest + 1)
+    return highest
 end
 
----Return `record` with a `uid`, falling back to a deterministic `<map>.<id>.<x>.<y>` on a copy,
+---Merge serialized `uidCounters` with the highest existing `<map>_<kind>_<N>` per kind.
+---@param self MapData
+---@param defCounters? table<string, integer>
+---@return table<string, integer>
+local function initUidCounters(self, defCounters)
+    local counters = {}
+    if defCounters then
+        for kind, count in pairs(defCounters) do
+            if type(kind) == "string" and type(count) == "number" and count > 0 then
+                counters[kind] = count
+            end
+        end
+    end
+    for _, kind in ipairs(UID_KINDS) do
+        local highest = highestExistingUid(self, kind)
+        if highest > (counters[kind] or 0) then
+            counters[kind] = highest
+        end
+    end
+    return counters
+end
+
+---Return a monotonically increasing `<map>_<kind>_<counter>` instance ID.
+---Advances `self.uidCounters[kind]` so deleted high-water IDs are never reused.
+---@param kind "husk"|"soul"|"sticker"|"warp"
+---@return string
+function MapData:nextUid(kind)
+    local nextId = math.max(self.uidCounters[kind] or 0, highestExistingUid(self, kind)) + 1
+    self.uidCounters[kind] = nextId
+    return self.name .. "_" .. kind .. "_" .. nextId
+end
+
+---Return `record` with a `uid`, falling back to a deterministic `<map>.<id|sprite>.<x>.<y>` on a copy,
 ---with `.<apex>` appended for raised records so vertically stacked ones stay distinct.
 ---The fallback is never written back, so it changes if the record is moved.
----@generic T : SpawnPointSpec|WarpSpawnSpec
+---@generic T : SpawnPointSpec|WarpSpawnSpec|StickerSpec
 ---@param record T
 ---@return T
 function MapData:withUid(record)
@@ -645,7 +705,7 @@ function MapData:withUid(record)
         return record
     end
     local copy = Util.shallowCopy(record)
-    copy.uid = table.concat({ self.name, record.id, record.x, record.y }, ".")
+    copy.uid = table.concat({ self.name, record.id or record.sprite, record.x, record.y }, ".")
     local apex = record.apex or 0
     if apex ~= 0 then
         copy.uid = copy.uid .. "." .. apex
@@ -698,15 +758,13 @@ end
 ---@return nil
 function MapData:addSpawn(kind, spec)
     local list = self.spawns[kind]
-    local registry = kind == "husks" and HuskRegistry or SoulRegistry
-    local scantling = registry and rawget(registry, spec.id)
     list[#list + 1] = {
         id = spec.id,
         uid = spec.uid or self:nextUid(kind == "husks" and "husk" or "soul"),
         x = spec.x,
         y = spec.y,
         apex = spec.apex or 0,
-        props = copyProps(spec.props, scantling and scantling.props),
+        props = copyProps(spec.props, getDefaultProps(kind, spec.id)),
     }
 end
 
@@ -722,6 +780,7 @@ function MapData:removeSpawnNear(kind, x, y, apex, radius)
 end
 
 ---Write deterministic Lua source to `maps/<mapName>.lua` (in the workspace for source runs, or LÖVE save dir when packaged).
+---Returns `true, relPath` on success or `false, err` if validation or writing fails.
 ---@param mapName? string Defaults to `self.name`.
 ---@return boolean ok
 ---@return string pathOrErr
@@ -731,9 +790,9 @@ function MapData:save(mapName)
     local content = self:serialize()
     local relPath = "maps/" .. targetName .. ".lua"
 
-    local chunk, syntaxError = loadstring(content, "@" .. relPath)
-    if not chunk then
-        return false, tostring(syntaxError)
+    local parsed, parseErr = serialize.parse(content)
+    if parseErr or type(parsed) ~= "table" then
+        return false, tostring(parseErr or "Serialized map did not parse to a table")
     end
 
     local root = love.filesystem.getSource()
@@ -818,7 +877,6 @@ function MapData.new(def, name)
         apex = defaultSpawn.apex or 0,
     }
 
-    -- Pre-allocate dense 1-based [row][col] cell matrix within explicit map bounds.
     self.matrix = {}
     for r = 1, self.height do
         local row = {}
@@ -850,23 +908,35 @@ function MapData.new(def, name)
     end
     self.stickers = copyRecordList(def.stickers, copyStickerRecord)
     self.spawns = copySpawnsSection(def.spawns)
+    self.uidCounters = initUidCounters(self, def.uidCounters)
 
     return self
 end
 
----Load a raw map Lua file from `maps/<mapName>.lua`.
+---Return whether a custom map file exists at `maps/<mapName>.lua`.
 ---@param mapName string
----@return table rawTable
+---@return boolean
+function MapData.exists(mapName)
+    return love.filesystem.getInfo("maps/" .. mapName .. ".lua") ~= nil
+end
+
+---Load and parse a raw map data file from `maps/<mapName>.lua` without executing Lua code.
+---Raises via `assert` if the file cannot be read, fails to parse, or does not contain a table
+---(unlike `MapData:save`, which returns `ok, pathOrErr`).
+---@param mapName string
+---@return MapDef rawTable
 function MapData.loadRaw(mapName)
     local path = "maps/" .. mapName .. ".lua"
-    local chunk, err = love.filesystem.load(path)
-    assert(chunk, "Failed to load map '" .. path .. "': " .. tostring(err))
-    local raw = chunk()
+    local text, err = love.filesystem.read(path)
+    assert(text, "Failed to read map '" .. path .. "': " .. tostring(err))
+    local raw, parseErr = serialize.parse(text)
+    assert(not parseErr, "Failed to parse map '" .. path .. "': " .. tostring(parseErr))
     assert(type(raw) == "table", "Map file did not return a table: " .. path)
     return raw
 end
 
 ---Load a custom map file into a `MapData` instance.
+---Raises via `assert` if reading, parsing, or validation fails (unlike `MapData:save`, which returns `ok, pathOrErr`).
 ---@param mapName string
 ---@return MapData
 function MapData.load(mapName)

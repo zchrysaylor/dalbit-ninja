@@ -8,6 +8,7 @@ transition.alpha = 0
 transition.isActive = false
 
 ---Perform a fade-out → callback → fade-in transition.
+---If a fade is already active, returns silently without invoking `onMidpointFn` or `onCompleteFn`.
 ---@param duration number Time in seconds for each half (out and in)
 ---@param onMidpointFn fun() Called when screen is fully black
 ---@param onCompleteFn? fun() Called when fade-in finishes

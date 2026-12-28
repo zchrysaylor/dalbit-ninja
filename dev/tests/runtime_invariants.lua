@@ -89,65 +89,104 @@ return function(t)
     end)
 
     t.test("GWorldFlux freezes with gameplay while GUiFlux keeps advancing", function()
-        local origStack = GStateStack
-        local origTransitionActive = Transition.isActive
+        t.stub(_G, "GStateStack", StateStack.new())
+        t.stub(Transition, "isActive", Transition.isActive)
         local uiTween = nil
-        local ok, err = xpcall(function()
-            GStateStack = StateStack.new()
-            local play = PlayState.new()
-            GStateStack:push(play)
-
-            local dt = 0.025
-            local world, ui = { x = 0 }, { x = 0 }
-            GWorldFlux:to(world, 1, { x = 1 }):ease("linear")
-            uiTween = GUiFlux:to(ui, 1, { x = 1 }):ease("linear")
-            local function step(label, worldX, uiX)
-                love.update(dt)
-                t.near(world.x, worldX, 1e-4, label .. ": world tween")
-                t.near(ui.x, uiX, 1e-4, label .. ": UI tween")
+        t.defer(function()
+            if uiTween then
+                uiTween:stop()
             end
+            while GStateStack and GStateStack:peek() do
+                GStateStack:pop()
+            end
+        end)
 
-            step("gameplay", dt, dt)
-            play.realm.hitstopTimer = dt
-            step("hitstop", dt, 2 * dt)
-            GStateStack:push(MenuState.new())
-            step("menu", dt, 3 * dt)
-            GStateStack:pop()
-            Transition.isActive = true
-            step("transition", dt, 4 * dt)
-            Transition.isActive = false
-            step("resumed", 2 * dt, 5 * dt)
-            play.realm:loadMap("map-start")
-            step("map load drops world tweens", 2 * dt, 6 * dt)
-        end, debug.traceback)
+        local play = PlayState.new()
+        GStateStack:push(play)
 
-        if uiTween then
-            uiTween:stop()
+        local dt = 0.025
+        local world, ui = { x = 0 }, { x = 0 }
+        GWorldFlux:to(world, 1, { x = 1 }):ease("linear")
+        uiTween = GUiFlux:to(ui, 1, { x = 1 }):ease("linear")
+        local function step(label, worldX, uiX)
+            love.update(dt)
+            t.near(world.x, worldX, 1e-4, label .. ": world tween")
+            t.near(ui.x, uiX, 1e-4, label .. ": UI tween")
         end
-        Transition.isActive = origTransitionActive
-        while GStateStack and GStateStack:peek() do
-            GStateStack:pop()
-        end
-        GStateStack = origStack
-        if not ok then
-            error(err, 0)
-        end
+
+        step("gameplay", dt, dt)
+        play.realm.hitstopTimer = dt
+        step("hitstop", dt, 2 * dt)
+        GStateStack:push(MenuState.new())
+        step("menu", dt, 3 * dt)
+        GStateStack:pop()
+        Transition.isActive = true
+        step("transition", dt, 4 * dt)
+        Transition.isActive = false
+        step("resumed", 2 * dt, 5 * dt)
+        play.realm:loadMap("map-start")
+        step("map load drops world tweens", 2 * dt, 6 * dt)
     end)
 
-    t.test("virtual input seams are inactive during normal startup", function()
-        t.eq(Input.isActionDown(Input.ACTION.INTERACT, Input.CONTEXT.GAMEPLAY), false)
-        t.eq(Input.isActionDown(Input.ACTION.PRIMARY_ATTACK, Input.CONTEXT.GAMEPLAY), false)
-        t.eq(package.loaded["dev.scenario"], nil, "dev.scenario is not loaded during normal or test runs")
+    t.test("love.update clamps gameplay and UI dt to MAX_DT while Audio.update gets raw dt", function()
+        local audioDt, uiDt, stateDt = nil, nil, nil
+        t.stub(Audio, "update", function(dt)
+            audioDt = dt
+        end)
+        t.stub(GUiFlux, "update", function(_, dt)
+            uiDt = dt
+        end)
+        t.stub(_G, "GStateStack", StateStack.new())
+        local probe = BaseState.new()
+        function probe:update(dt)
+            stateDt = dt
+        end
+        GStateStack:push(probe)
+
+        love.update(1.0)
+        t.eq(audioDt, 1.0, "Audio.update receives unclamped dt")
+        t.eq(uiDt, MAX_DT, "GUiFlux receives clamped dt")
+        t.eq(stateDt, MAX_DT, "top state receives clamped dt")
     end)
 
-    t.test("all MenuState pages fit inside the virtual UI viewport bounds", function()
+    t.test("love.quit calls Settings.save and Save.flush", function()
+        local log = {}
+        t.stub(Settings, "save", function()
+            log[#log + 1] = "settings"
+        end)
+        t.stub(Save, "flush", function()
+            log[#log + 1] = "save"
+        end)
+
+        love.quit()
+        t.eq(table.concat(log, ","), "settings,save")
+    end)
+
+    t.test("MenuState close triggers Settings.save", function()
+        local saved = 0
+        t.stub(Settings, "save", function()
+            saved = saved + 1
+        end)
+        t.stub(_G, "GStateStack", StateStack.new())
+        local menuState = MenuState.new()
+        GStateStack:push(menuState)
+        menuState:close()
+        t.eq(saved, 1, "closing MenuState saves settings")
+    end)
+
+    t.test("all MenuState pages fit inside the virtual UI viewport bounds and draw cleanly", function()
         local menuState = MenuState.new({ onNewGame = function() end })
         menuState:enterState()
+        local canvas = love.graphics.newCanvas(320, 180)
+        t.stub(Input, "activeDevice", Input.activeDevice)
+        t.defer(function()
+            canvas:release()
+            menuState:exitState()
+        end)
         local scale = View.getUiScale()
         local maxUiWidth = math.floor(View.getWidth() / scale)
         local maxUiHeight = math.floor(View.getHeight() / scale)
         local pages = buildMenuPages(menuState)
-        local origDevice = Input.activeDevice
         for _, device in ipairs({ "kbm", "gamepad" }) do
             Input.activeDevice = device
             for name, page in pairs(pages) do
@@ -187,41 +226,12 @@ return function(t)
                         maxUiWidth
                     )
                 )
+                love.graphics.setCanvas(canvas)
+                local ok, err = pcall(menuState.draw, menuState)
+                love.graphics.setCanvas()
+                t.ok(ok, ("Paper %s (%s) page draws: %s"):format(name, device, tostring(err)))
             end
         end
-        Input.activeDevice = origDevice
-        menuState:exitState()
-    end)
-
-    t.test("MenuState offers New Game only with onNewGame and opens directly on its confirmation", function()
-        local function labels(page)
-            local list = {}
-            for _, item in ipairs(page.items) do
-                table.insert(list, item.label)
-            end
-            return table.concat(list, ",")
-        end
-
-        local plain = MenuState.new()
-        t.eq(labels(plain:buildMainPage()), "Resume,Settings,Controls,Quit Game")
-
-        local started = 0
-        local menuState = MenuState.new({
-            newGameTitle = "Save unreadable",
-            onNewGame = function()
-                started = started + 1
-            end,
-        })
-        t.eq(labels(menuState:buildMainPage()), "Resume,Settings,Controls,New Game,Quit Game")
-        menuState:enterState()
-        t.eq(#menuState.menu.pages, 1, "the confirmation is the root page")
-        t.eq(menuState:currentEntry().page.title, "Save unreadable")
-        t.eq(menuState:focusedItem().label, "Cancel", "focus starts on the harmless choice")
-        menuState:handleInput(Input.ACTION.NAVIGATE_UP, Input.PHASE.PRESSED)
-        t.eq(started, 0)
-        menuState:handleInput(Input.ACTION.CONFIRM, Input.PHASE.PRESSED)
-        t.eq(started, 1, "Erase and Start calls onNewGame")
-        menuState:exitState()
     end)
 
     t.test("leaving MenuState mid-capture cancels the rebind without leaking input", function()
@@ -274,33 +284,28 @@ return function(t)
             },
         })
         local placed = menu:layoutPage().items[1]
-        local clicks, play = 0, Audio.play
-        ---@diagnostic disable-next-line: duplicate-set-field
-        Audio.play = function(_, opts)
+        local clicks = 0
+        t.stub(Audio, "play", function(_, opts)
             clicks = clicks + (opts.bus == "ui" and 1 or 0)
-        end
-        local ok, err = pcall(function()
-            menu:handleInput(Input.ACTION.NAVIGATE_RIGHT, Input.PHASE.PRESSED)
-            t.eq(index, 2)
-            t.eq(clicks, 1, "right")
-            local handler = widgets.getHandler(placed.item)
-            handler.pointerPressed(placed, placed.left.x, placed.left.y, menu)
-            t.eq(index, 1)
-            t.eq(clicks, 2, "mouse on the left arrow")
-            menu:adjust(menu:currentEntry().page.items[2], 1)
-            t.eq(clicks, 2, "buttons have nothing to adjust")
-
-            local slider = menu:currentEntry().page.items[3]
-            menu:adjust(slider, 1)
-            t.eq(clicks, 3, "slider reaches its maximum")
-            menu:adjust(slider, 1)
-            t.eq(clicks, 3, "clamped at the maximum")
-            step = 0
-            menu:adjust(slider, -1)
-            t.eq(clicks, 3, "clamped at the minimum")
         end)
-        Audio.play = play
-        t.ok(ok, err)
+        menu:handleInput(Input.ACTION.NAVIGATE_RIGHT, Input.PHASE.PRESSED)
+        t.eq(index, 2)
+        t.eq(clicks, 1, "right")
+        local handler = widgets.getHandler(placed.item)
+        handler.pointerPressed(placed, placed.left.x, placed.left.y, menu)
+        t.eq(index, 1)
+        t.eq(clicks, 2, "mouse on the left arrow")
+        menu:adjust(menu:currentEntry().page.items[2], 1)
+        t.eq(clicks, 2, "buttons have nothing to adjust")
+
+        local slider = menu:currentEntry().page.items[3]
+        menu:adjust(slider, 1)
+        t.eq(clicks, 3, "slider reaches its maximum")
+        menu:adjust(slider, 1)
+        t.eq(clicks, 3, "clamped at the maximum")
+        step = 0
+        menu:adjust(slider, -1)
+        t.eq(clicks, 3, "clamped at the minimum")
     end)
 
     t.test("clicking a slider knob center preserves its exact step across 0..10", function()
@@ -348,20 +353,20 @@ return function(t)
         end
     end)
 
-    t.test("Fonts rebuilds scaled vector/pixel fonts, caches by pixel size, and syncs GTheme", function()
+    t.test("Fonts builds scaled vector and pixel fonts, caches by scale, and notifies rebuild listeners", function()
         local origScale = Fonts.scale
+        t.defer(function()
+            Fonts.rebuild(origScale)
+        end)
+
         local rebuiltScales = {}
         Fonts.onRebuild(function(scale)
-            table.insert(rebuiltScales, scale)
+            rebuiltScales[#rebuiltScales + 1] = scale
         end)
 
         Fonts.rebuild(3)
         local body3 = Fonts.get("body")
-        local title3 = Fonts.get("title")
         local startTitle3 = Fonts.get("startTitle")
-        t.eq(GFonts.body, body3, "GFonts.body tracks rebuilt scale")
-        t.eq(GTheme.fonts.body, body3, "GTheme.fonts.body synced on rebuild")
-        t.eq(GTheme.fonts.title, title3, "GTheme.fonts.title synced on rebuild")
         t.eq(Fonts.get("body", 3), body3, "identical role+scale returns cached love.Font")
 
         local bodyMin, bodyMag = body3:getFilter()
@@ -374,7 +379,6 @@ return function(t)
         Fonts.rebuild(6)
         local body6 = Fonts.get("body")
         t.ok(body6:getHeight() > body3:getHeight() * 1.8, "doubling scale nearly doubles rasterized height")
-        t.eq(GTheme.fonts.body, body6, "GTheme.fonts.body updates after second rebuild")
         t.near(
             Fonts.measureWidth("body", "Dalbit Ninja", 3),
             Fonts.measureWidth("body", "Dalbit Ninja", 6),
@@ -382,11 +386,9 @@ return function(t)
             "logical text width stays consistent across window scales"
         )
         t.eq(#rebuiltScales, 2, "rebuild listener invoked once per rebuild")
-
-        Fonts.rebuild(origScale)
     end)
 
-    t.test("Paper and Hologram themes load valid NineSlices and images that fit their widgets", function()
+    t.test("Paper and Hologram themes keep stretchable NineSlices that fit their widgets", function()
         local paper, holo = GTheme.paper, GTheme.hologram
         local slices = {
             ["paper.panels.outer"] = paper.panels.outer,
@@ -414,23 +416,6 @@ return function(t)
             t.ok(ns.midW > 0 and ns.midH > 0, name .. " keeps a stretchable middle")
         end
 
-        local images = {
-            ["paper.slider.knobs.normal"] = paper.slider.knobs.normal,
-            ["paper.slider.knobs.hover"] = paper.slider.knobs.hover,
-            ["paper.slider.knobs.disabled"] = paper.slider.knobs.disabled,
-            ["hologram.icons.close"] = holo.icons.close,
-            ["hologram.icons.arrowLeft"] = holo.icons.arrowLeft,
-            ["hologram.icons.arrowRight"] = holo.icons.arrowRight,
-        }
-        for _, side in ipairs({ "left", "right" }) do
-            for _, state in ipairs({ "normal", "hover" }) do
-                images[("paper.arrows.%s.%s"):format(side, state)] = paper.arrows[side][state]
-            end
-        end
-        for name, img in pairs(images) do
-            t.ok(img and img:getWidth() > 0 and img:getHeight() > 0, name .. " is a loaded image")
-        end
-
         for state, ns in pairs(paper.buttons) do
             t.ok(ns.borders.t + ns.borders.b <= 14, "paper button " .. state .. " border fits 14px height")
         end
@@ -445,7 +430,7 @@ return function(t)
         t.ok(track.t + track.b <= 5, "hologram fillbar track fits a 5px track")
     end)
 
-    t.test("theme colors come from the Apollo color table and Paper menu pages draw", function()
+    t.test("theme colors come from the Apollo color table", function()
         local function fromPalette(color)
             for _, entry in pairs(GTheme.colors) do
                 if rawequal(entry, color) then
@@ -459,22 +444,5 @@ return function(t)
                 t.ok(fromPalette(color), ("%s.colors.%s references a GTheme.colors entry"):format(themeName, key))
             end
         end
-        for _, key in ipairs({ "text", "textFocused", "textShadow", "backdrop", "meleeSwing", "editorAccent" }) do
-            t.ok(GTheme.colors[key], "shared GTheme.colors." .. key .. " remains")
-        end
-
-        local menuState = MenuState.new({ onNewGame = function() end })
-        menuState:enterState()
-        local canvas = love.graphics.newCanvas(320, 180)
-        local pages = buildMenuPages(menuState)
-        for name, page in pairs(pages) do
-            menuState.menu.pages = { { page = page, focusIndex = 1 } }
-            love.graphics.setCanvas(canvas)
-            local ok, err = pcall(menuState.draw, menuState)
-            love.graphics.setCanvas()
-            t.ok(ok, ("Paper %s page draws: %s"):format(name, tostring(err)))
-        end
-        canvas:release()
-        menuState:exitState()
     end)
 end

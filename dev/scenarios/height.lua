@@ -371,7 +371,7 @@ return function(s)
     s.wait(2)
 
     -- 8. Interaction across heights is blocked even when overlapping in 2D, and succeeds at matching height
-    local ledgeChest = s.spawnHusk("pointChest", { x = 112, y = 204 })
+    local ledgeChest = s.spawnHusk("pointChest", { x = 112, y = 204 }) --[[@as LittleChest]]
     s.place(ledgeChest, 112, 204, 16)
     s.wait(2)
     s.expect(not ledgeChest.opened, "test ledge chest starts closed")

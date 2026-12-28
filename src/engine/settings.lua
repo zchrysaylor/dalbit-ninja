@@ -185,7 +185,28 @@ function settings.save()
     end
 end
 
+---Apply the configured window size, vsync, and fullscreen mode as a resizable window,
+---then notify `love.resize`.
+---@return nil
+function settings.applyWindow()
+    local values = settings.values
+    love.window.setMode(values.windowWidth, values.windowHeight, {
+        vsync = values.vsync and 1 or 0,
+        fullscreen = values.fullscreen,
+        resizable = true,
+    })
+    love.resize(love.graphics.getDimensions())
+end
+
+---Reset `values` to a fresh copy of `DEFAULTS` and forget the last saved snapshot.
+---@return nil
+function settings.reset()
+    settings.values = Util.deepCopy(settings.DEFAULTS)
+    savedText = nil
+end
+
 ---Set and apply the volume of an audio bus.
+---Applies immediately to live audio; persisted only on `settings.save()`.
 ---@param bus AudioBus
 ---@param volume number Volume, clamped to [0, 1].
 ---@return nil
@@ -196,6 +217,7 @@ function settings.setVolume(bus, volume)
 end
 
 ---Set and apply fullscreen mode, remembering the windowed size on the way in and restoring it on the way out.
+---Applies immediately to the live window; persisted only on `settings.save()`.
 ---@param on boolean
 ---@return nil
 function settings.setFullscreen(on)
@@ -219,6 +241,7 @@ function settings.setFullscreen(on)
 end
 
 ---Set and apply vertical sync.
+---Applies immediately to the live window; persisted only on `settings.save()`.
 ---@param on boolean
 ---@return nil
 function settings.setVsync(on)
@@ -227,6 +250,7 @@ function settings.setVsync(on)
 end
 
 ---Set and apply FPS counter visibility.
+---Applies immediately to the live debug overlay; persisted only on `settings.save()`.
 ---@param on boolean
 ---@return nil
 function settings.setShowFps(on)
@@ -235,17 +259,22 @@ function settings.setShowFps(on)
 end
 
 ---Set and apply the primary binding of an action. See `Input.rebind` for how conflicts are resolved.
+---Applies immediately to live input; persisted only on `settings.save()`.
 ---@param device InputDevice
 ---@param action InputAction
 ---@param binding string
 ---@return boolean changed False when the action, binding, or their device is not allowed.
 function settings.rebind(device, action, binding)
-    -- Input changes the table it was given, so make sure that is the one that gets saved.
     Input.setBindings(settings.values.bindings)
-    return Input.rebind(device, action, binding)
+    local changed = Input.rebind(device, action, binding)
+    if changed then
+        settings.values.bindings = Input.getBindings()
+    end
+    return changed
 end
 
 ---Restore and apply the default input bindings.
+---Applies immediately to live input; persisted only on `settings.save()`.
 ---@return nil
 function settings.resetBindings()
     settings.values.bindings = Util.deepCopy(Input.DEFAULT_BINDINGS)

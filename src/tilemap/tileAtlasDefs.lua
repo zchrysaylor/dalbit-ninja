@@ -61,7 +61,7 @@ local RELIEF_WALL_TEMPLATE = {
     wallBE = { 7, 2 },
 }
 
--- The four capXc tiles form a 2x2 square in both Ninja Adventure sheets.
+---The four capXc tiles form a 2x2 square in both Ninja Adventure sheets.
 ---@param x integer
 ---@param y integer
 ---@param wallTuck? integer
@@ -78,9 +78,9 @@ local function capCuts(x, y, wallTuck)
     }
 end
 
--- Top-clipped wall slices tuck behind the 4px grass fringe at every step height
--- (4px slice / clip 12 for even drops, 12px slice / clip 4 for odd drops).
--- `wallInset` matches the normal wall face to back inset steps against taller cliffs.
+---Top-clipped wall slices tuck behind the 4px grass fringe at every step height
+---(4px slice / clip 12 for even drops, 12px slice / clip 4 for odd drops).
+---`wallInset` matches the normal wall face to back inset steps against taller cliffs.
 ---@param y integer
 ---@return {seamRegions: table<string, integer[]>}
 local function wallCuts(y)
@@ -169,7 +169,6 @@ return {
             rowOffset = 6,
             opts = capCuts(48, 96, 4),
         },
-        -- Clay/tan plateau caps and cliff walls from art/tiles/relief.png
         {
             id = "cap.clay",
             artKey = "tiles-relief",
@@ -186,7 +185,6 @@ return {
             rowOffset = 6,
             opts = wallCuts(96),
         },
-        -- Snow/stone plateau caps and cliff walls from art/tiles/relief.png
         {
             id = "cap.stone",
             artKey = "tiles-relief",
@@ -203,7 +201,6 @@ return {
             rowOffset = 1,
             opts = wallCuts(16),
         },
-        -- Transparent surface detail decals from art/tiles/floor-detail.png
         {
             id = "sticker.detail",
             artKey = "tiles-floor-detail",

@@ -72,17 +72,17 @@ return {
     stickers = {},
     spawns = {
         husks = {
-            { id = "pointChest", x = 95, y = 146, apex = 0 },
-            { id = "pointCampTub", x = 104, y = 128, apex = 0 },
-            { id = "pointLogStool", x = 168, y = 142, apex = 0 },
-            { id = "pointChoppingStump", x = 168, y = 160, apex = 0 },
-            { id = "pointNotchedStump", x = 169, y = 176, apex = 0 },
-            { id = "pointSupplySack", x = 89, y = 176, apex = 0 },
-            { id = "pointBoots", x = 152, y = 192, apex = 0 },
+            { id = "pointChest", uid = "map-tent_husk_1", x = 95, y = 146, apex = 0 },
+            { id = "pointCampTub", uid = "map-tent_husk_2", x = 104, y = 128, apex = 0 },
+            { id = "pointLogStool", uid = "map-tent_husk_3", x = 168, y = 142, apex = 0 },
+            { id = "pointChoppingStump", uid = "map-tent_husk_4", x = 168, y = 160, apex = 0 },
+            { id = "pointNotchedStump", uid = "map-tent_husk_5", x = 169, y = 176, apex = 0 },
+            { id = "pointSupplySack", uid = "map-tent_husk_6", x = 89, y = 176, apex = 0 },
+            { id = "pointBoots", uid = "map-tent_husk_7", x = 152, y = 192, apex = 0 },
         },
         souls = {},
         warps = {
-            { id = "warpToMapStart", x = 112, y = 206, width = 32, height = 8, apex = 0 },
+            { id = "warpToMapStart", uid = "map-tent_warp_1", x = 112, y = 206, width = 32, height = 8, apex = 0 },
         },
         barriers = {
             { x = 176, y = 128, width = 16, height = 64 },
@@ -94,4 +94,5 @@ return {
             { x = 160, y = 112, width = 16, height = 16 },
         },
     },
+    uidCounters = { husk = 7, warp = 1 },
 }

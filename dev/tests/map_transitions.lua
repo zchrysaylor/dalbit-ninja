@@ -5,25 +5,17 @@ return function(t)
     ---Run `fn` with a `PlayState` on `map-start` and fades that reach their midpoint immediately.
     ---@param fn fun(realm: Realm)
     local function withPlayState(fn)
-        local stack, fade, devMode = GStateStack, Transition.fade, DEV_MODE
-        local play = nil
-        local ok, err = pcall(function()
-            DEV_MODE = true
-            GStateStack = StateStack.new()
-            Transition.fade = function(_, onMidpointFn)
-                onMidpointFn()
-            end
-            play = PlayState.new()
-            GStateStack:push(play)
-            fn(play.realm)
+        t.stub(_G, "DEV_MODE", true)
+        t.stub(_G, "GStateStack", StateStack.new())
+        t.stub(Transition, "fade", function(_, onMidpointFn)
+            onMidpointFn()
         end)
-        if play then
+        local play = PlayState.new()
+        t.defer(function()
             play:exitState()
-        end
-        GStateStack, Transition.fade, DEV_MODE = stack, fade, devMode
-        if not ok then
-            error(err, 0)
-        end
+        end)
+        GStateStack:push(play)
+        fn(play.realm)
     end
 
     ---Move the player and step twice: Box2D pairs moved bodies on one step and touches them on the next.
@@ -39,7 +31,9 @@ return function(t)
     end
 
     local function select(label)
-        local menu = GStateStack:peek().menu
+        local top = GStateStack:peek()
+        ---@cast top UnsavedMapState
+        local menu = top.menu
         for _, item in ipairs(menu:currentEntry().page.items) do
             if item.label == label then
                 return menu:activate(item)
@@ -63,14 +57,42 @@ return function(t)
         end)
     end)
 
-    t.test("PlayState forwards destApex so warps arrive on raised surfaces", function()
+    t.test("PlayState forwards destApex so warps arrive on or under stacked surfaces", function()
         withPlayState(function(realm)
             Herald.decree(
                 Events.REALM_WARP_TRIGGERED,
-                { mapName = "test-plateau", destX = 128, destY = 120, destApex = 4 }
+                { mapName = "test-plateau", destX = 256, destY = 80, destApex = 0 }
             )
             t.eq(realm.mapData.name, "test-plateau")
-            t.eq(realm.player.elevation, Height.toPixels(4))
+            t.eq(realm.player.elevation, 0, "apex 0 stays on ground beneath floating block")
+
+            Herald.decree(
+                Events.REALM_WARP_TRIGGERED,
+                { mapName = "test-plateau", destX = 256, destY = 80, destApex = 4 }
+            )
+            t.eq(realm.mapData.name, "test-plateau")
+            t.eq(realm.player.elevation, Height.toPixels(4), "apex 4 lands on top of floating block")
+        end)
+    end)
+
+    t.test("Realm:enterMap drives Audio.playMusic on map load, track change, and nil music", function()
+        withPlayState(function(realm)
+            local calls = {}
+            t.stub(Audio, "playMusic", function(path)
+                calls[#calls + 1] = path or false
+            end)
+
+            local trackA = MapData.new({ version = 1, width = 4, height = 4, properties = { music = "a.flac" } }, "a")
+            local trackB = MapData.new({ version = 1, width = 4, height = 4, properties = { music = "b.flac" } }, "b")
+            local silent = MapData.new({ version = 1, width = 4, height = 4 }, "s")
+
+            realm:enterMap(trackA)
+            realm:enterMap(trackB)
+            realm:enterMap(silent)
+            t.eq(#calls, 3)
+            t.eq(calls[1], "a.flac")
+            t.eq(calls[2], "b.flac")
+            t.eq(calls[3], false)
         end)
     end)
 

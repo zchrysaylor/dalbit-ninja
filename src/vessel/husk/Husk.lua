@@ -16,9 +16,9 @@ local Vessel = require("src.vessel.Vessel")
 ---Static or lightly animated world object (Challacade's "Prop").
 ---Concrete (`Husk.new`) and subclassable (`Projectile`).
 ---`zHeight` defaults to `math.max(1, math.floor(height / 2))` when omitted.
+---`platform` holds the normalized `{ width, height, thickness, surfaceOnly }` deck descriptor when provided.
 ---@class Husk : Vessel
 ---@field animOpts? {frames: string, row: integer, interval: number, paused?: boolean}
----@field platform? {width: number, height: number, thickness: number, surfaceOnly: boolean}
 ---@field grid? any Only set when animOpts is provided
 ---@field overlayQuad? love.Quad Optional layered quad drawn in the same sort slot.
 local Husk = {}
@@ -89,6 +89,7 @@ function Husk:draw()
 end
 
 ---Assign Husk fields on top of `Vessel:init`. Fields only.
+---Explicit `colliderTags` replaces the `"solid"` default (e.g. projectiles, effects).
 ---@param def HuskDef
 ---@return nil
 function Husk:init(def)
@@ -99,7 +100,6 @@ function Husk:init(def)
         assert(not (def.colliderTags and #def.colliderTags > 0), "noCollider Husk cannot specify colliderTags")
         vesselDef.colliderTags = nil
     else
-        -- Explicit `colliderTags` replaces the `"solid"` default (e.g. projectiles, effects).
         vesselDef.colliderTags = def.colliderTags and Tag.merge(def.colliderTags) or { "solid" }
     end
     vesselDef.zHeight = def.zHeight or math.max(1, math.floor(def.height / 2))

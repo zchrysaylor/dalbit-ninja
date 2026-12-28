@@ -267,6 +267,7 @@ function audio.setVolume(bus, volume)
 end
 
 ---Crossfade to a streamed music track, or fade the music out when `path` is nil.
+---When `path` is nil and no track is current, an earlier fade-out continues unless `opts.fade <= 0`.
 ---Requesting the current track keeps it playing and only applies `opts.volume`.
 ---@param path? string
 ---@param opts? AudioMusicOpts
@@ -275,7 +276,6 @@ function audio.playMusic(path, opts)
     opts = opts or {}
     local fade = opts.fade or DEFAULT_MUSIC_FADE
     if not path then
-        -- with no current track, let an earlier fade-out finish unless asked to cut it
         if current or fade <= 0 then
             retireCurrent(fade)
         end

@@ -37,7 +37,7 @@ local BOUNCE_JUMP_SPEED = 152
 local TOP_BOUNCE_TOLERANCE = 2
 -- Seconds an actor/prop pair stays non-colliding after a top-bounce so the rebound clears the prop.
 local DEFAULT_IGNORE_DURATION = 0.25
--- Actors with a rebound already deferred this step (weak keys; each entry clears when its rebound runs).
+---Actors with a rebound already deferred this step (weak keys; each entry clears when its rebound runs).
 ---@type table<Vessel, true>
 local bounceQueued = setmetatable({}, { __mode = "k" })
 
@@ -175,6 +175,7 @@ end
 
 ---Return whether a straight line in `world` from `(fromX, fromY)` to `(toX, toY)` is free of
 ---static solid geometry at the requested height (`opts.vessel` or `opts.sightZ`).
+---Barriers and untagged static geometry block at every height.
 ---@param world love.World
 ---@param fromX number
 ---@param fromY number
@@ -238,7 +239,6 @@ function height.hasLineOfSight(world, fromX, fromY, toX, toY, opts)
                     end
                 end
             end
-            -- Barriers and untagged static geometry block at every height.
             blocked = true
             return 0
         end
@@ -276,7 +276,6 @@ function height.shouldCollide(colA, colB)
         return height.vesselsOverlapZ(vesselA, vesselB)
     end
 
-    -- Barriers and warps collide at every height.
     return true
 end
 
@@ -465,7 +464,6 @@ function height.updateVertical(vessel, dt, mapQuery)
         return
     end
 
-    -- Recorded every tick so `preSolve` top-bounces compare against this step's exact crossing.
     local prevWorldZ = height.getWorldZ(vessel)
     vessel.prevWorldZ = prevWorldZ
     if not vessel.isAirborne then

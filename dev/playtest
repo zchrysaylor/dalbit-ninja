@@ -10,14 +10,16 @@ import math
 import os
 from pathlib import Path
 import re
+import shutil
 import signal
 import subprocess
+import tempfile
 import time
 
 ROOT = Path(__file__).resolve().parent.parent
 SCENARIOS = ROOT / "dev/scenarios"
 # Rate-sensitive scenarios also run at 30 Hz during default playtests to guard against low-Hz regressions.
-LOW_HZ_SCENARIOS = ("combat", "navigation")
+LOW_HZ_SCENARIOS = ("combat", "movement", "navigation")
 LOW_HZ = "30"
 
 
@@ -59,37 +61,62 @@ def run_one(name: str, options: argparse.Namespace, available: set[str], hz_over
         command.append("--sheet")
 
     directory = ROOT / "dev/out" / name
+    final_dir = ROOT / "dev/out" / label
     output = directory / "output.log"
     log = directory / "log.txt"
     start = time.monotonic()
+    backup_tmp: Path | None = None
+    backup_dir: Path | None = None
     try:
-        directory.mkdir(parents=True, exist_ok=True)
-        log.write_text("")  # Never report a previous run's shots if LÖVE fails to start.
-        code = run_process(command, output, options.timeout)
-    except subprocess.TimeoutExpired:
-        problem = f"timeout after {options.timeout:g}s"
-    except OSError as error:
-        return Result(label, False, str(error))
-    else:
-        problem = f"exit {code}" if code else ""
+        if hz_override is not None:
+            directory.parent.mkdir(parents=True, exist_ok=True)
+            backup_tmp = Path(tempfile.mkdtemp(prefix=f".{Path(name).name}-bak-", dir=directory.parent))
+            if directory.exists():
+                backup_dir = backup_tmp / "saved"
+                directory.rename(backup_dir)
+            if final_dir.exists():
+                shutil.rmtree(final_dir)
+        try:
+            directory.mkdir(parents=True, exist_ok=True)
+            log.write_text("")  # Never report a previous run's shots if LÖVE fails to start.
+            code = run_process(command, output, options.timeout)
+        except subprocess.TimeoutExpired:
+            problem = f"timeout after {options.timeout:g}s"
+        except OSError as error:
+            return Result(label, False, str(error))
+        else:
+            problem = f"exit {code}" if code else ""
 
-    text = output.read_text(encoding="utf-8", errors="replace")
+        text = output.read_text(encoding="utf-8", errors="replace")
+    finally:
+        if hz_override is not None and backup_tmp is not None:
+            if directory.exists():
+                if final_dir.exists():
+                    shutil.rmtree(final_dir)
+                directory.rename(final_dir)
+            if backup_dir is not None and backup_dir.exists():
+                backup_dir.rename(directory)
+            shutil.rmtree(backup_tmp, ignore_errors=True)
+
     matches = re.findall(rf"^SCENARIO {re.escape(name)}: (\d+)/(\d+) checks passed$", text, re.MULTILINE)
     failed = [line for line in text.splitlines() if line.startswith("FAIL ")]
     error = re.search(r"^(?:SCENARIO ERROR:|Error:).*", text, re.MULTILINE | re.DOTALL)
     if len(matches) == 1:
-        passed, total = matches[0]
-        if not problem and passed == total and not failed and not error:
+        passed, total = int(matches[0][0]), int(matches[0][1])
+        if not problem and total > 0 and passed == total and not failed and not error:
             elapsed = time.monotonic() - start
             return Result(label, True, f"{passed}/{total} checks ({elapsed:.1f}s)")
-        problem = f"{passed}/{total} checks" if passed != total else problem
+        if total == 0:
+            problem = problem or "0/0 checks"
+        elif passed != total:
+            problem = f"{passed}/{total} checks"
     elif not problem:
         problem = "missing completion" if not matches else "multiple completions"
 
     if error:
         failed.append(error.group().split("\nLOG ")[0])
     details = "\n".join(failed or text.splitlines()[-12:])
-    logs = f"{output.relative_to(ROOT)}  {log.relative_to(ROOT)}"
+    logs = f"{(final_dir / 'output.log').relative_to(ROOT)}  {(final_dir / 'log.txt').relative_to(ROOT)}"
     return Result(label, False, problem or "scenario failed", f"{details}\n{logs}".strip())
 
 

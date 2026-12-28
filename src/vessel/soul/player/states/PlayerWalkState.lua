@@ -8,7 +8,6 @@ PlayerWalkState.__index = PlayerWalkState
 setmetatable(PlayerWalkState, { __index = BaseState })
 
 PlayerWalkState.STATE_NAME = "walk"
--- attacks start immediately from this state instead of being buffered
 PlayerWalkState.ACCEPTS_ACTIONS = true
 
 ---Called when this state becomes active.

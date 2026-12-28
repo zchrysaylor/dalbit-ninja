@@ -77,7 +77,12 @@ function stickerTool.commit(editor, target)
     if target.mode == "remove" then
         return mapData:removeStickerNear(target.x, target.y, target.apex, ERASE_RADIUS)
     end
-    mapData:addSticker(target)
+    mapData:addSticker({
+        sprite = target.sprite,
+        x = target.x,
+        y = target.y,
+        apex = target.apex,
+    })
     return true
 end
 

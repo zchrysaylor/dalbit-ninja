@@ -18,6 +18,9 @@ local Vessel = require("src.vessel.Vessel")
 ---@field dropCoeff? number Parabolic downhill drop coefficient (`0` for flat flight).
 ---@field dropStartDist? number Horizontal travel distance before downhill descent begins (clears launch rim).
 
+---Sensor-backed flying Husk that sweeps for cover and ground impacts in `advance()`.
+---Carries a `hitOnce` damage hitbox and waits one step after stopping so Box2D overlaps
+---at the impact point still resolve in `Combat`.
 ---@class Projectile : Husk
 ---@field name string Stable registry/inventory name for this projectile.
 ---@field owner? Vessel Entity that fired the projectile.
@@ -39,7 +42,6 @@ local Vessel = require("src.vessel.Vessel")
 ---@field hitGround boolean True once a descending projectile touches the surface below.
 ---@field stopped boolean True once `advance` hits cover or ground.
 ---@field impactResolved boolean True on the step after stopping, when overlaps at the impact point are known.
----@field supportPlatform? PlatformRecord Platform deck currently beneath this projectile, if any.
 local Projectile = {}
 Projectile.__index = Projectile
 setmetatable(Projectile, { __index = Husk })

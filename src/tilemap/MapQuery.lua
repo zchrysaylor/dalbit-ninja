@@ -1,6 +1,7 @@
 ---Runtime spatial query facade combining saved `MapData`, latest `CompiledMap`, and live platform decks.
 ---Keeps compiled cluster IDs, wall faces, top overhang, and runtime bridge platforms off `MapData`,
----and serves as the single read-only query interface for `Height`, `NavGraph`, `Lens`, `TileRenderer`, and `EditorState`.
+---and serves as the single query interface (read-only for consumers; `Realm` updates decks via `setPlatforms`)
+---for `Height`, `NavGraph`, `Lens`, `TileRenderer`, and `EditorState`.
 
 local terrain = require("src.tilemap.terrain")
 
@@ -86,7 +87,9 @@ local function contains(deck, x, y)
     return x >= deck.left and x < deck.right and y >= deck.top and y < deck.bottom
 end
 
----Layers are ordered from bottom to top. Zero is a floor, nil is void.
+---Return the highest block surface at cell `(col, row)` at or below `maxApex` (in `TILE_Z` steps).
+---Layers are ordered from bottom to top; zero is ground, nil is void.
+---Ignores runtime platform decks (use `surfaceAtPoint` for pixel-space queries including decks).
 ---@param col integer
 ---@param row integer
 ---@param maxApex integer

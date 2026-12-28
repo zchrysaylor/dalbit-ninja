@@ -33,6 +33,9 @@ local playerAnimations = require("src.vessel.soul.player.playerAnimations")
 ---@field jump? PlayerBufferedJump
 ---@field attack? PlayerBufferedAttack
 
+---Playable character Soul persisting across map loads.
+---Owns 8-way facing, input steering, jump/flip/coyote windows, action buffering, weapon slots,
+---hold-to-aim ranged firing, and interaction queries.
 ---@class Player : Soul
 ---@field dirX number Current X move direction.
 ---@field dirY number Current Y move direction.
@@ -47,15 +50,14 @@ local playerAnimations = require("src.vessel.soul.player.playerAnimations")
 ---@field impulseX number Action-driven velocity X (lunge/recoil), layered on top of steering.
 ---@field impulseY number Action-driven velocity Y (lunge/recoil), layered on top of steering.
 ---@field aimResolver? RangedAimResolver Optional callback resolving visible lower targets/surfaces for ranged aim.
--- TODO: move player stats/config into a shared config so they can be modified and saved via JSON
 local Player = {}
 Player.__index = Player
 setmetatable(Player, { __index = Soul })
 
 Player.INITIAL_STATE = PlayerIdleState.STATE_NAME
 Player.SPRITE = playerAnimations.SPRITE
--- vertical shift from the foot-centered physics body up to chest height (shared by hurtbox,
--- aimed weapons, melee slash arcs, and projectile launch z)
+---Vertical shift from the foot-centered physics body up to chest height (shared by hurtbox,
+---aimed weapons, melee slash arcs, and projectile launch z).
 Player.CHEST_OFFSET_Y = -3
 
 local INTERACT_RADIUS = 8
@@ -386,7 +388,6 @@ end
 function Player:getAimVector()
     local aimX, aimY = self:getAimPoint()
     local px, py = self:getPosition()
-    -- Unproject the aim point onto the player's current height plane.
     local groundY = aimY + Height.getWorldZ(self)
     local dx, dy = aimX - px, groundY - (py + Player.CHEST_OFFSET_Y)
     local length = math.sqrt(dx * dx + dy * dy)
@@ -546,7 +547,6 @@ function Player:interact()
     local world = self.collider.body:getWorld()
     local px, py = self.collider:getPosition()
 
-    -- offset the query circle in the direction the player faces
     local facing = FACING_OFFSETS[self.direction or "down"] or FACING_OFFSETS.down
     local offX = facing.x * INTERACT_OFFSET
     local offY = facing.y * INTERACT_OFFSET

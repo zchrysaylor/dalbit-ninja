@@ -18,8 +18,8 @@ local function getArgValue(args, flag)
     return nil
 end
 
--- dev-only: tests keep art/loaded.txt in step with the art that src.deps opens
-if getArgValue(arg, "--test") then
+-- dev-only: tests and --sync-loaded-art keep art/loaded.txt in step with the art that src.deps opens
+if getArgValue(arg, "--test") or getArgValue(arg, "--sync-loaded-art") then
     require("dev.loadedArt").record()
 end
 
@@ -31,6 +31,13 @@ require("src.deps")
 function love.load(args)
     love.window.setTitle("Dalbit Ninja")
     GStateStack = StateStack.new()
+
+    if getArgValue(args, "--sync-loaded-art") then
+        local current = require("dev.loadedArt").sync()
+        print(current and "art/loaded.txt is already current" or "Updated art/loaded.txt")
+        love.event.quit(0)
+        return
+    end
 
     local filter = getArgValue(args, "--test")
     if filter then
@@ -51,14 +58,7 @@ function love.load(args)
     -- dev runners returned above, so they keep in-memory storage and default settings
     Storage.useDisk()
     Settings.load()
-
-    local values = Settings.values
-    love.window.setMode(values.windowWidth, values.windowHeight, {
-        vsync = values.vsync and 1 or 0,
-        fullscreen = values.fullscreen,
-        resizable = true,
-    })
-    love.resize(love.graphics.getDimensions())
+    Settings.applyWindow()
     love.keyboard.setKeyRepeat(true) -- holding an arrow keeps moving a menu slider
     GStateStack:push(StartState.new())
 end

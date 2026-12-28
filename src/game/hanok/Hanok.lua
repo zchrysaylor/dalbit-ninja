@@ -5,28 +5,88 @@ local overlays = require("src.game.hanok.overlays")
 local hanokView = require("src.ui.views.hanokView")
 
 local sound = Audio.bank("audio/hanok/", ".flac")
+local CLICK_SOUND = "audio/ui/click.flac"
 local FADE_EXIT = 0.3
 local FADE_INTERIOR = 0.18
 
+---@alias HanokMode "console"|"map"|"skins"|"designs"|"guide"|"rooms"|"lift"|"annexes"|"lock"|"survey"|"info"|"window"
+
+---@class HanokDestination
+---@field kind? string Interaction or passage kind (`"link"`, `"exit"`, `"loft"`, `"shaft"`, `"trail"`, `"board"`, etc.)
+---@field level? integer Target Hanok level index
+---@field room? integer Target room bay index
+---@field address? integer Target annex address
+---@field via? string Named arrival anchor key on the destination map
+---@field ladder? string Tower ladder side (`"west"` or `"east"`)
+
+---@class HanokPoint : HanokDestination
+---@field label? string Display prompt or destination label
+---@field detail? string Description text shown in info panels
+---@field prompt? string Prompt override for info points
+---@field x number World X anchor
+---@field y number World Y anchor
+---@field rx? number Interaction half-width in pixels
+---@field ry? number Interaction half-height in pixels
+---@field walk? string Auto-walk direction (`"up"` or `"down"`)
+---@field marker? boolean Whether to draw a floor marker
+---@field primary? boolean True on the main bridge flight console
+---@field dx? number Arrival offset X from prop anchor
+---@field dy? number Arrival offset Y from prop anchor
+
+---@class HanokStation
+---@field kind string Station kind (`"console"` or `"scanner"`)
+---@field x number World X position
+---@field y number World Y position
+---@field row? integer Sheet row for console/relay art
+---@field ry? number Interaction half-height override
+---@field primary? boolean True on the main bridge flight console
+---@field husk? Husk Spawned station Husk instance
+---@field label? string Interaction prompt label when acting as a point
+---@field rx? number Interaction half-width when acting as a point
+---@field design? integer Active console design index
+---@field pose? integer Active handbrake grip pose index
+
+---@class HanokArea
+---@field level integer Deck/level index
+---@field room? integer Active room bay index
+---@field address? integer Annex address number
+---@field title? string Display title for annexes and lofts
+---@field origin? integer[] Original `{ level, room }` route home from an annex
+---@field home? integer Home level for lofts and annexes
+---@field loft? boolean True for upper spiral-stair loft rooms
+---@field grounds? boolean True for outdoor grounds area
+---@field shaft? boolean True for central sky pagoda shaft
+---@field library? boolean True for wrapping library room
+---@field landing? integer Active pagoda shaft landing level
+---@field stair? HanokPoint Spiral stair point for loft routing
+---@field pads? { x: number, y: number }[] Display pad coordinates in the shell hall
+---@field points HanokPoint[] Interactive points and doorway links
+---@field stations HanokStation[] Instrument station specs
+---@field effects WeatherArea[] Ambient indoor weather patches
+---@field arrivals table<string, { x: number, y: number }> Named arrival coordinates
+
+---Coordinates the flying Hanok's persistent `Flight` session with its active exterior
+---shell or generated interior area, handling fittings, doorways, wayfinding, and SFX.
 ---@class Hanok
----@field flight Flight
----@field area? table The current generated interior, absent outdoors
----@field exterior? Husk
----@field stations table[]
----@field clock number
----@field door number
----@field waypoint? table
----@field boarding? table Last set of doors used to leave the hanok
+---@field flight Flight Persistent ship flight state
+---@field area? HanokArea The current generated interior, absent outdoors
+---@field exterior? Husk Spawned outdoor disguise shell
+---@field stations HanokStation[] Active interior console and scanner stations
+---@field clock number Shared animation clock in seconds (keeps ticking while panels are open)
+---@field door number Exterior door open fraction from 0 (closed) to 1 (open)
+---@field waypoint? { level: integer, room?: integer, loft?: boolean } Active interior navigation target
+---@field boarding? HanokDestination Last set of doors used to leave the hanok
 ---@field crossed? boolean Wait for a held walk direction to release after using a doorway
----@field snacks? integer
+---@field snacks? integer Number of wafers dispensed at the snack stall
 local Hanok = {}
 Hanok.__index = Hanok
 
----Play a named Hanok sound effect from the shared sound bank.
----@param name string
----@return nil
-function Hanok.playSound(name)
-    sound(name)
+---Play a diegetic Hanok sound effect from `audio/hanok/`.
+---@param name string Sound filename without extension
+---@param opts? AudioPlayOpts Optional playback options (bus, volume, pitch, etc.)
+---@return AudioVoice? voice
+function Hanok.playSound(name, opts)
+    return sound(name, opts)
 end
 
 ---Create a new `Hanok` controller anchored to a fresh `Flight` session.
@@ -151,7 +211,7 @@ end
 ---Transition through a Hanok doorway or exterior exit with a fade.
 ---Boarding from a map with unsaved editor edits prompts first.
 ---@param realm Realm
----@param destination table
+---@param destination HanokDestination
 ---@return nil
 function Hanok:go(realm, destination)
     local outside = destination.kind == "exit"
@@ -167,7 +227,7 @@ end
 
 ---Fade to `destination` and place the player there.
 ---@param realm Realm
----@param destination table
+---@param destination HanokDestination
 ---@param outside boolean Whether the destination is the landing site outdoors.
 ---@return nil
 function Hanok:cross(realm, destination, outside)
@@ -194,7 +254,7 @@ end
 ---Return the closest Hanok interaction point in reach of `player`, or nil.
 ---Uses the same footprint for both the HUD prompt and the action.
 ---@param player Player
----@return table?
+---@return HanokPoint?
 function Hanok:nearby(player)
     if player.isAirborne or player.elevation ~= 0 then
         return
@@ -237,7 +297,7 @@ end
 
 ---Return the available brake prompt and whether `player` stands at the right-hand grip edge.
 ---@param player Player
----@param point? table
+---@param point? HanokPoint
 ---@return string? action
 ---@return boolean? besideGrip
 function Hanok:brakePrompt(player, point)
@@ -256,7 +316,7 @@ end
 ---@return boolean used
 function Hanok:useLever(player, x, y)
     local point = self:nearby(player)
-    if not point or not point.primary or (x and not fittings.onBrake(point, x, y)) then
+    if not point or not point.primary or (x and y and not fittings.onBrake(point, x, y)) then
         return false
     end
     self:throwBrake(self.flight.brake)
@@ -292,13 +352,13 @@ end
 local recipes = { "hot guksu", "honey yakgwa", "yuja tea", "pine-scented songpyeon", "steamed rice" }
 local passages = { link = true, shaft = true, trail = true, loft = true, exit = true }
 
--- Context-sensitive notes use the same panel as room descriptions, which resolves prompt tokens.
+---Context-sensitive notes use the same panel as room descriptions, which resolves prompt tokens.
 local function notes(hanok, kind)
     local f = hanok.flight
     if kind == "food" then
         hanok.snacks = (hanok.snacks or 0) + 1
         local flavour = recipes[(hanok.snacks - 1) % #recipes + 1]
-        sound("click")
+        Audio.play(CLICK_SOUND, { bus = "sfx" })
         return "Snack stall", "A paper plate slides out. One white wafer, tasting exactly like " .. flavour .. "."
     elseif kind == "manual" then
         local element = Flight.consoles[f.console].element
@@ -317,7 +377,7 @@ end
 
 ---Activate the nearby Hanok interaction point (passage, console, lever, bell, or note).
 ---@param realm Realm
----@param point? table
+---@param point? HanokPoint
 ---@return boolean interacted
 function Hanok:interact(realm, point)
     local p = point or self:nearby(realm.player)

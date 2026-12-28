@@ -30,6 +30,8 @@
 ---`homeX`, `homeY`, and `chaseTarget` are filled automatically at spawn time.
 ---@class SoulAISpec
 ---@field type string AI behavior type (e.g. `"wander"`, `"chase"`).
+---@field homeX? number Populated automatically at spawn time.
+---@field homeY? number Populated automatically at spawn time.
 ---@field wanderRadius number Maximum wander distance from home.
 ---@field idleDurationMin number Minimum idle seconds.
 ---@field idleDurationMax? number Maximum idle seconds.
@@ -76,7 +78,6 @@ function soulFactory.define(spec)
     for i = 1, #metaTags do
         Physics.assertMetadataTag(metaTags[i])
     end
-    -- `Soul:init` always merges `"soul"` (and `"passThrough"` unless `"pushable"` is present).
     local colliderTags = Tag.merge(spec.colliderTags, Tag.has(metaTags, "interactive") and { "interactable" } or nil)
     for i = 1, #colliderTags do
         Physics.assertColliderTag(colliderTags[i])

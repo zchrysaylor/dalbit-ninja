@@ -103,11 +103,5 @@ function love.conf(t)
         suppressMacFocus()
     end
 
-    -- high dpi monitors can mess up shader calculations unless accounted for
-    t.modules.highdpi = false
-
-    -- deactivating unused interaction methods
     t.modules.touch = false
-
-    -- t.window.icon = ""
 end

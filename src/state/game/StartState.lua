@@ -85,7 +85,6 @@ end
 ---Render the title screen.
 ---@return nil
 function StartState:draw()
-    -- TODO: draw dark moon texture as background
     love.graphics.clear(love.math.colorFromBytes(42, 42, 46))
 
     Util.safeDraw(function()
@@ -109,15 +108,12 @@ function StartState:draw()
 
         love.graphics.setFont(titleFont)
 
-        -- farthest layer
         love.graphics.setColor(love.math.colorFromBytes(162, 135, 138))
         love.graphics.printf(titleText, farX, titleY + farY, screenWidth, "center")
 
-        -- middle layer
         love.graphics.setColor(love.math.colorFromBytes(176, 158, 160))
         love.graphics.printf(titleText, midX, titleY + midY, screenWidth, "center")
 
-        -- closest layer
         love.graphics.setColor(love.math.colorFromBytes(218, 206, 211))
         love.graphics.printf(titleText, 0, titleY, screenWidth, "center")
 

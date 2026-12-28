@@ -2,6 +2,8 @@
 local grid = require("src.tilemap.grid")
 local mapGeometry = require("src.tilemap.mapGeometry")
 
+---@alias TerrainStore table<integer, table<string, table<integer, table<integer, string>>>>
+
 ---@class terrain
 local terrain = {}
 
@@ -13,7 +15,7 @@ for i, layer in ipairs(terrain.LAYERS) do
 end
 
 ---Return the terrain material at vertex `(x, y, z)` on `layer`, or nil if unpainted.
----@param store table
+---@param store TerrainStore
 ---@param x integer
 ---@param y integer
 ---@param z integer
@@ -27,7 +29,7 @@ function terrain.get(store, x, y, z, layer)
 end
 
 ---Set or erase the terrain material at vertex `(x, y, z)` on `layer`.
----@param store table
+---@param store TerrainStore
 ---@param x integer
 ---@param y integer
 ---@param z integer
@@ -52,7 +54,7 @@ function terrain.set(store, x, y, z, layer, value)
 end
 
 ---Fill a rectangular vertex span inside `store` from a serialized `TerrainSpec`.
----@param store table
+---@param store TerrainStore
 ---@param spec TerrainSpec
 ---@param bounds? fun(vx: integer, vy: integer): boolean Optional vertex bounds validator.
 ---@return nil
@@ -101,7 +103,7 @@ function terrain.receiver(mapData, compiled, col, row, z)
 end
 
 ---Visit each painted `(z, layer, material, vertices)` group in deterministic order.
----@param store table
+---@param store TerrainStore
 ---@param visit fun(z: integer, layer: string, material: string, vertices: table<integer, table<integer, boolean>>)
 ---@return nil
 function terrain.eachMaterial(store, visit)
@@ -124,7 +126,7 @@ function terrain.eachMaterial(store, visit)
 end
 
 ---Pack sparse terrain vertices into deterministic non-overlapping `TerrainSpec` rectangles.
----@param store table
+---@param store TerrainStore
 ---@return TerrainSpec[]
 function terrain.pack(store)
     local specs = {}

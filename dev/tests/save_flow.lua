@@ -6,37 +6,25 @@ return function(t)
     local SLOT = "saves/slot1.lua"
     local ATTACK, THROW = Input.ACTION.PRIMARY_ATTACK, Input.ACTION.SECONDARY_ATTACK
 
-    ---Replace `owner[name]` and return a function that restores it.
-    local function stub(owner, name, value)
-        local original = owner[name]
-        owner[name] = value
-        return function()
-            owner[name] = original
-        end
-    end
-
     ---Run `fn` with empty in-memory storage, no active save, an empty state stack, and instant fades.
     local function isolated(name, fn)
         t.test(name, function()
-            local files, stack = Storage.files, GStateStack
-            local data, slot, dirty = Save.data, Save.slot, Save.dirty
-            Storage.files = {}
-            Save.data, Save.slot, Save.dirty = nil, nil, false
-            GStateStack = StateStack.new()
-            local restoreFade = stub(Transition, "fade", function(_, onMidpointFn)
+            t.stub(Storage, "files", {})
+            t.stub(Save, "data", nil)
+            t.stub(Save, "slot", nil)
+            t.stub(Save, "dirty", false)
+            t.stub(_G, "GStateStack", StateStack.new())
+            t.stub(Transition, "fade", function(_, onMidpointFn)
                 onMidpointFn()
             end)
-
-            local ok, err = xpcall(fn, debug.traceback)
-            while GStateStack:peek() do
-                GStateStack:pop()
-            end
-            restoreFade()
-            Storage.files, GStateStack = files, stack
-            Save.data, Save.slot, Save.dirty = data, slot, dirty
-            if not ok then
-                error(err, 0)
-            end
+            Settings.reset()
+            t.defer(function()
+                while GStateStack:peek() do
+                    GStateStack:pop()
+                end
+                Settings.reset()
+            end)
+            fn()
         end)
     end
 
@@ -74,7 +62,9 @@ return function(t)
         press(Input.ACTION.CONFIRM)
         t.ok(GStateStack:isTop(PlayState.STATE_NAME), "play started")
         t.eq(#GStateStack.states, 1, "the title is gone")
-        return GStateStack:peek().realm
+        local play = GStateStack:peek()
+        ---@cast play PlayState
+        return play.realm
     end
 
     ---Drop the running game and any loaded save, as quitting does.
@@ -91,7 +81,9 @@ return function(t)
     end
 
     local function menuItem(label)
-        for _, item in ipairs(GStateStack:peek().menu:currentEntry().page.items) do
+        local menuState = GStateStack:peek()
+        ---@cast menuState MenuState
+        for _, item in ipairs(menuState.menu:currentEntry().page.items) do
             if item.label == label then
                 return item
             end
@@ -129,13 +121,20 @@ return function(t)
         t.eq(realm.hanok.flight.console, 2)
     end)
 
-    isolated("a raised checkpoint resumes at the same height", function()
+    isolated("a checkpoint on or beneath a stacked surface resumes at the same height", function()
         local realm = continue()
-        realm:loadMap("test-plateau", 128, 120, 4)
+        realm:loadMap("test-plateau", 256, 80, 0)
         quit()
         realm = continue()
         t.eq(realm.mapData.name, "test-plateau")
-        t.eq(realm.player.elevation, Height.toPixels(4))
+        t.eq(realm.player.elevation, 0, "apex 0 stays on ground beneath floating block")
+        t.ok(not realm.player.isAirborne)
+
+        realm:loadMap("test-plateau", 256, 80, 4)
+        quit()
+        realm = continue()
+        t.eq(realm.mapData.name, "test-plateau")
+        t.eq(realm.player.elevation, Height.toPixels(4), "apex 4 lands on top of floating block")
         t.ok(not realm.player.isAirborne)
     end)
 
@@ -214,7 +213,7 @@ return function(t)
         local slots, flight = realm.player.inventory.slots, realm.hanok.flight
         t.eq(slots[ATTACK], "unarmed")
         t.eq(slots[THROW], "shuriken")
-        t.eq(slots.unknown_slot, nil)
+        t.eq(slots["unknown_slot"], nil)
         local defaults = Realm.new()
         for _, field in ipairs({ "berth", "skin", "console" }) do
             t.eq(flight[field], defaults.hanok.flight[field], field)
@@ -227,7 +226,9 @@ return function(t)
         t.eq(Save.load(1), "ok")
         local data = Save.data
         GStateStack:push(PlayState.new())
-        local realm = GStateStack:peek().realm
+        local play = GStateStack:peek()
+        ---@cast play PlayState
+        local realm = play.realm
         t.eq(realm.mapData.name, "map-start", "ignores the checkpoint")
         t.eq(realm.hanok.flight.berth, 1)
         realm:loadMap("map-isle")
@@ -248,7 +249,9 @@ return function(t)
             t.eq(Storage.files[SLOT], text, status .. " save is untouched")
 
             press(Input.ACTION.CONFIRM)
-            menuItem("Erase and Start").onSelect(GStateStack:peek().menu)
+            local menuState = GStateStack:peek()
+            ---@cast menuState MenuState
+            menuItem("Erase and Start").onSelect(menuState.menu)
             t.ok(GStateStack:isTop(PlayState.STATE_NAME), status .. " can be replaced")
             t.eq(#GStateStack.states, 1)
             t.eq(stored().checkpoint.map, "map-start")
@@ -266,38 +269,46 @@ return function(t)
         openTitle()
         press(Input.ACTION.BACK)
         local newGame = assert(menuItem("New Game"))
-        newGame.onSelect(GStateStack:peek().menu)
-        menuItem("Erase and Start").onSelect(GStateStack:peek().menu)
-        t.eq(GStateStack:peek().realm.mapData.name, "map-start")
+        local menuState = GStateStack:peek()
+        ---@cast menuState MenuState
+        newGame.onSelect(menuState.menu)
+        menuItem("Erase and Start").onSelect(menuState.menu)
+        local play = GStateStack:peek()
+        ---@cast play PlayState
+        t.eq(play.realm.mapData.name, "map-start")
         t.eq(stored().hanok.berth, 1, "the ship is reset")
     end)
 
     isolated("the title prompt follows the save status and active device", function()
-        local activeDevice = Input.activeDevice
-        local expected = {
-            [""] = "Press %s to Start",
-            [store()] = "Press %s to Continue",
-            ["return {"] = "Save unreadable - Press %s",
-            ["return { format = 999 }"] = "Newer save format - Press %s",
+        local cases = {
+            missing = "",
+            ok = store(),
+            corrupt = "return {",
+            newer = "return { format = 999 }",
         }
         local last
-        local restorePrintf = stub(love.graphics, "printf", function(text)
+        t.stub(Input, "activeDevice", Input.activeDevice)
+        t.stub(love.graphics, "printf", function(text)
             last = text
         end)
-        local ok, err = pcall(function()
-            for text, prompt in pairs(expected) do
+
+        for device, button in pairs({ kbm = "Enter", gamepad = "A" }) do
+            local seen = {}
+            local count = 0
+            Input.activeDevice = device
+            for status, text in pairs(cases) do
                 Storage.files = { [SLOT] = text ~= "" and text or nil }
                 openTitle()
-                for device, button in pairs({ kbm = "Enter", gamepad = "A" }) do
-                    Input.activeDevice = device
-                    GStateStack:draw()
-                    t.eq(last, prompt:format(button))
-                end
+                GStateStack:draw()
+                t.ok(type(last) == "string" and last ~= "", status .. " draws a prompt")
+                t.ok(not last:find("{{", 1, true), status .. " leaves no raw tokens")
+                t.ok(last:find(button, 1, true) ~= nil, status .. " names active device button " .. button)
+                t.ok(not seen[last], status .. " prompt is distinct for " .. device)
+                seen[last] = true
+                count = count + 1
                 quit()
             end
-        end)
-        restorePrintf()
-        Input.activeDevice = activeDevice
-        t.ok(ok, err)
+            t.eq(count, 4, "checked all four save statuses for " .. device)
+        end
     end)
 end

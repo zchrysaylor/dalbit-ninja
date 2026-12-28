@@ -246,18 +246,18 @@ function scenario.realm()
     for i = #GStateStack.states, 1, -1 do
         local state = GStateStack.states[i]
         if state.stateName == PlayState.STATE_NAME then
-            return state.realm
+            return (state --[[@as PlayState]]).realm
         end
     end
 
     return nil
 end
 
----Return the active player, or nil when no gameplay realm is on the stack.
----@return Player?
+---Return the active player, asserting that a gameplay realm is on the stack.
+---@return Player
 function scenario.player()
-    local realm = scenario.realm()
-    return realm and realm.player or nil
+    local realm = assert(scenario.realm(), "scenario.player requires an active Realm")
+    return assert(realm.player, "scenario.player requires an active Player")
 end
 
 ---Return the configured simulation rate in Hz.
@@ -549,11 +549,11 @@ end
 ---stuns, and deals contact damage while overlapping.
 ---@param name string `SoulRegistry` key (e.g. "pointCamoRed").
 ---@param opts {x: number, y: number, ai?: boolean}
----@return Soul
+---@return Npc
 function scenario.spawn(name, opts)
     local realm = assert(scenario.realm(), "scenario.spawn requires an active Realm")
     local obj = { id = name, x = opts.x, y = opts.y }
-    local soul = SoulSpawner.spawn(realm:getSoulSpawnContext(), obj)
+    local soul = SoulSpawner.spawn(realm:getSoulSpawnContext(), obj) --[[@as Npc?]]
     assert(soul, "Unknown soul scantling: " .. name)
     table.insert(realm.souls, soul)
 
@@ -697,7 +697,7 @@ function scenario.start(name, opts)
     GStateStack:push(PlayState.new())
     local realm = assert(scenario.realm(), "PlayState did not initialize a Realm")
     realm:loadMap(ARENA_MAP)
-    local mapQuery = realm.mapQuery
+    local mapQuery = assert(realm.mapQuery, "Realm did not build a MapQuery")
     scenario.place(realm.player, mapQuery.width * mapQuery.tileWidth / 2, mapQuery.height * mapQuery.tileHeight / 2)
     Lens.snapTo(realm.player, mapQuery)
     -- pin both screen and world cursors so the real mouse never steers the player or hovers UI

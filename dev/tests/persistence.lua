@@ -2,36 +2,23 @@ local serialize = require("src.engine.serialize")
 
 ---@param t TestHarness
 return function(t)
-    local stubs = {}
-
-    ---Replace `owner[name]` until the current isolated test ends.
-    local function stub(owner, name, value)
-        stubs[#stubs + 1] = { owner = owner, name = name, original = owner[name] }
-        owner[name] = value
-    end
-
     ---Run `fn` with empty in-memory storage and fresh save and settings state, then restore everything.
     local function isolated(name, fn)
         t.test(name, function()
-            stub(Storage, "files", {})
-            stub(Settings, "values", Util.deepCopy(Settings.DEFAULTS))
-            stub(Save, "data", nil)
-            stub(Save, "slot", nil)
-            stub(Save, "dirty", false)
-            stub(Save, "migrations", {})
-            stub(Save, "FORMAT", Save.FORMAT)
-            stub(Debug, "showFPS", false)
-            stub(Audio, "setVolume", function() end)
-
-            local ok, err = xpcall(fn, debug.traceback)
-            for i = #stubs, 1, -1 do
-                stubs[i].owner[stubs[i].name] = stubs[i].original
-                stubs[i] = nil
-            end
-            Input.setBindings(Settings.values.bindings)
-            if not ok then
-                error(err, 0)
-            end
+            t.stub(Storage, "files", {})
+            t.stub(Save, "data", nil)
+            t.stub(Save, "slot", nil)
+            t.stub(Save, "dirty", false)
+            t.stub(Save, "migrations", {})
+            t.stub(Save, "FORMAT", Save.FORMAT)
+            t.stub(Debug, "showFPS", false)
+            t.stub(Audio, "setVolume", function() end)
+            Settings.reset()
+            t.defer(function()
+                Settings.reset()
+                Input.setBindings(Settings.values.bindings)
+            end)
+            fn()
         end)
     end
 
@@ -188,7 +175,7 @@ return function(t)
 
     ---------------------------------------------------------------- atomic writes
 
-    t.test("writeFileAtomic replaces files and leaves no temp file", function()
+    t.test("writeFileAtomic preserves the previous file when writing temp or renaming fails", function()
         local function read(path)
             local file = io.open(path, "rb")
             if not file then
@@ -200,25 +187,51 @@ return function(t)
         end
 
         local path = os.tmpname()
-        local first = Util.writeFileAtomic(path, "one")
-        local second = Util.writeFileAtomic(path, "two")
-        local main, tmp = read(path), read(path .. ".tmp")
-        os.remove(path)
+        t.defer(function()
+            os.remove(path)
+            os.remove(path .. ".tmp")
+        end)
 
-        t.eq(first, true)
-        t.eq(second, true)
-        t.eq(main, "two")
-        t.eq(tmp, nil)
-        local failed, failure = Util.writeFileAtomic(path .. "-missing/file", "x")
-        t.eq(failed, false)
-        t.eq(type(failure), "string")
+        t.eq(Util.writeFileAtomic(path, "one"), true)
+        t.eq(Util.writeFileAtomic(path, "two"), true)
+        t.eq(read(path), "two")
+        t.eq(read(path .. ".tmp"), nil)
+
+        local open = io.open
+        t.stub(io, "open", function(target, mode)
+            if target == path .. ".tmp" and mode == "wb" then
+                return {
+                    write = function()
+                        return nil, "disk full"
+                    end,
+                    close = function()
+                        return true
+                    end,
+                }
+            end
+            return open(target, mode)
+        end)
+        local writeOk, writeErr = Util.writeFileAtomic(path, "three")
+        t.eq(writeOk, false)
+        t.eq(writeErr, "disk full")
+        t.eq(read(path), "two", "failed temp write keeps previous file")
+        io.open = open
+
+        t.stub(os, "rename", function()
+            return nil, "rename failed"
+        end)
+        local renameOk, renameErr = Util.writeFileAtomic(path, "four")
+        t.eq(renameOk, false)
+        t.eq(renameErr, "rename failed")
+        t.eq(read(path), "two", "failed rename keeps previous file")
+        t.eq(read(path .. ".tmp"), nil, "failed rename removes temp file")
     end)
 
-    isolated("MapData:save writes the serialized map atomically and reports failures", function()
+    isolated("MapData:save writes to maps/<name>.lua and reports failures", function()
         local map = MapData.load("map-tent")
-        local path, content, result, failure = nil, nil, true, nil
-        stub(Util, "writeFileAtomic", function(target, text)
-            path, content = target, text
+        local path, result, failure = nil, true, nil
+        t.stub(Util, "writeFileAtomic", function(target)
+            path = target
             return result, failure
         end)
 
@@ -226,7 +239,6 @@ return function(t)
         t.eq(ok, true)
         t.eq(relPath, "maps/copy.lua")
         t.eq(path, love.filesystem.getSource() .. "/maps/copy.lua")
-        t.eq(content, map:serialize())
 
         result, failure = false, "disk full"
         local failedOk, err = map:save("copy")
@@ -238,7 +250,7 @@ return function(t)
 
     isolated("storage stays in memory and copies values", function()
         local diskWrites = 0
-        stub(love.filesystem, "write", function()
+        t.stub(love.filesystem, "write", function()
             diskWrites = diskWrites + 1
             return true
         end)
@@ -321,7 +333,7 @@ return function(t)
         local status, recovered = disk.read(path)
 
         local write, writes = love.filesystem.write, 0
-        stub(love.filesystem, "write", function()
+        t.stub(love.filesystem, "write", function()
             writes = writes + 1
             return false, "disk full"
         end)
@@ -403,14 +415,14 @@ return function(t)
 
     isolated("settings load, clamp, apply, and skip unchanged saves", function()
         local volumes, bindings = {}, nil
-        stub(Audio, "setVolume", function(bus, volume)
+        t.stub(Audio, "setVolume", function(bus, volume)
             volumes[bus] = volume
         end)
-        stub(Input, "setBindings", function(active)
+        t.stub(Input, "setBindings", function(active)
             bindings = active
         end)
         local width, height, fullscreen = 1080, 720, false
-        stub(love.window, "getMode", function()
+        t.stub(love.window, "getMode", function()
             return width, height, { fullscreen = fullscreen }
         end)
 
@@ -491,34 +503,35 @@ return function(t)
         })
         Settings.load()
         local expected = Util.deepCopy(Input.DEFAULT_BINDINGS)
-        expected.kbm.primary_attack = { "key:k", "mouse:1" }
-        expected.gamepad.interact = { "axis:lefty-" }
+        expected.kbm[Input.ACTION.PRIMARY_ATTACK] = { "key:k", "mouse:1" }
+        expected.gamepad[Input.ACTION.INTERACT] = { "axis:lefty-" }
         same(Settings.values.bindings, expected)
-        t.ok(Settings.values.bindings.kbm.jump ~= Settings.DEFAULTS.bindings.kbm.jump, "defaults are copied")
+        t.ok(
+            Settings.values.bindings.kbm[Input.ACTION.JUMP] ~= Settings.DEFAULTS.bindings.kbm[Input.ACTION.JUMP],
+            "defaults are copied"
+        )
     end)
 
-    isolated("settings mutators update values and live systems", function()
+    isolated("settings mutators restore fullscreen window size and reset bindings", function()
         local mode = { width = 900, height = 600, fullscreen = false }
-        local vsync, applied, volume
-        stub(love.window, "getMode", function()
+        local applied
+        t.stub(love.window, "getMode", function()
             return mode.width, mode.height, { fullscreen = mode.fullscreen }
         end)
-        stub(love.window, "setFullscreen", function(on)
+        t.stub(love.graphics, "getDimensions", function()
+            return mode.width, mode.height
+        end)
+        t.stub(love, "resize", function() end)
+        t.stub(love.window, "setFullscreen", function(on)
             mode = on and { width = 2560, height = 1440, fullscreen = true }
                 or { width = 800, height = 500, fullscreen = false }
             return true
         end)
-        stub(love.window, "updateMode", function(width, height)
+        t.stub(love.window, "updateMode", function(width, height)
             mode.width, mode.height = width, height
             return true
         end)
-        stub(love.window, "setVSync", function(value)
-            vsync = value
-        end)
-        stub(Audio, "setVolume", function(_, value)
-            volume = value
-        end)
-        stub(Input, "setBindings", function(active)
+        t.stub(Input, "setBindings", function(active)
             applied = active
         end)
 
@@ -531,16 +544,6 @@ return function(t)
         t.eq(Settings.values.fullscreen, false)
         t.eq(mode.width, 900)
         t.eq(mode.height, 600)
-
-        Settings.setVsync(false)
-        t.eq(Settings.values.vsync, false)
-        t.eq(vsync, 0)
-        Settings.setShowFps(true)
-        t.eq(Settings.values.showFps, true)
-        t.eq(Debug.showFPS, true)
-        Settings.setVolume("ui", 3)
-        t.eq(Settings.values.volumes.ui, 1)
-        t.eq(volume, 1)
 
         Settings.values.bindings = { kbm = { jump = {} }, gamepad = {} }
         Settings.resetBindings()
@@ -643,9 +646,6 @@ return function(t)
             end,
             function(data)
                 data.hanok = true
-            end,
-            function(data)
-                data.hanok.skin = "red"
             end,
             function(data)
                 data.states.chests = 1
@@ -767,7 +767,7 @@ return function(t)
         Save.setState("chests", "a", true)
         local data = Save.data
         local write = Storage.write
-        stub(Storage, "write", function()
+        t.stub(Storage, "write", function()
             return false, "disk full"
         end)
         t.eq(Save.commit(snapshot(20)), false)

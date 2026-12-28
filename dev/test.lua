@@ -7,8 +7,11 @@
 ---@field ok fun(cond: any, label?: string)
 ---@field near fun(actual: number, expected: number, eps?: number, label?: string)
 ---@field fails fun(fn: fun(), pattern?: string, label?: string)
+---@field defer fun(fn: fun())
+---@field stub fun(owner: table, key: any, value: any)
 
 local runner = {}
+local realPrint = print
 
 local SUITES = {
     "loaded_art",
@@ -45,6 +48,8 @@ function runner.run(filter)
     local passed = 0
     local failed = 0
     local failureMessages = {}
+    ---@type fun()[]?
+    local activeDefers = nil
 
     local function makeHarness(suiteName)
         ---@type TestHarness
@@ -84,16 +89,52 @@ function runner.run(filter)
             end
         end
 
+        function t.defer(fn)
+            if not activeDefers then
+                error("t.defer must be called inside t.test", 2)
+            end
+            activeDefers[#activeDefers + 1] = fn
+        end
+
+        function t.stub(owner, key, value)
+            if not activeDefers then
+                error("t.stub must be called inside t.test", 2)
+            end
+            local prev = owner[key]
+            owner[key] = value
+            t.defer(function()
+                owner[key] = prev
+            end)
+        end
+
         function t.test(name, fn)
             local fullName = suiteName .. " :: " .. name
+            local prevDefers = activeDefers
+            local defers = {}
+            activeDefers = defers
             local ok, err = xpcall(fn, debug.traceback)
-            if ok then
+            activeDefers = prevDefers
+
+            local cleanupErrors = {}
+            for i = #defers, 1, -1 do
+                local cleanupOk, cleanupErr = xpcall(defers[i], debug.traceback)
+                if not cleanupOk then
+                    table.insert(cleanupErrors, tostring(cleanupErr))
+                end
+            end
+
+            if ok and #cleanupErrors == 0 then
                 passed = passed + 1
-                print("PASS  " .. fullName)
+                realPrint("PASS  " .. fullName)
             else
                 failed = failed + 1
-                print("FAIL  " .. fullName)
-                print("      " .. tostring(err))
+                realPrint("FAIL  " .. fullName)
+                if not ok then
+                    realPrint("      " .. tostring(err))
+                end
+                for _, cleanupErr in ipairs(cleanupErrors) do
+                    realPrint("      (defer) " .. cleanupErr)
+                end
                 table.insert(failureMessages, fullName)
             end
         end
@@ -105,8 +146,18 @@ function runner.run(filter)
     for _, suiteName in ipairs(SUITES) do
         if not filter or filter == suiteName then
             suitesRun = suitesRun + 1
-            local suiteFn = require("dev.tests." .. suiteName)
-            suiteFn(makeHarness(suiteName))
+            local ok, err = xpcall(function()
+                local suiteFn = require("dev.tests." .. suiteName)
+                assert(type(suiteFn) == "function", "test suite must return function(t): " .. suiteName)
+                suiteFn(makeHarness(suiteName))
+            end, debug.traceback)
+            if not ok then
+                failed = failed + 1
+                local label = suiteName .. " :: <load>"
+                realPrint("FAIL  " .. label)
+                realPrint("      " .. tostring(err))
+                table.insert(failureMessages, label)
+            end
         end
     end
 
@@ -116,7 +167,13 @@ function runner.run(filter)
         return
     end
 
-    print(string.format("\ndev/test.lua: %d passed, %d failed", passed, failed))
+    realPrint(string.format("\ndev/test.lua: %d passed, %d failed", passed, failed))
+    if #failureMessages > 0 then
+        realPrint("Failed:")
+        for _, name in ipairs(failureMessages) do
+            realPrint("  " .. name)
+        end
+    end
     love.event.quit(failed == 0 and 0 or 1)
 end
 

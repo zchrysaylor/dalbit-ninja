@@ -76,15 +76,15 @@ local CHOICE_VALUE_PADDING_X = 4
 ---@alias WidgetPointerPressFn fun(placed: MenuItemLayout, x: number, y: number, menu: MenuView): WidgetPointerResult?
 
 ---@class WidgetHandler
----@field focusable fun(item: MenuItem): boolean
----@field height fun(item: MenuItem): integer
----@field minWidth fun(item: MenuItem): number
----@field layout? fun(item: MenuItem, placed: MenuItemLayout)
----@field draw fun(placed: MenuItemLayout, state: WidgetDrawState)
----@field adjust? fun(item: MenuItem, delta: integer)
----@field activate? fun(item: MenuItem, menu: MenuView)
----@field pointerPressed? WidgetPointerPressFn
----@field pointerDrag? fun(placed: MenuItemLayout, mouseX: number)
+---@field focusable fun(item: MenuItem): boolean Whether the row can receive keyboard focus or pointer input.
+---@field height fun(item: MenuItem): integer Row height in UI pixels.
+---@field minWidth fun(item: MenuItem): number Minimum row width required to fit its content.
+---@field layout? fun(item: MenuItem, placed: MenuItemLayout) Optional hook to compute sub-element rects on `placed`.
+---@field draw fun(placed: MenuItemLayout, state: WidgetDrawState) Draw the row using its computed layout.
+---@field adjust? fun(item: MenuItem, delta: integer) Optional handler for left/right value adjustments.
+---@field activate? fun(item: MenuItem, menu: MenuView) Optional handler for confirm/click activation.
+---@field pointerPressed? WidgetPointerPressFn Optional handler for primary pointer press on the row.
+---@field pointerDrag? fun(placed: MenuItemLayout, mouseX: number) Optional handler for dragging while held.
 
 ---@class uiWidgets
 ---@field TYPES table<string, WidgetHandler>

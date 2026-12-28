@@ -1,5 +1,5 @@
 ---Combat checks: melee against an inert enemy (stun, flash, hitstop, knockback), a buffered
----follow-up swing, a quick Cmd throw with recoil, Cmd hold-to-aim, and thrown hits with and without cover.
+---follow-up swing, a quick throw key tap with recoil, throw key hold-to-aim, and thrown hits with and without cover.
 ---@param s scenario
 return function(s)
     local realm = s.realm()
@@ -64,7 +64,7 @@ return function(s)
     local throwStartX = player.x
     s.aim(player.x - 50, player.y)
     s.tap(KEY_SECONDARY_ATTACK, 2)
-    s.expect(playerState() == PlayerThrowState.STATE_NAME, "a quick Cmd tap throws")
+    s.expect(playerState() == PlayerThrowState.STATE_NAME, "a quick throw key tap throws")
     s.expect(#realm.projectiles == projectileCount + 1, "the throw spawns a projectile")
     s.expect(s.waitUntil(isIdle, 60), "the player recovers from the throw")
     local recoil = player.x - throwStartX
@@ -77,7 +77,7 @@ return function(s)
         s.waitUntil(function()
             return player:isAiming()
         end, 30),
-        "holding Cmd shows the aim"
+        "holding the throw key shows the aim"
     )
     s.expect(player.direction == "downRight", "aiming turns the player toward the cursor")
     s.screenshot("hold-aim")

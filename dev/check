@@ -26,7 +26,7 @@ start() {
 }
 
 check_format() {
-    exec stylua --check src dev/*.lua dev/viz dev/tests dev/scenarios/*.lua main.lua conf.lua
+    exec stylua --check src dev/*.lua dev/viz dev/tests dev/scenarios/*.lua dev/scenarios/visual main.lua conf.lua
 }
 
 check_lint() {
@@ -56,7 +56,13 @@ check_art() {
 }
 
 check_tests() {
-    exec love . --test
+    if command -v timeout >/dev/null 2>&1; then
+        exec timeout -k 5 60 love . --test
+    elif command -v gtimeout >/dev/null 2>&1; then
+        exec gtimeout -k 5 60 love . --test
+    else
+        exec love . --test
+    fi
 }
 
 start "Formatting (stylua)" check_format

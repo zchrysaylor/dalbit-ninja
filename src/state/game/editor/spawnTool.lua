@@ -31,18 +31,21 @@ function spawnTool.new(kind)
         supportsDrag = false,
     }
 
+    ---Return the currently selected Husk or Soul ID.
     ---@param editor EditorState
     ---@return string
     function tool.label(editor)
         return editor[listField][editor[idxField]] or "none"
     end
 
+    ---Return the HUD summary text for the selected spawn item.
     ---@param editor EditorState
     ---@return string
     function tool.hudSummary(editor)
         return labelPrefix .. tool.label(editor)
     end
 
+    ---Cycle the selected Husk or Soul ID by `delta`.
     ---@param editor EditorState
     ---@param delta integer
     ---@return nil
@@ -50,6 +53,7 @@ function spawnTool.new(kind)
         editor[idxField] = editor.wrapIndex(editor[idxField], delta, #editor[listField])
     end
 
+    ---Resolve the snapped spawn placement or removal target under the cursor.
     ---@param editor EditorState
     ---@param mode EditorStrokeMode
     ---@param groundX number
@@ -73,6 +77,7 @@ function spawnTool.new(kind)
         }
     end
 
+    ---Add or remove the resolved spawn entry on `editor.realm.mapData`.
     ---@param editor EditorState
     ---@param target SpawnEditorTarget
     ---@return boolean mutated
@@ -85,7 +90,12 @@ function spawnTool.new(kind)
         if target.mode == "remove" then
             return mapData:removeSpawnNear(spawnKey, target.x, target.y, target.apex, ERASE_RADIUS)
         end
-        mapData:addSpawn(spawnKey, target)
+        mapData:addSpawn(spawnKey, {
+            id = target.id,
+            x = target.x,
+            y = target.y,
+            apex = target.apex,
+        })
         return true
     end
 

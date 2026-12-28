@@ -29,7 +29,6 @@ local emitting = {}
 ---@return Unhearken A function that, when called, removes this subscription.
 function herald.hearken(name, callback)
     local list = handlers[name]
-    -- lazy initialization; unused events incur no allocation cost
     if not list then
         list = {}
         handlers[name] = list
@@ -38,14 +37,13 @@ function herald.hearken(name, callback)
     -- shrink #list, letting a new handler reuse its slot and run in the current cycle.
     list[#list + 1] = callback
     return function()
-        -- backwards search; only most recent registration removed
         for i = #list, 1, -1 do
             if list[i] == callback then
                 if emitting[list] then
                     list[i] = nil -- safe, no table shift
                     emitting[list] = "dirty"
                 else
-                    table.remove(list, i) -- compact immediately
+                    table.remove(list, i)
                 end
                 return true
             end
@@ -70,7 +68,6 @@ function herald.decree(name, ...)
     -- TODO: Track nested emissions of the same event. The inner dispatch currently clears
     -- the outer dispatch's emitting marker, so later unsubs can shift the list and skip handlers.
 
-    -- emit event/run callback function
     local halted = false
     emitting[list] = true
     for i = 1, listLength do
@@ -83,8 +80,6 @@ function herald.decree(name, ...)
     local dirty = emitting[list] == "dirty"
     emitting[list] = nil
 
-    -- compact potential nils introduced from mid-flight unsubs during emission
-    -- only compacts if needed, common path (no mid-flight unsubs) can skip this step
     if dirty then
         herald.compact(list, listLength)
     end

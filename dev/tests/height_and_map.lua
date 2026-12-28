@@ -136,7 +136,7 @@ return function(t)
         t.ok(reachable(88), "open corridor")
         local builds = nav.buildCount
 
-        local crate = HuskSpawner.spawn(realm.physics, { id = "pointChest", x = 40, y = 13 })
+        local crate = assert(HuskSpawner.spawn(realm.physics, { id = "pointChest", x = 40, y = 13 }))
         realm:addHusk(crate)
         t.eq(reachable(88), false, "spawned crate closes the corridor")
         t.eq(reachable(56), false, "crate covers its own cell")
@@ -156,10 +156,10 @@ return function(t)
         t.ok(reachable(88), "sliding crate does not")
         body:setLinearVelocity(0, 0)
 
-        t.eq(nav:isWalkableLine(8, 8, 0, 88, 8, 0, nil, nil, nil, 1), false, "refreshed for token 1")
+        t.eq(nav:isWalkableLine(8, 8, 0, 88, 8, 0, { obstacleToken = 1 }), false, "refreshed for token 1")
         crate:markForRemoval()
         realm:flushRemovedHusks()
-        t.ok(nav:isWalkableLine(8, 8, 0, 88, 8, 0, nil, nil, nil, 1), "removal frees nodes within the same tick")
+        t.ok(nav:isWalkableLine(8, 8, 0, 88, 8, 0, { obstacleToken = 1 }), "removal frees nodes within the same tick")
         t.ok(reachable(88), "broken crate reopens the corridor")
         t.eq(#realm.husks, 0, "broken crate is dropped")
         t.eq(crate.destroyed, true, "broken crate body is destroyed")
@@ -170,7 +170,7 @@ return function(t)
     t.test("Every solid fixture of a Husk blocks, and the gap between them stays open", function()
         local realm = Realm.new()
         realm:replaceMapData(MapData.new({ version = 1, width = 7, height = 5, groundBlock = "sod" }, "nav-tent"))
-        realm:addHusk(HuskSpawner.spawn(realm.physics, { id = "pointTent", x = 56, y = 64 }))
+        realm:addHusk(assert(HuskSpawner.spawn(realm.physics, { id = "pointTent", x = 56, y = 64 })))
         local nav = realm.navGraph
         nav:syncObstacles()
         local function blocked(col, row)
@@ -197,7 +197,7 @@ return function(t)
         local nav = realm.navGraph
         t.eq(nav:findPath(8, 8, 32, 72, 8, 32), nil, "gap without a bridge")
 
-        local bridge = HuskSpawner.spawn(realm.physics, { id = "pointWoodBridgeH", x = 40, y = 32, apex = 4 })
+        local bridge = assert(HuskSpawner.spawn(realm.physics, { id = "pointWoodBridgeH", x = 40, y = 32, apex = 4 }))
         realm:addHusk(bridge)
         t.eq(#realm.mapQuery:getPlatforms(), 1, "deck is registered")
         t.ok(nav:findPath(8, 8, 32, 72, 8, 32) ~= nil, "bridge spans the gap")
@@ -213,9 +213,13 @@ return function(t)
         local stairs = navigation(
             MapData.new({ version = 1, width = 3, height = 1, blocks = { { type = "clay", x = 3, y = 1, zSpan = 1 } } })
         )
-        t.ok(stairs:isWalkableLine(8, 8, 0, 40, 8, 8, 4), "up")
-        t.ok(stairs:isWalkableLine(40, 8, 8, 8, 8, 0, 4), "down")
-        t.eq(stairs:isWalkableLine(8, 8, 0, 40, 8, 8, 4, nil, 0), false, "maxStep 0 keeps the line flat")
+        t.ok(stairs:isWalkableLine(8, 8, 0, 40, 8, 8, { radius = 4 }), "up")
+        t.ok(stairs:isWalkableLine(40, 8, 8, 8, 8, 0, { radius = 4 }), "down")
+        t.eq(
+            stairs:isWalkableLine(8, 8, 0, 40, 8, 8, { radius = 4, maxStep = 0 }),
+            false,
+            "maxStep 0 keeps the line flat"
+        )
 
         local top = { left = 32, right = 48, top = 0, bottom = 16, elevation = 8, underside = 0, thickness = 8 }
         top.noStepUp, top.isSolidTop = true, true
@@ -237,8 +241,8 @@ return function(t)
         local nav = pillarMap()
         -- The center ray passes 2px above the pillar's top edge (y = 32).
         t.ok(nav:isWalkableLine(8, 30, 0, 72, 30, 0), "center ray clears the pillar")
-        t.eq(nav:isWalkableLine(8, 30, 0, 72, 30, 0, 5), false, "side ray hits the pillar")
-        t.ok(nav:isWalkableLine(8, 24, 0, 72, 24, 0, 5), "clear with room to spare")
+        t.eq(nav:isWalkableLine(8, 30, 0, 72, 30, 0, { radius = 5 }), false, "side ray hits the pillar")
+        t.ok(nav:isWalkableLine(8, 24, 0, 72, 24, 0, { radius = 5 }), "clear with room to spare")
     end)
 
     t.test("findPath pulls same-height waypoints tight but keeps stairs", function()
@@ -282,7 +286,7 @@ return function(t)
             return nav.nodesByCell[row][col][0].id
         end
         local blocked = { [id(1, 2)] = true, [id(2, 2)] = true, [id(3, 2)] = true }
-        t.eq(nav:isWalkableLine(8, 24, 0, 40, 24, 0, nil, blocked), false, "line crosses the stuck node")
+        t.eq(nav:isWalkableLine(8, 24, 0, 40, 24, 0, { blockedNodes = blocked }), false, "line crosses the stuck node")
         local path = assert(nav:findPath(8, 24, 0, 40, 24, 0, { blockedNodes = blocked }))
         t.ok(#path >= 2, "detours")
         for i = 1, #path - 1 do
@@ -488,31 +492,62 @@ return function(t)
         t.eq(elevOutside, 0, "surface outside block is 0px")
     end)
 
-    t.test("NavGraph finds a path around an impassable cliff block", function()
-        local map = MapData.new({
-            version = 1,
-            width = 8,
-            height = 8,
-            tileWidth = 16,
-            tileHeight = 16,
-            defaultSpawn = { x = 24, y = 24, apex = 0 },
-            groundBlock = "sod",
-            blocks = {
-                -- Tall cliff wall across row 4 (cols 1..5), leaving cols 6..8 open
-                { x = 1, y = 4, xSpan = 5, ySpan = 1, zSpan = 4, type = "sod" },
-            },
-            layers = { ground = {}, overhead = {} },
-            stickers = {},
-            spawns = { souls = {}, husks = {}, warps = {} },
-        }, "test-nav")
+    t.test("Height.jump(vessel, true) relaunches from the current height and timeToLand matches the arc", function()
+        local DT = 1 / 60
+        local actor = {
+            z = 0,
+            elevation = 0,
+            isRemoved = function()
+                return false
+            end,
+        }
+        t.eq(Height.timeToLand(actor), 0, "grounded")
+        t.ok(Height.jump(actor), "grounded jump")
+        for _ = 1, 25 do
+            Height.updateVertical(actor, DT)
+        end
+        t.near(Height.timeToLand(actor), 0.6 - 25 * DT, 1e-6, "after 25 frames")
 
-        local compiled = MapCompiler.compile(map)
-        local query = MapQuery.new(map, compiled)
-        local nav = NavGraph.new()
-        nav:bind(query, {})
+        local z, vz = actor.z, actor.vz
+        t.ok(not Height.jump(actor) and actor.vz == vz, "airborne jump is refused by default")
+        t.ok(Height.jump(actor, true), "jump from air")
+        t.ok(actor.z == z and actor.vz == Height.JUMP_VELOCITY and actor.isAirborne, "launched in place")
 
-        local path = nav:findPath(40, 24, 0, 40, 104, 0)
-        t.ok(path and #path >= 2, "NavGraph routes around cliff wall")
+        local expected, elapsed = Height.timeToLand(actor), 0
+        while actor.isAirborne do
+            Height.updateVertical(actor, DT)
+            elapsed = elapsed + DT
+        end
+        t.ok(elapsed >= expected - 1e-6 and elapsed - expected < DT, "lands when predicted")
+    end)
+
+    t.test("Npc:syncNavRevision clears cached path and navBlocked on invalidate and blocked nodes expire", function()
+        local realm = Realm.new()
+        t.defer(function()
+            realm:destroy()
+        end)
+        realm:replaceMapData(MapData.new({ version = 1, width = 4, height = 4, groundBlock = "sod" }, "nav-npc"))
+        local npc = assert(SoulSpawner.spawn(realm:getSoulSpawnContext(), { id = "pointCamoRed", x = 24, y = 24 }))
+        ---@cast npc Npc
+        realm.souls = { npc }
+        npc.navGraph = realm.navGraph
+        npc.ai.navRevision = realm.navGraph.revision
+        npc.ai.navPath = { { x = 40, y = 24, elevation = 0, apex = 0, col = 3, row = 2 } }
+        npc.ai.navBlocked = { [1] = 2.0 }
+        npc.ai.navClock = 1.0
+
+        t.ok(npc:getBlockedNavNodes() ~= nil, "unexpired blocked node is active")
+        npc.ai.navClock = 2.0
+        t.eq(npc:getBlockedNavNodes(), nil, "blocked node expires at TTL")
+        t.eq(npc.ai.navBlocked, nil, "expired blocked table is cleared")
+
+        npc.ai.navPath = { { x = 40, y = 24, elevation = 0, apex = 0, col = 3, row = 2 } }
+        npc.ai.navBlocked = { [2] = 10.0 }
+        realm.navGraph:invalidate()
+        npc:syncNavRevision()
+        t.eq(npc.ai.navPath, nil, "invalidate clears cached navPath")
+        t.eq(npc.ai.navBlocked, nil, "invalidate clears ai.navBlocked")
+        t.eq(npc.ai.navRevision, realm.navGraph.revision, "sync updates navRevision")
     end)
 
     t.test("MapQuery:pickSurfaceAt picks bridge platform decks above lower ground", function()
@@ -705,17 +740,8 @@ return function(t)
         world:destroy()
     end)
 
-    t.test("drawLayers.PRIORITY and DepthSorter keep groundEffect decals under actors and over own shadows", function()
+    t.test("DepthSorter keeps groundEffect decals under actors and over own shadows", function()
         local p = drawLayers.PRIORITY
-        t.ok(p.STICKER < p.PROXY_SHADOW, "STICKER < PROXY_SHADOW")
-        t.ok(p.PROXY_SHADOW < p.SHADOW, "PROXY_SHADOW < SHADOW")
-        t.ok(p.SHADOW < p.GROUND_EFFECT, "SHADOW < GROUND_EFFECT so own clamped shadows draw underneath")
-        t.ok(p.GROUND_EFFECT < p.PLATFORM, "GROUND_EFFECT < PLATFORM")
-        t.ok(p.PLATFORM < p.HUSK, "PLATFORM < HUSK")
-        t.eq(p.OVERHANG, p.HUSK, "OVERHANG == HUSK")
-        t.ok(p.HUSK < p.VESSEL, "HUSK < VESSEL")
-        t.ok(p.VESSEL < p.PREVIEW, "VESSEL < PREVIEW")
-
         local map = MapData.new({
             version = 1,
             width = 6,

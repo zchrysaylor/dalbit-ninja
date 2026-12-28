@@ -10,10 +10,10 @@ local view = require("src.ui.views.hanokView")
 ---@field realm Realm
 ---@field hanok Hanok
 ---@field flight Flight
----@field mode string
+---@field mode HanokMode
 ---@field focus integer
 ---@field column? integer Column to return to from the full-width design button
----@field point? table
+---@field point? HanokPoint
 ---@field mouseX number
 ---@field mouseY number
 ---@field pressed? integer
@@ -28,6 +28,7 @@ setmetatable(HanokState, { __index = BaseState })
 HanokState.STATE_NAME = "hanok"
 
 local A = Input.ACTION
+local CLICK_SOUND = "audio/ui/click.flac"
 local CTRL_IGNITION = 1
 local CTRL_MAP = 2
 local CTRL_THROTTLE = 3
@@ -52,7 +53,7 @@ local function setSkinGroup(self, group)
 end
 
 ---Switch the active instrument panel `mode` and initial `focus` slot.
----@param mode string
+---@param mode HanokMode
 ---@param focus? integer
 ---@return nil
 function HanokState:open(mode, focus)
@@ -105,14 +106,14 @@ function HanokState:control()
     elseif id == CTRL_IGNITION then
         flight:power()
         self.focus = flight:nextControl()
-        self.hanok.playSound("click")
+        Audio.play(CLICK_SOUND, { bus = "ui" })
     elseif flight.phase == "landed" then
         self.notice = self.point.primary and flight.console > 1 and "Awaken the altar first."
             or "Flip the ignition first."
     elseif id == CTRL_MAP then
         self:open("map", flight.target or wrap(flight.berth + 1, #Flight.sites))
     elseif flight:plot(flight.previous) then
-        self.hanok.playSound("click")
+        Audio.play(CLICK_SOUND, { bus = "ui" })
         self.focus = CTRL_THROTTLE
     else
         self.notice = "No previous landing yet."
@@ -145,7 +146,7 @@ function HanokState:select()
             self.notice = "Already here. Choose another stop."
             return
         end
-        self.hanok.playSound("click")
+        Audio.play(CLICK_SOUND, { bus = "ui" })
         return self:back(CTRL_THROTTLE)
     elseif mode == "designs" or mode == "skins" then
         if mode == "skins" then
@@ -154,11 +155,11 @@ function HanokState:select()
             flight:setConsole(id)
             self.hanok:sync()
         end
-        self.hanok.playSound("click")
+        Audio.play(CLICK_SOUND, { bus = "ui" })
         return self:back(flight:nextControl())
     elseif mode == "lock" then
         self.switches[id] = true
-        self.hanok.playSound("click")
+        Audio.play(CLICK_SOUND, { bus = "ui" })
         for step = 1, 2 do
             local nextId = wrap(id + step, 3)
             if not self.switches[nextId] then
@@ -320,8 +321,8 @@ end
 
 ---Create a new `HanokState` modal panel for `mode`.
 ---@param realm Realm
----@param mode string
----@param point? table
+---@param mode HanokMode
+---@param point? HanokPoint
 ---@return HanokState
 function HanokState.new(realm, mode, point)
     local self = BaseState.new(HanokState)

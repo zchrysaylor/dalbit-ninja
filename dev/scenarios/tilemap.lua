@@ -21,14 +21,13 @@ return function(s)
     s.expect(#compiled.clusters >= 7, string.format("compiled expected block clusters (%d)", #compiled.clusters))
     s.expect(#realm.blockColliders >= 7, string.format("created z-ranged block colliders (%d)", #realm.blockColliders))
 
-    -- Identify the main plateau cluster at cell (7, 7), apex = 4.
     local plateauApex, plateauClusterId = mapQuery:surfaceAt(7, 7, 4)
     s.expect(
         plateauApex == 4 and plateauClusterId ~= nil,
         string.format("surfaceAt resolves main plateau (apex=%d, cluster=%s)", plateauApex, tostring(plateauClusterId))
     )
 
-    -- Helper: find index of a specific dynamic entry (vessel body or shadow) in mergedPool.
+    ---Find index of a specific dynamic entry (vessel body or shadow) in mergedPool.
     local function findMergedIndex(kind, vessel)
         local entries, count = renderer:getMergedEntries()
         for i = 1, count do
@@ -40,8 +39,8 @@ return function(s)
         return nil
     end
 
-    -- Helper: return min and max mergedPool indexes for tiles belonging to `clusterId`
-    -- (optionally filtered to a specific column `col`).
+    ---Return min and max mergedPool indexes for tiles belonging to `clusterId`
+    ---(optionally filtered to a specific column `col`).
     local function clusterTileIndexRange(clusterId, col)
         local entries, count = renderer:getMergedEntries()
         local firstIdx, lastIdx = nil, nil
@@ -216,7 +215,6 @@ return function(s)
     )
     s.screenshot("on-plateau")
 
-    -- Also capture debug sort inspector view once
     Debug.showColliders = true
     s.wait(2)
     s.screenshot("debug-inspector")

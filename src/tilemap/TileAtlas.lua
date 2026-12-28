@@ -48,7 +48,7 @@ local initialized = false
 ---@return love.Image
 function tileAtlas.loadRelief()
     local src = love.image.newImageData("art/tiles/relief.png")
-    local atlas = src:clone()
+    local atlas = src:clone() --[[@as love.ImageData]]
     for _, y in ipairs({ 0, 80 }) do -- stone, clay
         -- Empty columns 13..16: single, left, middle, right. Keep the top
         -- outline for shallow strips and use the plain fill for deeper caps.

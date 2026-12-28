@@ -29,7 +29,7 @@ local input = {}
 input.commandBuffer = ""
 input.activeDevice = "kbm"
 
----Input contexts determine how physical keys and mouse buttons map to actions.
+---Input contexts determine how physical keys, mouse buttons, and gamepad buttons/axes map to actions.
 ---@enum InputContext
 input.CONTEXT = {
     GAMEPLAY = "gameplay",
@@ -87,9 +87,10 @@ input.ACTION = {
     EDITOR_CLOSE = "editor_close",
 }
 
----Second payload sent with every input action. Every bound key and mouse button sends both, so
----hold/release behavior (like hold-to-aim and button press/release) can be built on them.
----Press-only handlers should ignore RELEASED.
+---Second payload sent with every input action. Every bound key, mouse button, gamepad button, and
+---axis sends both `PRESSED` and `RELEASED`, except `EDITOR_SAVE` (via Cmd+S/Ctrl+S), which sends
+---only `PRESSED`. Releases dispatch to whichever state is currently on top, so press-only handlers
+---should ignore `RELEASED` and hold/release handlers should check `isActionDown` if focus may shift.
 ---@enum InputPhase
 input.PHASE = {
     PRESSED = "pressed",
@@ -125,8 +126,8 @@ input.DEFAULT_BINDINGS = {
     },
 }
 
--- Bindings the player cannot change. They win over configurable bindings in the same context, so
--- no rebind can lock the player out of the menus.
+---Bindings the player cannot change. They win over configurable bindings in the same context, so
+---no rebind can lock the player out of the menus.
 ---@type table<InputContext, table<string, InputAction>>
 local FIXED_BINDINGS = {
     [input.CONTEXT.GAMEPLAY] = {
@@ -188,7 +189,7 @@ local FIXED_BINDINGS = {
     },
 }
 
--- Configurable actions active in each context.
+---Configurable actions active in each context.
 ---@type table<InputContext, InputAction[]>
 local CONFIGURABLE_ACTIONS = {
     [input.CONTEXT.GAMEPLAY] = {
@@ -207,8 +208,8 @@ local CONFIGURABLE_ACTIONS = {
     [input.CONTEXT.UI] = { input.ACTION.INTERACT, input.ACTION.DIRECTORY },
 }
 
--- UI actions repeated while their key is held. Confirm and back need a fresh press, so holding a key
--- never activates something in the menu it just opened.
+---UI actions repeated while their key is held. Confirm and back need a fresh press, so holding a key
+---never activates something in the menu it just opened.
 ---@type table<InputAction, boolean>
 local REPEATABLE_ACTIONS = {
     [input.ACTION.NAVIGATE_UP] = true,
@@ -217,7 +218,7 @@ local REPEATABLE_ACTIONS = {
     [input.ACTION.NAVIGATE_RIGHT] = true,
 }
 
--- Bindings the player may not assign to an action.
+---Bindings the player may not assign to an action.
 ---@type table<string, boolean>
 local RESERVED_BINDINGS = {
     ["key:" .. KEY_DEBUG_COLLIDERS] = true,
@@ -236,7 +237,7 @@ local DEVICE_BINDING_PATTERNS = {
     gamepad = { "^button:%w+$", "^axis:%a+[+-]$" },
 }
 
--- Binding shown in prompts for actions the player cannot rebind.
+---Binding shown in prompts for actions the player cannot rebind.
 ---@type table<InputDevice, table<InputAction, string>>
 local FIXED_PROMPT_BINDINGS = {
     kbm = {
@@ -257,7 +258,7 @@ local NAVIGATE_PROMPT = "navigate"
 ---@type table<InputDevice, string>
 local NAVIGATE_LABELS = { kbm = "Arrows", gamepad = "D-pad" }
 
--- Bindings missing here are labeled from their own name (see `formatBinding`).
+---Bindings missing here are labeled from their own name (see `formatBinding`).
 ---@type table<string, string>
 local BINDING_LABELS = {
     ["key:escape"] = "Esc",
@@ -303,30 +304,30 @@ local BINDING_LABELS = {
 ---@type InputBindings
 local bindings = Util.deepCopy(input.DEFAULT_BINDINGS)
 
--- Action of every binding in each context, rebuilt whenever `bindings` changes.
+---Action of every binding in each context, rebuilt whenever `bindings` changes.
 ---@type table<InputContext, table<string, InputAction>>
 local contextActions = {}
 
--- Bindings currently held down.
+---Bindings currently held down.
 ---@type table<string, boolean>
 local down = {}
 
--- Latest raw value of each gamepad axis.
+---Latest raw value of each gamepad axis.
 ---@type table<string, number>
 local axisValues = {}
 
--- Axis bindings past their press threshold. Unlike `down`, includes ones swallowed by a capture.
+---Axis bindings past their press threshold. Unlike `down`, includes ones swallowed by a capture.
 ---@type table<string, boolean>
 local axisHeld = {}
 
 ---@type InputCapture?
 local capture = nil
 
--- Key pressed during a capture. Its text events arrive after the press, so they are dropped until release.
+---Key pressed during a capture. Its text events arrive after the press, so they are dropped until release.
 ---@type string?
 local capturedKey = nil
 
--- Screen-space cursor set by scripted dev input (`dev/scenario.lua`); nil in normal runs.
+---Screen-space cursor set by scripted dev input (`dev/scenario.lua`); nil in normal runs.
 ---@type { x: number, y: number }?
 local virtualMouse = nil
 
@@ -477,6 +478,7 @@ local function formatBinding(binding)
 end
 
 ---Return the prompt label of an action or prompt token, or nil when it is not recognized.
+---Keyboard-only actions fall back to their keyboard label when querying a gamepad.
 ---@param action string
 ---@param device InputDevice
 ---@return string?
@@ -486,7 +488,6 @@ local function findPromptLabel(action, device)
     end
 
     local configured = bindings[device][action]
-    -- keyboard-only actions keep their keyboard label on a gamepad
     local binding = configured and configured[1]
         or FIXED_PROMPT_BINDINGS[device][action]
         or FIXED_PROMPT_BINDINGS.kbm[action]
@@ -494,6 +495,7 @@ local function findPromptLabel(action, device)
 end
 
 ---Handle global shortcuts and route a key press to the top state.
+---Automatic key repeats only drive menu navigation; all other actions require a fresh press.
 ---@param key string LOVE key constant (e.g. "return", "escape")
 ---@param isRepeat? boolean True for an automatic key repeat.
 ---@return nil
@@ -514,7 +516,6 @@ function input:keyPressed(key, isRepeat)
         return
     end
 
-    -- Only menu navigation accepts automatic key repeats; everything else requires a fresh press.
     if isRepeat then
         local topState = GStateStack:peek()
         local isUi = topState and topState.inputContext == input.CONTEXT.UI
@@ -752,12 +753,18 @@ function input.getAimStick()
     return x / magnitude, y / magnitude, true
 end
 
----Use `newBindings` for every configurable action. The table is kept by reference and changed by `rebind`.
+---Use a deep copy of `newBindings` for every configurable action.
 ---@param newBindings? InputBindings Defaults to a copy of `DEFAULT_BINDINGS`.
 ---@return nil
 function input.setBindings(newBindings)
-    bindings = newBindings or Util.deepCopy(input.DEFAULT_BINDINGS)
+    bindings = Util.deepCopy(newBindings or input.DEFAULT_BINDINGS)
     rebuildContextActions()
+end
+
+---Return a deep copy of the active configurable bindings.
+---@return InputBindings
+function input.getBindings()
+    return Util.deepCopy(bindings)
 end
 
 ---Make `binding` the primary binding of `action`, keeping its alternates.
@@ -795,16 +802,18 @@ end
 
 ---Send the next assignable input on `device` to `onCapture` instead of the game.
 ---Escape and the gamepad's Start button cancel; reserved bindings and other devices are ignored.
+---A stick already deflected when capture starts must return to center before it can bind.
+---Calling `beginCapture` while another capture is active replaces it without invoking its callback.
 ---@param device InputDevice
 ---@param onCapture fun(binding: string?) Receives the binding, or nil when cancelled.
 ---@return nil
 function input.beginCapture(device, onCapture)
-    -- a stick already deflected (e.g. from menu navigation) must return to center before it can bind
     capture = { device = device, onCapture = onCapture, ignoredAxes = Util.deepCopy(axisHeld) }
     input.commandBuffer = ""
 end
 
 ---Return the label of the primary control bound to `action`.
+---Keyboard-only actions fall back to their keyboard label on a gamepad.
 ---@param action InputAction|"navigate" `"navigate"` names all four menu directions.
 ---@param device? InputDevice Defaults to `activeDevice`.
 ---@return string label The action name itself when it has no known control.

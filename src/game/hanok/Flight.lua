@@ -84,6 +84,11 @@ function Flight.new()
     return flight
 end
 
+---@class SaveHanok
+---@field berth number 1-based berth site index
+---@field skin number 1-based exterior shell skin index
+---@field console number 1-based bridge console design index
+
 ---Return the parts of this session kept in a save file.
 ---@return SaveHanok
 function Flight:snapshot()

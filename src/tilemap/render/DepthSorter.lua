@@ -58,6 +58,7 @@ DepthSorter.__index = DepthSorter
 local PRIORITY = drawLayers.PRIORITY
 local SUPPORT_BUMP_EPS = drawLayers.SUPPORT_BUMP_EPS
 
+---Compute each cluster's maximum sort Y, propagated upward from all supporting clusters.
 local function computeClusterMax(compiled)
     local maxima, resolved = {}, {}
     for _, tile in ipairs(compiled.elevatedTiles) do
@@ -154,6 +155,7 @@ function DepthSorter:beginDynamicFrame()
     self.dynamicCount = 0
 end
 
+---Reuse or allocate a reset dynamic `RenderEntry` slot from `self.dynamicPool`.
 local function acquire(self, kind, source, vessel, priority, worldZ)
     self.dynamicCount = self.dynamicCount + 1
     local entry = self.dynamicPool[self.dynamicCount] or {}
@@ -187,6 +189,7 @@ local function acquire(self, kind, source, vessel, priority, worldZ)
     return entry
 end
 
+---Emit a vessel or overhang entry with projected screen bounds and cliff occlusion placement.
 local function addSprite(self, vessel, priority, alpha, overhang)
     local source = overhang or vessel
     local entry = acquire(self, overhang and "overhang" or "vessel", source, vessel, priority, Height.getWorldZ(vessel))
@@ -213,6 +216,7 @@ local function addSprite(self, vessel, priority, alpha, overhang)
     return entry
 end
 
+---Emit the clamped primary shadow and any projected overhang drop shadows for `body`.
 local function addShadows(self, body, mapQuery)
     local vessel = body.vessel
     local shadow = vessel.shadow

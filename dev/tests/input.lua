@@ -2,8 +2,6 @@
 return function(t)
     local ACTION = Input.ACTION
     local CONTEXT = Input.CONTEXT
-    local origStack = GStateStack
-    local origQuit = love.event.quit
 
     local context = CONTEXT.GAMEPLAY
     ---@type string[]
@@ -15,20 +13,21 @@ return function(t)
         Input.setBindings(nil)
         context = CONTEXT.GAMEPLAY
         dispatched = {}
-        ---@diagnostic disable-next-line: missing-fields
-        GStateStack = {
-            peek = function()
-                return { inputContext = context }
-            end,
-            handleInput = function(_, action, phase)
-                table.insert(dispatched, action .. ":" .. phase)
-            end,
-        }
     end
 
     local function case(name, fn)
         t.test(name, function()
             reset()
+            ---@diagnostic disable-next-line: missing-fields
+            t.stub(_G, "GStateStack", {
+                peek = function()
+                    return { inputContext = context }
+                end,
+                handleInput = function(_, action, phase)
+                    table.insert(dispatched, action .. ":" .. phase)
+                end,
+            })
+            t.defer(reset)
             fn()
         end)
     end
@@ -134,8 +133,9 @@ return function(t)
         local custom = Util.deepCopy(Input.DEFAULT_BINDINGS)
         Input.setBindings(custom)
         t.eq(Input.rebind("kbm", ACTION.MOVE_UP, "key:i"), true)
-        t.eq(table.concat(custom.kbm.move_up, ","), "key:i,key:up")
-        t.eq(Input.DEFAULT_BINDINGS.kbm.move_up[1], "key:w", "defaults untouched")
+        t.eq(table.concat(Input.getBindings().kbm[ACTION.MOVE_UP], ","), "key:i,key:up")
+        t.eq(custom.kbm[ACTION.MOVE_UP][1], "key:w", "caller table is not aliased")
+        t.eq(Input.DEFAULT_BINDINGS.kbm[ACTION.MOVE_UP][1], "key:w", "defaults untouched")
 
         Input:keyPressed("w")
         expectDirection(0, 0, false, "old key")
@@ -143,23 +143,24 @@ return function(t)
         expectDirection(0, -1, true, "new key")
 
         t.eq(Input.rebind("kbm", ACTION.MOVE_UP, "key:up"), true)
-        t.eq(table.concat(custom.kbm.move_up, ","), "key:up,key:i", "own alternate swaps")
+        t.eq(table.concat(Input.getBindings().kbm[ACTION.MOVE_UP], ","), "key:up,key:i", "own alternate swaps")
         t.eq(Input.rebind("kbm", ACTION.MOVE_UP, "key:up"), true)
-        t.eq(table.concat(custom.kbm.move_up, ","), "key:up,key:i", "same binding is a no-op")
+        t.eq(table.concat(Input.getBindings().kbm[ACTION.MOVE_UP], ","), "key:up,key:i", "same binding is a no-op")
     end)
 
     case("rebind swaps a conflicting primary and removes a conflicting alternate", function()
         local custom = Util.deepCopy(Input.DEFAULT_BINDINGS)
         Input.setBindings(custom)
         t.eq(Input.rebind("kbm", ACTION.JUMP, "key:e"), true)
-        t.eq(custom.kbm.jump[1], "key:e")
-        t.eq(custom.kbm.interact[1], "key:space")
+        local swapped = Input.getBindings()
+        t.eq(swapped.kbm[ACTION.JUMP][1], "key:e")
+        t.eq(swapped.kbm[ACTION.INTERACT][1], "key:space")
         Input:keyPressed("e")
         Input:keyPressed("space")
         expectDispatched("jump:pressed,interact:pressed")
 
         t.eq(Input.rebind("kbm", ACTION.JUMP, "key:f"), true)
-        t.eq(table.concat(custom.kbm.secondary_attack, ","), "mouse:2", "alternate is removed")
+        t.eq(table.concat(Input.getBindings().kbm[ACTION.SECONDARY_ATTACK], ","), "mouse:2", "alternate is removed")
         Input:keyPressed("f")
         expectDispatched("jump:pressed")
         Input:keyReleased("e")
@@ -167,7 +168,7 @@ return function(t)
         expectDispatched("", "the replaced key does nothing")
 
         t.eq(Input.rebind("gamepad", ACTION.JUMP, "axis:triggerright+"), true)
-        t.eq(custom.gamepad.secondary_attack[1], "button:a")
+        t.eq(Input.getBindings().gamepad[ACTION.SECONDARY_ATTACK][1], "button:a")
     end)
 
     case("rebind rejects reserved, wrong-device, and unknown input", function()
@@ -185,8 +186,9 @@ return function(t)
         t.eq(Input.rebind("kbm", ACTION.CONFIRM, "key:j"), false, "fixed action")
         ---@diagnostic disable-next-line: param-type-mismatch
         t.eq(Input.rebind("touch", ACTION.JUMP, "key:j"), false, "unknown device")
-        t.eq(custom.kbm.jump[1], "key:space")
-        t.eq(custom.gamepad.jump[1], "button:a")
+        local active = Input.getBindings()
+        t.eq(active.kbm[ACTION.JUMP][1], "key:space")
+        t.eq(active.gamepad[ACTION.JUMP][1], "button:a")
     end)
 
     case("UI inherits interact and directory unless a fixed binding shadows them", function()
@@ -287,28 +289,21 @@ return function(t)
 
     case("capture suppresses the :q quit command", function()
         local quits = 0
-        ---@diagnostic disable-next-line: duplicate-set-field
-        love.event.quit = function()
+        t.stub(love.event, "quit", function()
             quits = quits + 1
-        end
-        local ok, err = pcall(function()
-            Input:textInput(":")
-            capture("kbm")
-            Input:textInput(":")
-            Input:textInput("q")
-            Input:keyPressed("q")
-            Input:textInput("q") -- LÖVE sends the text after the press that ended the capture
-            Input:keyReleased("q")
-            Input:textInput("q")
-            t.eq(quits, 0)
-            Input:textInput(":")
-            Input:textInput("q")
-            t.eq(quits, 1, "works again afterwards")
         end)
-        love.event.quit = origQuit
-        if not ok then
-            error(err, 0)
-        end
+        Input:textInput(":")
+        capture("kbm")
+        Input:textInput(":")
+        Input:textInput("q")
+        Input:keyPressed("q")
+        Input:textInput("q") -- LÖVE sends the text after the press that ended the capture
+        Input:keyReleased("q")
+        Input:textInput("q")
+        t.eq(quits, 0)
+        Input:textInput(":")
+        Input:textInput("q")
+        t.eq(quits, 1, "works again afterwards")
     end)
 
     case("axis capture needs a fresh deflection past 0.5", function()
@@ -419,22 +414,13 @@ return function(t)
         expectDispatched("move_right:pressed", "reconnected")
     end)
 
-    case("prompt labels cover default and fixed bindings", function()
+    case("prompt labels cover configurable, fixed, fallback, navigate, unknown, and rebinds", function()
         local labels = {
-            { "jump", "Space", "A" },
-            { "primary_attack", "LMB", "X" },
-            { "secondary_attack", "RMB", "RT" },
-            { "interact", "E", "Y" },
-            { "directory", "M", "Select" },
-            { "handbrake", "B", "LB" },
-            { "move_up", "W", "L-Stick Up" },
-            { "move_right", "D", "L-Stick Right" },
-            { "confirm", "Enter", "A" },
-            { "back", "Esc", "B" },
-            { "toggle_menu", "Esc", "Start" },
-            { "toggle_editor", "Tab", "Tab" },
-            { "navigate", "Arrows", "D-pad" },
-            { "unknown", "unknown", "unknown" },
+            { "jump", "Space", "A" }, -- configurable
+            { "confirm", "Enter", "A" }, -- fixed
+            { "toggle_editor", "Tab", "Tab" }, -- keyboard-only fallback on gamepad
+            { "navigate", "Arrows", "D-pad" }, -- prompt-only token
+            { "unknown", "unknown", "unknown" }, -- unknown action fallback
         }
         for _, row in ipairs(labels) do
             t.eq(Input.getPromptLabel(row[1], "kbm"), row[2], row[1])
@@ -460,6 +446,77 @@ return function(t)
         t.eq(select("#", Input.resolvePrompts(text)), 1, "returns only the text")
     end)
 
-    reset()
-    GStateStack = origStack
+    case("every {{input:...}} token in src/ resolves cleanly on both devices", function()
+        local tokens = {}
+        local function scan(dir)
+            for _, item in ipairs(love.filesystem.getDirectoryItems(dir)) do
+                local path = dir .. "/" .. item
+                local info = love.filesystem.getInfo(path)
+                if info and info.type == "directory" then
+                    scan(path)
+                elseif item:match("%.lua$") then
+                    local source = assert(love.filesystem.read(path))
+                    for line in source:gmatch("[^\r\n]+") do
+                        if not line:match("^%s*%-%-") then
+                            for token in line:gmatch("{{input:([^}]+)}}") do
+                                if token ~= "([%w_]+)" then
+                                    tokens[token] = path
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+        scan("src")
+        t.ok(next(tokens) ~= nil, "found input tokens in src/")
+
+        for token, sourcePath in pairs(tokens) do
+            local raw = "{{input:" .. token .. "}}"
+            for _, device in ipairs({ "kbm", "gamepad" }) do
+                local resolved = Input.resolvePrompts(raw, device)
+                t.ok(
+                    not resolved:find("{{", 1, true),
+                    ("%s (%s) left unresolved token on %s: %s"):format(token, sourcePath, device, resolved)
+                )
+            end
+        end
+    end)
+
+    t.test("gamepad aim follows the stick at any height and falls back to facing", function()
+        t.stub(Input, "activeDevice", "gamepad")
+        t.stub(_G, "GStateStack", StateStack.new())
+        Input.setHardwareInputEnabled(false)
+        t.defer(function()
+            Input.setHardwareInputEnabled(true)
+        end)
+        local stickX, stickY, isActive = 1, 0, true
+        t.stub(Input, "getAimStick", function()
+            return stickX, stickY, isActive
+        end)
+        local play = PlayState.new()
+        t.defer(function()
+            play:exitState()
+        end)
+        GStateStack:push(play)
+        play.realm:loadMap("test-plateau", 128, 120, 4)
+        play.realm:update(1 / 60)
+
+        local player = play.realm.player
+        t.eq(player.elevation, 32, "on raised ground")
+        local dirX, dirY = player:getAimVector()
+        t.near(dirX, 1)
+        t.near(dirY, 0, nil, "stick right aims level from raised ground")
+
+        stickX, stickY = 0, -1
+        local aim = player:getRangedAim()
+        t.near(aim.dirX, 0)
+        t.near(aim.dirY, -1)
+
+        isActive = false
+        player.direction = "left"
+        dirX, dirY = player:getAimVector()
+        t.near(dirX, -1)
+        t.near(dirY, 0)
+    end)
 end

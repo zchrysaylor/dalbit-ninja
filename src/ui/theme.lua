@@ -1,5 +1,5 @@
--- Dedicated module for defining the UI theme elements: the parchment `paper` menu theme
--- and the luminous `hologram` Hanok instrument theme.
+---Dedicated module for defining the UI theme elements: the parchment `paper` menu theme
+---and the luminous `hologram` Hanok instrument theme.
 ---@alias ThemeColor [number, number, number, number]
 
 ---@class PaperPanels
@@ -100,12 +100,6 @@
 ---@field icons HologramIcons
 ---@field colors HologramColors
 
----@class ThemeFonts
----@field title love.Font
----@field body love.Font
----@field dialogue love.Font
----@field small love.Font
-
 ---@class ThemeColors
 ---@field text ThemeColor
 ---@field textFocused ThemeColor
@@ -136,7 +130,6 @@
 ---@class theme
 ---@field paper PaperTheme
 ---@field hologram HologramTheme
----@field fonts ThemeFonts
 ---@field colors ThemeColors
 local theme = {}
 
@@ -282,24 +275,5 @@ theme.hologram = {
         backdrop = c.hologramBackdrop,
     },
 }
-
----@type ThemeFonts
-theme.fonts = {
-    title = Fonts.get("title"),
-    body = Fonts.get("body"),
-    dialogue = Fonts.get("dialogue"),
-    small = Fonts.get("small"),
-}
-
----Refresh theme font handles whenever `Fonts.rebuild()` runs on window resize.
----@return nil
-function theme.syncFonts()
-    theme.fonts.title = Fonts.get("title")
-    theme.fonts.body = Fonts.get("body")
-    theme.fonts.dialogue = Fonts.get("dialogue")
-    theme.fonts.small = Fonts.get("small")
-end
-
-Fonts.onRebuild(theme.syncFonts)
 
 return theme

@@ -40,22 +40,23 @@ return {
     },
     stickers = {
         -- Ground-level transparent decals
-        { sprite = "flowers", x = 60, y = 148, apex = 0 },
-        { sprite = "pebbles", x = 116, y = 148, apex = 0 },
-        { sprite = "tuft1", x = 196, y = 156, apex = 0 },
-        { sprite = "clover", x = 216, y = 112, apex = 0 },
-        { sprite = "twigs", x = 256, y = 108, apex = 0 },
+        { uid = "test-plateau_sticker_1", sprite = "flowers", x = 60, y = 148, apex = 0 },
+        { uid = "test-plateau_sticker_2", sprite = "pebbles", x = 116, y = 148, apex = 0 },
+        { uid = "test-plateau_sticker_3", sprite = "tuft1", x = 196, y = 156, apex = 0 },
+        { uid = "test-plateau_sticker_4", sprite = "clover", x = 216, y = 112, apex = 0 },
+        { uid = "test-plateau_sticker_5", sprite = "twigs", x = 256, y = 108, apex = 0 },
         -- Elevated stickers on top of the main plateau (apex 4)
-        { sprite = "flowers", x = 96, y = 84, apex = 4 },
-        { sprite = "tuft3", x = 158, y = 114, apex = 4 },
+        { uid = "test-plateau_sticker_6", sprite = "flowers", x = 96, y = 84, apex = 4 },
+        { uid = "test-plateau_sticker_7", sprite = "tuft3", x = 158, y = 114, apex = 4 },
     },
     spawns = {
         husks = {
-            { id = "pointChest", x = 104, y = 112, apex = 4 },
-            { id = "pointPottedPlant", x = 64, y = 128, apex = 0 },
+            { id = "pointChest", uid = "test-plateau_husk_1", x = 104, y = 112, apex = 4 },
+            { id = "pointPottedPlant", uid = "test-plateau_husk_2", x = 64, y = 128, apex = 0 },
         },
         souls = {},
         warps = {},
         barriers = {},
     },
+    uidCounters = { husk = 2, sticker = 7 },
 }

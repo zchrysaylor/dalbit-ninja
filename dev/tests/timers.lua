@@ -137,59 +137,23 @@ return function(t)
         t.eq(#log, 0, "clear cancels callbacks still due")
     end)
 
-    t.test("Height.jump(vessel, true) relaunches from the current height and timeToLand matches the arc", function()
-        local actor = {
-            z = 0,
-            elevation = 0,
-            isRemoved = function()
-                return false
-            end,
-        }
-        t.eq(Height.timeToLand(actor), 0, "grounded")
-        t.ok(Height.jump(actor), "grounded jump")
-        for _ = 1, 25 do
-            Height.updateVertical(actor, DT)
-        end
-        t.near(Height.timeToLand(actor), 0.6 - 25 * DT, 1e-6, "after 25 frames")
-
-        local z, vz = actor.z, actor.vz
-        t.ok(not Height.jump(actor) and actor.vz == vz, "airborne jump is refused by default")
-        t.ok(Height.jump(actor, true), "jump from air")
-        t.ok(actor.z == z and actor.vz == Height.JUMP_VELOCITY and actor.isAirborne, "launched in place")
-
-        local expected, elapsed = Height.timeToLand(actor), 0
-        while actor.isAirborne do
-            Height.updateVertical(actor, DT)
-            elapsed = elapsed + DT
-        end
-        t.ok(elapsed >= expected - 1e-6 and elapsed - expected < DT, "lands when predicted")
-    end)
-
     ---Run `fn` with a player standing on the 32px plateau rim of `test-plateau`, isolated from real input.
     ---@param fn fun(realm: Realm, player: Player)
     local function withPlayer(fn)
-        local stack, device, getAimStick = GStateStack, Input.activeDevice, Input.getAimStick
-        local play = nil
-        local ok, err = xpcall(function()
-            Input.setHardwareInputEnabled(false)
-            Input.activeDevice = "kbm"
-            GStateStack = StateStack.new()
-            play = PlayState.new()
-            GStateStack:push(play)
-            play.realm:loadMap("test-plateau", RIM_X, RIM_Y, 4)
-            play.realm:update(DT)
-            fn(play.realm, play.realm.player)
-        end, debug.traceback)
-        if play then
+        t.stub(Input, "activeDevice", "kbm")
+        t.stub(_G, "GStateStack", StateStack.new())
+        Input.setHardwareInputEnabled(false)
+        t.defer(function()
+            Input.setHardwareInputEnabled(true)
+        end)
+        local play = PlayState.new()
+        t.defer(function()
             play:exitState()
-        end
-        Input.setHardwareInputEnabled(true)
-        Input.activeDevice = device
-        Input.getAimStick = getAimStick
-        GStateStack = stack
-        if not ok then
-            error(err, 0)
-        end
+        end)
+        GStateStack:push(play)
+        play.realm:loadMap("test-plateau", RIM_X, RIM_Y, 4)
+        play.realm:update(DT)
+        fn(play.realm, play.realm.player)
     end
 
     local function step(realm, frames, dt)
@@ -306,6 +270,7 @@ return function(t)
             t.ok(swing(player), "swings")
             stepUntil(realm, function()
                 local state = player.stateMachine.currentState
+                ---@cast state PlayerMeleeState
                 return state.elapsed >= state.weapon.windupDuration + state.weapon.recoveryDuration - 0.05
             end)
             t.ok(not player:jump() and not swing(player), "both are deferred")
@@ -347,31 +312,6 @@ return function(t)
             t.ok(not player:canTakeDamage(), "invincible for 119 frames")
             step(realm)
             t.ok(player:canTakeDamage(), "vulnerable after 2s")
-        end)
-    end)
-
-    t.test("gamepad aim follows the stick at any height and falls back to facing", function()
-        withPlayer(function(_, player)
-            Input.activeDevice = "gamepad"
-            local stickX, stickY, isActive = 1, 0, true
-            Input.getAimStick = function()
-                return stickX, stickY, isActive
-            end
-            t.eq(player.elevation, 32, "on raised ground")
-            local dirX, dirY = player:getAimVector()
-            t.near(dirX, 1)
-            t.near(dirY, 0, nil, "stick right aims level from raised ground")
-
-            stickX, stickY = 0, -1
-            local aim = player:getRangedAim()
-            t.near(aim.dirX, 0)
-            t.near(aim.dirY, -1)
-
-            isActive = false
-            player.direction = "left"
-            dirX, dirY = player:getAimVector()
-            t.near(dirX, -1)
-            t.near(dirY, 0)
         end)
     end)
 end

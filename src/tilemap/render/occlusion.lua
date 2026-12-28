@@ -52,6 +52,7 @@ function occlusion.index(tiles)
     return columns
 end
 
+---Return the first and last tiles in `strip` whose draw rect overlaps `entry`'s sprite box.
 local function overlappingTiles(strip, entry)
     local first, last
     for _, tile in ipairs(strip) do
@@ -68,8 +69,8 @@ local function overlappingTiles(strip, entry)
     return first, last
 end
 
--- Bounds stay attached to the entry so later deck and actor passes cannot
--- undo the cliff decision. If the interval is empty, the floor wins.
+---Move `entry` to `(y, depth)` unless it would violate its attached `floorTile`/`coverTile` cliff bounds.
+---If the interval is empty, the floor wins.
 local function move(entry, y, depth, reason)
     local oldY, oldDepth = entry.effectiveSortY, entry.depthSortY
     entry.effectiveSortY, entry.depthSortY = y, depth
@@ -164,6 +165,7 @@ local function overlap(a, b)
         and a.spriteTop < b.spriteBottom
 end
 
+---Lift floating decks above actors underneath them, then place riders and shadows above the deck.
 local function orderDeck(deck, entries)
     local owner = deck.vessel
     local platform = owner.platform

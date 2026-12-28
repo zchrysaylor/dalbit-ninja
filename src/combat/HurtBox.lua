@@ -1,5 +1,5 @@
 ---@class HurtBoxConfig
----@field radius? number Hurt radius in pixels.
+---@field radius? number Hurt radius in pixels. Defaults to 5.
 ---@field offsetX? number Horizontal offset from the owner's body center.
 ---@field offsetY? number Vertical offset from the owner's body center.
 ---@field damageTypes? string[] Accepted damage types; omit to accept every type.

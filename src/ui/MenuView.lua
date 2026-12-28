@@ -18,7 +18,7 @@ local BANNER_FACE_HEIGHT = 13
 local TITLE_GAP = 5
 local CONTENT_INSET = 4 -- interior panel margin around the rows
 local ROW_GAP = 3
-local CLICK_SOUND = "audio/hanok/click.flac"
+local CLICK_SOUND = "audio/ui/click.flac"
 
 ---@class MenuPage
 ---@field title string

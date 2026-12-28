@@ -38,7 +38,7 @@ end
 function PlayState:resume(data)
     local realm, checkpoint = self.realm, data.checkpoint
     local hanok = Util.shallowCopy(data.hanok or {})
-    if checkpoint and not love.filesystem.getInfo("maps/" .. checkpoint.map .. ".lua", "file") then
+    if checkpoint and not MapData.exists(checkpoint.map) then
         checkpoint = nil
         hanok.berth = nil -- dock at the start map too, so the player is not stranded without the ship
     end
@@ -50,8 +50,9 @@ function PlayState:resume(data)
     local map = MapData.load(checkpoint and checkpoint.map or START_MAP)
     if checkpoint then
         local x, y = checkpoint.x, checkpoint.y
+        local mapW, mapH = map:getPixelDimensions()
         -- the map may have shrunk since the save
-        if x > 0 and x < map.width * map.tileWidth and y > 0 and y < map.height * map.tileHeight then
+        if x > 0 and x < mapW and y > 0 and y < mapH then
             realm:enterMap(map, x, y, checkpoint.apex)
             self.needsCheckpoint = false
             return
@@ -121,13 +122,14 @@ function PlayState:exitState()
 end
 
 ---Route gameplay input actions to the menu or active player.
+---Only `PRIMARY_ATTACK` and `SECONDARY_ATTACK` act on release (ranged fires on release);
+---every other action is press-only.
 ---@param action InputAction
 ---@param phase InputPhase
 ---@return nil
 function PlayState:handleInput(action, phase)
     local isAttack = action == Input.ACTION.PRIMARY_ATTACK or action == Input.ACTION.SECONDARY_ATTACK
 
-    -- only attacks act on release (ranged fires on release); everything else is press-only
     if phase == Input.PHASE.RELEASED and not isAttack then
         return
     end

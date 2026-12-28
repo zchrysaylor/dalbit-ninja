@@ -29,12 +29,11 @@ KEY_NAV_LEFT = "left"
 KEY_NAV_RIGHT = "right"
 KEY_SECONDARY_ATTACK = "f"
 
--- mouse button constants (LOVE numbering: 1 = left, 2 = right, 3 = middle)
 MOUSE_PRIMARY = 1
 MOUSE_SECONDARY = 2
 MOUSE_MIDDLE = 3
 
--- rate in seconds of the start screen fade duration
+-- screen transition fade duration in seconds
 FADE_RATE = 0.6
 
 -- longest simulation step in seconds; slower frames slow the game down instead of taking bigger steps

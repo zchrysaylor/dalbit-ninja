@@ -32,7 +32,13 @@ local grid = require("src.tilemap.grid")
 ---@field radius? number Actor half-width kept clear when shortcutting waypoints.
 ---@field blockedNodes? table<integer, any> Node IDs to route around (the start and goal nodes are exempt).
 ---@field allowPartial? boolean Fall back to the reachable node closest to the goal when the goal is unreachable.
----@field obstacleToken? any See `NavGraph:syncObstacles`.
+---@field obstacleToken? any Optional override for the per-tick obstacle refresh token (defaults to the current tick; see `NavGraph:syncObstacles`).
+
+---@class NavLineOpts
+---@field radius? number Actor half-width in pixels (defaults to a single center ray).
+---@field blockedNodes? table<integer, any> Node IDs to treat as unwalkable (see `NavPathOpts`).
+---@field maxStep? number Maximum elevation difference in pixels (defaults to `STEP_UP`).
+---@field obstacleToken? any Optional override for the per-tick obstacle refresh token (defaults to the current tick; see `NavGraph:syncObstacles`).
 
 ---@class NavCoverage
 ---@field x number Body X at capture.
@@ -46,7 +52,7 @@ local grid = require("src.tilemap.grid")
 ---@field husks? Husk[] Bound live Husk array for the obstacle overlay.
 ---@field blocked table<NavNode, true> Nodes covered by a solid Husk at the last `syncObstacles()`.
 ---@field staticCoverage table<Husk, NavCoverage> Weak-keyed node coverage of static Husks.
----@field frame integer Simulation tick, advanced by `Realm:update` (0 until the first tick).
+---@field frame integer Simulation tick, advanced by `beginTick()` (0 until the first tick).
 ---@field obstacleFrame? any Token of the last `syncObstacles()`; nil forces the next one to refresh.
 ---@field dirty boolean True until built for the latest map/platform state.
 ---@field revision integer Bumped by every `invalidate()`, so holders of paths or node IDs can tell they are stale.
@@ -178,6 +184,29 @@ local function resetOverlay(graph)
     graph.blocked = {}
     graph.staticCoverage = setmetatable({}, { __mode = "k" })
     graph.obstacleFrame = nil
+end
+
+---Resolve the obstacle refresh token, defaulting to the current tick once ticks have begun.
+---@param graph NavGraph
+---@param opts? {obstacleToken?: any}
+---@return any
+local function resolveObstacleToken(graph, opts)
+    if opts and opts.obstacleToken ~= nil then
+        return opts.obstacleToken
+    end
+    return graph.frame > 0 and graph.frame or nil
+end
+
+---Advance the simulation tick so queries share one obstacle refresh per tick.
+---@return nil
+function NavGraph:beginTick()
+    self.frame = self.frame + 1
+end
+
+---Force the next query to refresh the solid-Husk obstacle overlay.
+---@return nil
+function NavGraph:markObstaclesChanged()
+    self.obstacleFrame = nil
 end
 
 ---Bind this graph to the active `MapQuery` and live `husks` array, marking it dirty for lazy rebuild.
@@ -450,6 +479,7 @@ function NavGraph:ensureBuilt()
 end
 
 ---Find the closest walkable node to `(worldX, worldY, elevation)` within a 1-cell neighborhood.
+---Requires `ensureBuilt()` or `syncObstacles()` to have run since the last `invalidate()`.
 ---@param worldX number
 ---@param worldY number
 ---@param elevation number
@@ -592,34 +622,31 @@ end
 
 ---Return true when a straight ground-plane line from `(startX, startY, startElev)` to `(endX, endY, endElev)`
 ---stays over open nav nodes: no cliff, gap, barrier or solid Husk, and at most one height change of `maxStep`.
----With `radius`, both edges of an actor that wide must be clear as well.
+---With `opts.radius`, both edges of an actor that wide must be clear as well.
+---Returns `true` when no map is bound.
 ---@param startX number
 ---@param startY number
 ---@param startElev number
 ---@param endX number
 ---@param endY number
 ---@param endElev number
----@param radius? number Actor half-width in pixels (defaults to a single center ray).
----@param blockedNodes? table<integer, any> Node IDs to treat as unwalkable (see `NavPathOpts`).
----@param maxStep? number Maximum elevation difference in pixels (defaults to `STEP_UP`).
----@param obstacleToken? any See `syncObstacles`.
+---@param opts? NavLineOpts
 ---@return boolean walkable
-function NavGraph:isWalkableLine(
-    startX,
-    startY,
-    startElev,
-    endX,
-    endY,
-    endElev,
-    radius,
-    blockedNodes,
-    maxStep,
-    obstacleToken
-)
-    if not self:syncObstacles(obstacleToken) then
+function NavGraph:isWalkableLine(startX, startY, startElev, endX, endY, endElev, opts)
+    if not self:syncObstacles(resolveObstacleToken(self, opts)) then
         return true
     end
-    return self:isLineClear(startX, startY, startElev, endX, endY, endElev, radius, blockedNodes, maxStep)
+    return self:isLineClear(
+        startX,
+        startY,
+        startElev,
+        endX,
+        endY,
+        endElev,
+        opts and opts.radius,
+        opts and opts.blockedNodes,
+        opts and opts.maxStep
+    )
 end
 
 ---Drop waypoints that a straight flat walk at the same height can skip.
@@ -649,7 +676,8 @@ function NavGraph:pullString(path, startX, startY, startElev, opts)
 end
 
 ---Solve a height-aware path from `(startX, startY, startElev)` to `(goalX, goalY, goalElev)` using bounded A*.
----Returns an array of `NavWaypoint`s and the total path cost, or `(nil, nil)` when unreachable or exceeding `maxCost`.
+---Returns an array of `NavWaypoint`s and the total path cost, or `(nil, nil)` when unreachable, exceeding `maxCost`,
+---or exhausting `maxExpansions`.
 ---With `opts.allowPartial`, those cases instead return a path to the reachable node closest to the goal and
 ---`isPartial = true`; the path is empty when the start is already the closest node.
 ---@param startX number
@@ -663,7 +691,7 @@ end
 ---@return number? totalCost
 ---@return boolean? isPartial True when the path stops short of the goal.
 function NavGraph:findPath(startX, startY, startElev, goalX, goalY, goalElev, opts)
-    if not self:syncObstacles(opts and opts.obstacleToken) then
+    if not self:syncObstacles(resolveObstacleToken(self, opts)) then
         return nil, nil
     end
     self.searchCount = self.searchCount + 1
@@ -766,7 +794,6 @@ function NavGraph:findPath(startX, startY, startElev, goalX, goalY, goalElev, op
         return nil, nil
     end
 
-    -- Reconstruct node sequence (excluding start node, appending exact goal position on final step).
     local endNode = found and goalNode or closest
     local rev = {}
     local cur = endNode.id

@@ -398,23 +398,23 @@ return {
     stickers = {},
     spawns = {
         husks = {
-            { id = "pointChest", x = 48, y = 69, apex = 0 },
-            { id = "pointPottedPlant", x = 186, y = 134, apex = 0 },
-            { id = "pointTent", x = 88, y = 80, apex = 0 },
-            { id = "pointBoulderLarge", x = 176, y = 96, apex = 0 },
-            { id = "pointRoastingSpit", x = 96, y = 112, apex = 0 },
-            { id = "pointCampfirePit", x = 96, y = 142, apex = 0 },
-            { id = "pointMossyLog", x = 72, y = 144, apex = 0 },
-            { id = "pointCampLog", x = 120, y = 141, apex = 0 },
-            { id = "pointNotchedStump", x = 89, y = 160, apex = 0 },
-            { id = "pointLargeStump", x = 128, y = 189, apex = 0 },
+            { id = "pointChest", uid = "map-start_husk_1", x = 48, y = 69, apex = 0 },
+            { id = "pointPottedPlant", uid = "map-start_husk_2", x = 186, y = 134, apex = 0 },
+            { id = "pointTent", uid = "map-start_husk_3", x = 88, y = 80, apex = 0 },
+            { id = "pointBoulderLarge", uid = "map-start_husk_4", x = 176, y = 96, apex = 0 },
+            { id = "pointRoastingSpit", uid = "map-start_husk_5", x = 96, y = 112, apex = 0 },
+            { id = "pointCampfirePit", uid = "map-start_husk_6", x = 96, y = 142, apex = 0 },
+            { id = "pointMossyLog", uid = "map-start_husk_7", x = 72, y = 144, apex = 0 },
+            { id = "pointCampLog", uid = "map-start_husk_8", x = 120, y = 141, apex = 0 },
+            { id = "pointNotchedStump", uid = "map-start_husk_9", x = 89, y = 160, apex = 0 },
+            { id = "pointLargeStump", uid = "map-start_husk_10", x = 128, y = 189, apex = 0 },
         },
         souls = {
-            { id = "pointCamoRed", x = 256, y = 96, apex = 0 },
-            { id = "pointNinjaMageBlack", x = 228, y = 114, apex = 0 },
+            { id = "pointCamoRed", uid = "map-start_soul_1", x = 256, y = 96, apex = 0 },
+            { id = "pointNinjaMageBlack", uid = "map-start_soul_2", x = 228, y = 114, apex = 0 },
         },
         warps = {
-            { id = "warpToTent", x = 80, y = 58, width = 16, height = 8, apex = 0 },
+            { id = "warpToTent", uid = "map-start_warp_1", x = 80, y = 58, width = 16, height = 8, apex = 0 },
         },
         barriers = {
             { x = 0, y = 192, width = 320, height = 128 },
@@ -428,4 +428,5 @@ return {
             { x = 144, y = 40, width = 128, height = 16 },
         },
     },
+    uidCounters = { husk = 10, soul = 2, warp = 1 },
 }

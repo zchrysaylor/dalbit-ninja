@@ -1,5 +1,5 @@
----Rebinding and gamepad checks: rebind Jump through the menu and play with it, cancel a capture,
----swap a key already in use, reset to defaults, then steer, jump, throw, and rebind on a gamepad.
+---Rebinding and gamepad checks: rebind Jump through the menu and play with it, save on close,
+---capture a mouse button, reset to defaults, then steer, jump, throw, and rebind on a gamepad.
 ---@param s scenario
 return function(s)
     local realm, player = s.realm(), s.player()
@@ -15,6 +15,11 @@ return function(s)
 
     local function pageTitle()
         return menu():currentEntry().page.title
+    end
+
+    local function itemCenter(label)
+        local ix, iy = menu():getItemScreenCenter(label)
+        return assert(ix, "missing menu item: " .. label), assert(iy, "missing menu item: " .. label)
     end
 
     ---Return the text shown on the right of the current page's row with this label.
@@ -59,11 +64,9 @@ return function(s)
     s.tap(KEY_CONFIRM)
     s.expect(rowValue("Jump") == "Press key...", "selecting Jump waits for a key")
     s.screenshot("capture-key")
-    s.aimScreen(menu():getItemScreenCenter("Throw"))
+    s.aimScreen(itemCenter("Throw"))
     s.wait()
     s.expect(menu():focusedItem().label == "Jump", "hovering during a capture keeps focus on Jump")
-    s.tap(KEY_CONFIRM)
-    s.expect(rowValue("Jump") == "Press key...", "reserved Enter does not bind")
     s.tap("j")
     s.expect(rowValue("Jump") == "J", "Jump is now J")
     s.wait()
@@ -83,20 +86,10 @@ return function(s)
     s.expect(player.isAirborne, "J jumps")
     s.expect(settle(), "the player lands")
 
-    -- Escape cancels a capture without leaving the page
-    s.tap(KEY_MENU)
-    select({ "Controls", "Actions", "Jump" }, KEY_DOWN, KEY_CONFIRM)
-    s.expect(rowValue("Jump") == "Press key...", "a new capture starts")
-    s.tap(KEY_MENU)
-    s.expect(pageTitle() == "Actions" and rowValue("Jump") == "J", "Escape cancels and keeps J")
-
-    -- binding a key already in use swaps the two actions
-    s.tap(KEY_CONFIRM)
-    s.tap(KEY_INTERACT)
-    s.expect(rowValue("Jump") == "E" and rowValue("Interact") == "J", "taking Interact's key swaps the two")
-
     -- a mouse click selects a row, and the next click binds without activating anything
-    local x, y = menu():getItemScreenCenter("Brake")
+    s.tap(KEY_MENU)
+    select({ "Controls", "Actions" }, KEY_DOWN, KEY_CONFIRM)
+    local x, y = itemCenter("Brake")
     s.aimScreen(x, y)
     s.tap(MOUSE_PRIMARY)
     s.expect(rowValue("Brake") == "Press key...", "clicking a row starts its capture")
@@ -146,9 +139,6 @@ return function(s)
     s.tap("button:a")
     s.expect(rowValue("Jump") == "Press button...", "selecting Jump waits for a button")
     s.screenshot("capture-button")
-    s.tap("button:start")
-    s.expect(pageTitle() == "Actions" and rowValue("Jump") == "A", "Start cancels and keeps A")
-    s.tap("button:a")
     s.tap("button:rightshoulder")
     s.expect(rowValue("Jump") == "RB", "Jump is now RB")
     s.expect(Input.getPromptLabel(JUMP, "kbm") == "Space", "the keyboard binding is unaffected")

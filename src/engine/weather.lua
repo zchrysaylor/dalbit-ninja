@@ -1,5 +1,3 @@
----Generic ambient weather and area particle renderer.
----Configure once at startup with a sprite sheet, frame size, and named presets.
 ---@class WeatherPreset
 ---@field first integer First 1-based frame index in the configured sprite grid
 ---@field count integer Number of particles across the area
@@ -16,6 +14,8 @@
 ---@field w number
 ---@field h number
 
+---Generic ambient weather and area particle renderer.
+---Configure once at startup with a sprite sheet, frame size, and named presets.
 ---@class weather
 local weather = {}
 

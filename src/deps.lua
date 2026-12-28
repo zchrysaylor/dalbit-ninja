@@ -17,7 +17,6 @@ GUiFlux = Flux.group()
 require("src.constants")
 Util = require("src.util")
 
--- engine-related requires
 Timers = require("src.engine.timers")
 Storage = require("src.engine.storage")
 Audio = require("src.engine.audio")
@@ -32,16 +31,14 @@ Height = require("src.engine.height")
 Herald = require("src.engine.herald")
 Tag = require("src.engine.tag")
 Debug = require("src.engine.dbg") -- depends on Herald & Events; must be loaded after
-Settings = require("src.engine.settings") -- depends on Input, Audio & Debug; must be loaded after
-Save = require("src.engine.save") -- depends on Storage; must be loaded after
+Settings = require("src.engine.settings") -- depends on Input; must be loaded after
+Save = require("src.engine.save")
 Transition = require("src.engine.transition")
 Weather = require("src.engine.weather")
 
--- user interface-related requires
 NineSlice = require("src.ui.NineSlice")
 MenuView = require("src.ui.MenuView")
 
--- combat-related requires
 RangedAim = require("src.combat.rangedAim")
 ProjectileFlight = require("src.combat.projectileFlight")
 Damage = require("src.combat.damage")
@@ -64,7 +61,6 @@ NpcReturnState = require("src.vessel.soul.npc.states.NpcReturnState")
 NpcHurtState = require("src.vessel.soul.npc.states.NpcHurtState")
 HuskIdleState = require("src.vessel.husk.states.HuskIdleState")
 
--- vessel-related requires
 Vessel = require("src.vessel.Vessel")
 Soul = require("src.vessel.soul.Soul")
 Player = require("src.vessel.soul.player.Player")
@@ -74,14 +70,17 @@ Projectile = require("src.vessel.husk.Projectile")
 SoulRegistry = require("src.vessel.soul.soulRegistry")
 HuskRegistry = require("src.vessel.husk.huskRegistry")
 
--- tilemap
 MapData = require("src.tilemap.MapData")
+MapData.setDefaultPropsLookup(function(kind, id)
+    local registry = kind == "husks" and HuskRegistry or SoulRegistry
+    local scantling = registry and rawget(registry, id)
+    return scantling and scantling.props or nil
+end)
 MapQuery = require("src.tilemap.MapQuery")
 TileAtlas = require("src.tilemap.TileAtlas")
 MapCompiler = require("src.tilemap.MapCompiler")
 TileRenderer = require("src.tilemap.render.TileRenderer")
 
--- realm
 NavGraph = require("src.realm.NavGraph")
 Realm = require("src.realm.Realm")
 MapTransitions = require("src.realm.mapTransitions")
@@ -91,7 +90,6 @@ SoulSpawner = require("src.realm.spawners.SoulSpawner")
 HuskSpawner = require("src.realm.spawners.HuskSpawner")
 ProjectileSpawner = require("src.realm.spawners.ProjectileSpawner")
 
--- state machine-related requires
 StateStack = require("src.state.StateStack")
 StateMachine = require("src.state.StateMachine")
 StartState = require("src.state.game.StartState")
@@ -222,9 +220,6 @@ GArt["hanok-chart"] = love.graphics.newImage("art/ui/hanok/astral-map.png")
 local OPENMONO_REGULAR = "fonts/openmono-kinky/OpenMonoKinky-Regular.ttf"
 -- Only draws letters, digits and basic punctuation; other characters come from the fallback.
 local KOREAN_CALLIGRAPHY = "fonts/korean-calligraphy/Korean_Calligraphy.ttf"
-
----@type table<string, love.Font> Global font table populated and refreshed by `Fonts.rebuild()`.
-GFonts = {}
 
 Fonts.register("title", { path = KOREAN_CALLIGRAPHY, fallback = OPENMONO_REGULAR, baseSize = 11 })
 Fonts.register("body", { path = KOREAN_CALLIGRAPHY, fallback = OPENMONO_REGULAR, baseSize = 7.25 })

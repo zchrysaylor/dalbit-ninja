@@ -16,11 +16,8 @@ return function(t)
 
     ---Run `fn` with temporary default props on the chest scantling.
     local function withChestDefaults(defaults, fn)
-        local original = HuskRegistry.pointChest
-        HuskRegistry.pointChest = Util.merge(original, { props = defaults })
-        local ok, err = pcall(fn)
-        HuskRegistry.pointChest = original
-        assert(ok, err)
+        t.stub(HuskRegistry, "pointChest", Util.merge(HuskRegistry.pointChest, { props = defaults }))
+        fn()
     end
 
     t.test("placements get map-unique uids and keep explicit ones", function()
@@ -41,6 +38,34 @@ return function(t)
         t.eq(map.stickers[1].uid, "cave_sticker_1")
         t.eq(map:withUid({ id = "pointChest", x = 16, y = 16, apex = 0 }).uid, "cave.pointChest.16.16")
         t.eq(map:withUid({ id = "pointChest", x = 16, y = 16, apex = 4 }).uid, "cave.pointChest.16.16.4", "raised")
+    end)
+
+    t.test("deleting the highest-numbered entity never reuses its uid", function()
+        local map = newMap()
+        map:addSpawn("husks", { id = "pointChest", x = 16, y = 16 })
+        map:addSpawn("husks", { id = "pointChest", x = 32, y = 16 })
+        map:addSticker({ sprite = "flowers", x = 8, y = 8 })
+        map:addSticker({ sprite = "flowers", x = 24, y = 8 })
+
+        t.eq(map.spawns.husks[2].uid, "cave_husk_2")
+        t.eq(map.stickers[2].uid, "cave_sticker_2")
+
+        t.eq(map:removeSpawnNear("husks", 32, 16, 0, 4), true)
+        t.eq(map:removeStickerNear(24, 8, 0, 4), true)
+
+        map:addSpawn("husks", { id = "pointChest", x = 48, y = 16 })
+        map:addSticker({ sprite = "flowers", x = 40, y = 8 })
+        t.eq(map.spawns.husks[2].uid, "cave_husk_3", "in-memory husk uid is monotonic")
+        t.eq(map.stickers[2].uid, "cave_sticker_3", "in-memory sticker uid is monotonic")
+
+        t.eq(map:removeSpawnNear("husks", 48, 16, 0, 4), true)
+        t.eq(map:removeStickerNear(40, 8, 0, 4), true)
+
+        local reloaded = MapData.new(reload(map), "cave")
+        reloaded:addSpawn("husks", { id = "pointChest", x = 64, y = 16 })
+        reloaded:addSticker({ sprite = "flowers", x = 56, y = 8 })
+        t.eq(reloaded.spawns.husks[2].uid, "cave_husk_4", "reloaded husk uid is monotonic")
+        t.eq(reloaded.stickers[2].uid, "cave_sticker_4", "reloaded sticker uid is monotonic")
     end)
 
     t.test("uid and nested props round trip without aliasing the source", function()

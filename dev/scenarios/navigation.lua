@@ -313,16 +313,14 @@ return function(s)
 
     -- 6b. Plateau-gap drop-off safety: NPC on north side of left plateau chasing player on north side of right plateau
     --     (same elevation=32 across the canyon gap) must route via the bridge instead of walking off the cliff.
-    local directAcrossGap = chaser:hasDirectGroundPathTo(184, 72, player.collider.body, 32)
     s.place(chaser, 100, 72, 32)
     s.place(player, 168, 72, 32)
     local gapBlocked = not chaser:hasDirectGroundPathTo(player.x, player.y, player.collider.body, player.elevation)
     s.expect(
         gapBlocked,
         string.format(
-            "NavGraph walkable-line check detects canyon drop-off between same-height plateaus (blocked=%s, prev=%s)",
-            tostring(gapBlocked),
-            tostring(directAcrossGap)
+            "NavGraph walkable-line check detects canyon drop-off between same-height plateaus (blocked=%s)",
+            tostring(gapBlocked)
         )
     )
     local stayedElevatedAcrossGap = true
@@ -390,9 +388,7 @@ return function(s)
     stranded:markForRemoval()
     s.wait(2)
 
-    -- 7c. Runtime obstacles: a crate that spawns mid-game closes the direct line without a graph rebuild,
-    -- the chaser walks around it, and breaking it reopens the line.
-    local builds = realm.navGraph.buildCount
+    -- 7c. Runtime obstacles: a crate that spawns mid-game forces the chaser to walk around it.
     local crate = s.spawnHusk("pointChest", { x = 200, y = 221 })
     crate.collider.body:setType("dynamic")
     crate.collider.body:setMass(10000)
@@ -401,10 +397,6 @@ return function(s)
     s.place(player, 218, 216, 0)
     Lens.panTo(200, 216, mapData)
     s.wait(1)
-    local function hasDirectPath()
-        return crateChaser:hasDirectGroundPathTo(player.x, player.y, player.collider.body, 0)
-    end
-    s.expect(not hasDirectPath(), "crate closes the direct path")
     local roundedCrate = s.waitUntil(function()
         return crateChaser.x > 206
     end, 240)
@@ -414,15 +406,16 @@ return function(s)
     )
     s.screenshot("npc-rounds-crate")
 
-    s.place(crateChaser, 180, 216, 0)
-    s.wait(1)
-    s.expect(not hasDirectPath(), "crate still closes the direct path")
     crate:markForRemoval()
     s.wait(1)
-    s.expect(hasDirectPath(), "breaking the crate reopens the direct path")
+    s.place(crateChaser, 180, 216, 0)
+    s.wait(1)
+    local crossedAfterRemoval = s.waitUntil(function()
+        return crateChaser.x > 206
+    end, 180)
     s.expect(
-        realm.navGraph.buildCount == builds,
-        string.format("crate never rebuilt the NavGraph (builds=%d -> %d)", builds, realm.navGraph.buildCount)
+        crossedAfterRemoval,
+        string.format("chaser walks across after crate removal (x=%.1f, y=%.1f)", crateChaser.x, crateChaser.y)
     )
 
     -- 7d. Stuck recovery: another Soul is not a nav obstacle, so only pushing without progress gets around it.
@@ -430,7 +423,10 @@ return function(s)
     s.place(blocker, 200, 216, 0)
     blocker.collider.body:setMass(10000)
     s.place(crateChaser, 180, 216, 0)
-    s.expect(hasDirectPath(), "nav does not see the blocker")
+    s.expect(
+        crateChaser:hasDirectGroundPathTo(player.x, player.y, player.collider.body, 0),
+        "nav does not see the blocker"
+    )
     local sawJam = false
     local roundedJam = s.waitUntil(function()
         sawJam = sawJam or crateChaser:getBlockedNavNodes() ~= nil

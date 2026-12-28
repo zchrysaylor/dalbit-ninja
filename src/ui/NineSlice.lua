@@ -24,24 +24,21 @@ function nineSlice:draw(x, y, w, h)
 
     local innerW = w - b.l - b.r
     local innerH = h - b.t - b.b
-    local sx = innerW / self.midW -- horizontal stretch for middle slices
-    local sy = innerH / self.midH -- vertical stretch for middle slices
+    local sx = innerW / self.midW
+    local sy = innerH / self.midH
 
     local d = love.graphics.draw
 
-    -- Corners (no scaling)
     d(img, q.tl, x, y)
     d(img, q.tr, x + b.l + innerW, y)
     d(img, q.bl, x, y + b.t + innerH)
     d(img, q.br, x + b.l + innerW, y + b.t + innerH)
 
-    -- Edges (stretch one axis)
     d(img, q.tm, x + b.l, y, 0, sx, 1)
     d(img, q.bm, x + b.l, y + b.t + innerH, 0, sx, 1)
     d(img, q.ml, x, y + b.t, 0, 1, sy)
     d(img, q.mr, x + b.l + innerW, y + b.t, 0, 1, sy)
 
-    -- Center (stretch both axes)
     d(img, q.mm, x + b.l, y + b.t, 0, sx, sy)
 end
 
